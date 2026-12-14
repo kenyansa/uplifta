@@ -1,0 +1,4 @@
+// The same images as infra/docker-compose.yml, so tests run against what the
+// stack runs. A test in @uplifta/db checks the two stay in step.
+export const POSTGRES_IMAGE = "postgres:16.16-alpine";
+export const REDPANDA_IMAGE = "redpandadata/redpanda:v26.3.2";
