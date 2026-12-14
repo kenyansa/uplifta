@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.6
+**Next step:** 0.7
 
 ---
 
@@ -45,9 +45,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** test that a log call containing a phone number or national ID prints it redacted; a trace started in one process continues in another via each header type.
 - **Notes:** 104 tests; planted bugs (no key redaction, no text scrubbing, no injection) were caught. Redaction is by key at any depth plus by pattern in all text; plain 8–9 digit IDs (KE/MW/BW) are caught by key only, so services log vault tokens (`phone_token`), never raw values. Cross-process proof: a real HTTP request to a second Node process, and real consumer header shapes (Buffers) for Kafka/AMQP; live-broker tests come in 0.7. A span sent via the real collector was read back from Tempo. OpenTelemetry JS is on the 3.x line (`sdk-trace` replaces `sdk-trace-base`/`-node`; `SimpleSpanProcessor({ exporter })`). Log shipping to Loki and auto-instrumentation are left to 0.8. npm 12 quirk: the first `npm install` into a new workspace can silently install nothing; check `package.json` after.
 
-### ☐ 0.6 `packages/contracts`
+### ☑ 0.6 `packages/contracts`
 - **Build:** event envelope (§12) as Zod schema; UUIDv7 helper; first event schemas (donation, ledger entry, audit); export to JSON Schema; version rules.
 - **Prove:** tests reject an event with a missing field or raw PII field names; JSON Schema files generate in the build.
+- **Notes:** 139 tests. Events: `donation.succeeded`, `ledger.entry.posted` (the schema also enforces per-currency balance, LED-1) and `audit.recorded`, all v1. PII field names are refused when an event is *defined*, at any depth, using the logger's own list (moved here as `isSensitiveKey`); open objects and records are refused too, since they would let PII through. Money travels as `{ amount_minor: string, currency }` via a Zod codec, never a JSON number. Version rules (in `packages/contracts/README.md`): published schemas in `packages/contracts/schemas/` are frozen byte for byte, published versions stay registered, and versions run from 1 with no gaps on one topic. `npm run build` writes `dist/schemas`; Ajv validates the published files independently of Zod. Planted bugs (PII guard, strict guard, ledger balance) and a real breaking edit to v1 were all caught. Shared `vitest.shared.ts` makes tests resolve sibling packages from source; without its `ssr` block, tests silently used a stale `dist/`.
 
 ### ☐ 0.7 `packages/db`, `packages/outbox`, `packages/inbox`
 - **Build:** pg pool + migration runner; outbox table and relay to Kafka (polling with `FOR UPDATE SKIP LOCKED`); inbox table and a consumer wrapper that processes and records in one transaction.
@@ -281,3 +282,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | 0.3 | Local stack up: 13 containers healthy, one isolated DB + role per service, secrets generated into `.env`. WSL memory raised to 8 GB. |
 | 2026-12-14 | 0.4 | `packages/money` done: currencies, strict parse/format, arithmetic, largest-remainder allocate, integer-ratio FX. Phase 0 "done when" now met (stack up + money tests pass); 0.5–0.11 remain. |
 | 2026-12-14 | 0.5 | `packages/logger`: PII/secret redaction, JSON logger with trace ids, W3C propagation for HTTP/Kafka/AMQP, OTel SDK setup. |
+| 2026-12-14 | 0.6 | `packages/contracts`: event envelope, UUIDv7, first three events, PII guard, JSON Schema export and version rules. |
