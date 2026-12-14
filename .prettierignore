@@ -1,0 +1,10 @@
+package-lock.json
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+# Specs and the logo are hand-formatted; leave them as written.
+CLAUDE.md
+PLAN.md
+logo/
