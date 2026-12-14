@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.1
+**Next step:** 0.2
 
 ---
 
@@ -20,9 +20,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 
 **Done when:** `docker compose up` runs the empty stack and the money package tests pass.
 
-### ☐ 0.1 Repository scaffold
+### ☑ 0.1 Repository scaffold
 - **Build:** git repo with `origin` set (done early, see progress log); npm workspaces + Turborepo; `package-lock.json` committed; `tsconfig.base.json` (strict, `noUncheckedIndexedAccess`); ESLint + Prettier; Vitest workspace config; `.editorconfig`, `.gitignore`, `.env.example`; folder skeleton from §17; root scripts `dev`, `build`, `test`, `lint`, `typecheck`.
 - **Prove:** `npm install && npm run lint && npm run typecheck && npm test` passes on the empty repo.
+- **Notes:** TypeScript pinned to 6.0, not 7.0: typescript-eslint supports only `<6.1`. Vitest refuses to start with zero projects, so a root `repo` project (`scripts/repo.test.ts`) checks npm-only, Node 24 and git-ignored secrets; `scripts/` will also hold `infra:check` (0.3) and `new:service` (0.8). ESLint bans `parseFloat` in TypeScript (money is never a float).
 
 ### ☐ 0.2 Architecture decision records
 - **Build:** `docs/adr/` with ADR-001 service boundaries (§3), ADR-002 Kafka for events + RabbitMQ for commands (§4), ADR-003 money as integer minor units (§5.1), ADR-004 transactional outbox/inbox (§5.3), ADR-005 unknown-outcome rule (§8.3).
@@ -271,3 +272,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | — | Spec (CLAUDE.md) and plan written. |
 | 2026-12-14 | 0.9 (part) | Logo finished ahead of time: `logo/uplifta-logo-full.svg` and `logo/uplifta-logo.svg`, with text outlined in Plus Jakarta Sans. Droplet mark deleted. |
 | 2026-12-14 | 0.1 (part) | Git repo created, `origin` set to `git@github.com:kenyansa/uplifta.git`; spec, plan and logo pushed. Switched from pnpm to npm (D15). No code yet. |
+| 2026-12-14 | 0.1 | Scaffold done: npm workspaces + Turborepo, strict TS 6.0, ESLint + Prettier, Vitest projects, §17 folder skeleton. Install, lint, typecheck, test and build all pass. |
