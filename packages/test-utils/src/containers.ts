@@ -58,3 +58,105 @@ export async function createTestDatabase(adminUrl: string, prefix = "test"): Pro
 export function uniqueTopic(prefix = "test"): string {
   return `${prefix}.${randomBytes(4).toString("hex")}`;
 }
+
+/** Creates topics (idempotent: existing ones are left alone). */
+export async function createTopics(
+  brokers: string[],
+  topics: string[],
+  partitions = 3,
+): Promise<void> {
+  const { Admin } = await import("@platformatic/kafka");
+  const admin = new Admin({ clientId: "test-utils", bootstrapBrokers: brokers });
+  try {
+    const existing = new Set(await admin.listTopics());
+    const missing = topics.filter((t) => !existing.has(t));
+    if (missing.length > 0) await admin.createTopics({ topics: missing, partitions, replicas: 1 });
+  } finally {
+    await admin.close();
+  }
+}
+
+export interface ReadMessage {
+  key: string;
+  value: string;
+  headers: Record<string, string>;
+  partition: number;
+  offset: bigint;
+}
+
+/**
+ * Reads a topic from the start until `expected` matching messages have
+ * arrived, then keeps reading for `settleMs` more to catch any extra
+ * (duplicate) ones. Returns the matching messages. Fails if `expected` are
+ * not there within `timeoutMs`. `match` lets tests that share a topic count
+ * only their own messages.
+ */
+export async function readTopic(
+  brokers: string[],
+  topic: string,
+  options: {
+    expected: number;
+    match?: (m: ReadMessage) => boolean;
+    timeoutMs?: number;
+    settleMs?: number;
+  },
+): Promise<ReadMessage[]> {
+  const { Consumer, stringDeserializers } = await import("@platformatic/kafka");
+  const consumer = new Consumer({
+    clientId: "test-utils-reader",
+    groupId: `reader-${randomBytes(4).toString("hex")}`,
+    bootstrapBrokers: brokers,
+    deserializers: stringDeserializers,
+  });
+  const messages: ReadMessage[] = [];
+  try {
+    const stream = await consumer.consume({
+      topics: [topic],
+      mode: "earliest",
+      autocommit: false,
+      maxWaitTime: 200,
+    });
+    const deadline = Date.now() + (options.timeoutMs ?? 30_000);
+    let settleUntil: number | undefined;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setInterval(() => {
+        const now = Date.now();
+        if (settleUntil !== undefined && now >= settleUntil) finish();
+        else if (settleUntil === undefined && now >= deadline) {
+          finish(
+            new Error(
+              `readTopic(${topic}): got ${String(messages.length)} of ${String(options.expected)}`,
+            ),
+          );
+        }
+      }, 50);
+      const finish = (error?: Error) => {
+        clearInterval(timer);
+        stream.removeAllListeners("data");
+        if (error) reject(error);
+        else resolve();
+      };
+      stream.on("data", (m) => {
+        const message: ReadMessage = {
+          key: m.key,
+          value: m.value,
+          headers: Object.fromEntries(m.headers),
+          partition: m.partition,
+          offset: m.offset,
+        };
+        if (options.match && !options.match(message)) return;
+        messages.push(message);
+        if (settleUntil === undefined && messages.length >= options.expected) {
+          settleUntil = Date.now() + (options.settleMs ?? 1500);
+        }
+      });
+      stream.on("error", (e: Error) => {
+        finish(e);
+      });
+    });
+    await stream.close();
+  } finally {
+    await consumer.close(true);
+  }
+  return messages;
+}

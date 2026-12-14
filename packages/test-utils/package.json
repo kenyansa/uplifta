@@ -20,6 +20,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.1.2",
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "@platformatic/kafka": "2.21.0",
     "@testcontainers/postgresql": "12.2.2",
     "@testcontainers/redpanda": "12.2.2",
     "pg": "8.23.1",

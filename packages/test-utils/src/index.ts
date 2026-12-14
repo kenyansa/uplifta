@@ -1,9 +1,13 @@
 export { POSTGRES_IMAGE, REDPANDA_IMAGE } from "./images.ts";
 export {
   createTestDatabase,
+  createTopics,
+  readTopic,
   startPostgres,
   startRedpanda,
   uniqueTopic,
+  type ReadMessage,
   type Running,
 } from "./containers.ts";
 export type {} from "./vitest/context.ts";
+export { registerTestTracing, type TestTracing } from "./tracing.ts";
