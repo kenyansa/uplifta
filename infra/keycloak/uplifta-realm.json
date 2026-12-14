@@ -1,0 +1,11 @@
+{
+  "realm": "uplifta",
+  "displayName": "Uplifta",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300
+}

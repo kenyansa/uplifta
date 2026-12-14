@@ -1,0 +1,47 @@
+# Local infrastructure
+
+Everything Uplifta's services need, in one Docker Compose stack (CLAUDE.md §14.1).
+
+```sh
+npm run infra:up      # generate local secrets into .env if missing, start, wait until healthy
+npm run infra:check   # prove every container is healthy and each DB role is isolated
+npm run infra:down    # stop, keep data
+npm run infra:reset   # stop, DELETE all data volumes, start fresh
+```
+
+Always go through the npm scripts rather than `docker compose` directly: they create the git-ignored `.env` with random local passwords on first run and pass it to Compose. Existing values in `.env` are never changed, because Postgres keeps the passwords it was first created with. If you edit them, run `infra:reset`.
+
+## Ports
+
+All ports are bound to `127.0.0.1` only. Host ports avoid the usual defaults so this stack can run next to other projects.
+
+| Component               | Host port                       | Notes                                                          |
+| ----------------------- | ------------------------------- | -------------------------------------------------------------- |
+| Postgres 16             | 55432                           | one database and role per service, see below                   |
+| Redis                   | 16379                           | password `REDIS_PASSWORD`                                      |
+| Redpanda (Kafka API)    | 19092                           | schema registry on 18081                                       |
+| Redpanda Console        | [18080](http://localhost:18080) | topics, consumer groups, messages                              |
+| RabbitMQ (AMQP)         | 5672                            | user `uplifta`, password `RABBITMQ_PASSWORD`                   |
+| RabbitMQ management     | [15672](http://localhost:15672) | delayed-message exchange plugin enabled                        |
+| Vault (dev mode)        | [8200](http://localhost:8200)   | root token `VAULT_DEV_ROOT_TOKEN`; in-memory, empty on restart |
+| Keycloak                | [8180](http://localhost:8180)   | admin `admin` / `KEYCLOAK_ADMIN_PASSWORD`; realm `uplifta`     |
+| Mailpit                 | [18025](http://localhost:18025) | SMTP on 11025                                                  |
+| OpenTelemetry Collector | 4317 (gRPC), 4318 (HTTP)        | health on 13133                                                |
+| Prometheus              | [9090](http://localhost:9090)   |                                                                |
+| Loki                    | 3100                            |                                                                |
+| Tempo                   | 3200                            |                                                                |
+| Grafana                 | [3300](http://localhost:3300)   | admin `admin` / `GRAFANA_ADMIN_PASSWORD`                       |
+
+## Databases
+
+`postgres/databases.txt` lists one entry per service (CLAUDE.md §3) plus Keycloak. On first start, `postgres/init/01-service-databases.sh` creates, for each entry, a database and a login role with the same name (`ledger-svc` → `ledger_svc`), with no superuser, database-creation or role-creation rights. `CONNECT` is revoked from `PUBLIC` on every database, including `postgres` and `template1`, so each role can reach only its own (ADR-0001). `infra:check` proves this by trying every role against every database.
+
+Locally the services share one Postgres instance; on AWS the `demo` profile does the same and the `production-shape` profile uses RDS (§14.2).
+
+## Memory
+
+Measured at rest: about 1.6 GB of RAM for the whole stack, and every container has a memory limit. A WSL VM capped at 4 GB was not enough (with other things running it swapped heavily and health checks timed out); with **8 GB** for WSL, `infra:reset` from empty volumes takes about 5 minutes and every check passes. Set this in `%UserProfile%\.wslconfig` (`memory=8GB` under `[wsl2]`), then run `wsl --shutdown` from Windows.
+
+## Health checks
+
+Most containers have a Docker health check. Loki, Tempo and the OpenTelemetry Collector ship without a shell, so `infra:check` probes their ready endpoints from the host instead. `infra:check` fails for any container that has neither, so a new container cannot be added unchecked.
