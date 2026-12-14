@@ -22,14 +22,20 @@
     "lint": "eslint . --max-warnings=0 && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "infra:up": "node scripts/infra.ts up",
+    "infra:down": "node scripts/infra.ts down",
+    "infra:reset": "node scripts/infra.ts reset",
+    "infra:check": "node scripts/infra.ts check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "globals": "17.15.0",
+    "pg": "8.23.1",
     "prettier": "3.10.3",
     "turbo": "2.11.14",
     "typescript": "6.0.3",

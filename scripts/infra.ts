@@ -1,0 +1,297 @@
+// Local infrastructure commands (PLAN 0.3).
+//
+//   npm run infra:up      generate local secrets if missing, start, wait until healthy
+//   npm run infra:down    stop the stack, keep its data
+//   npm run infra:reset   stop the stack, DELETE its data volumes, start fresh
+//   npm run infra:check   prove every container is healthy and DB roles are isolated
+//
+// Runs directly on Node 24 (type stripping), so it uses only erasable TypeScript.
+
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { styleText } from "node:util";
+import pg from "pg";
+import {
+  databaseName,
+  fillMissingSecrets,
+  parseDatabaseList,
+  parseEnv,
+  passwordVariable,
+  requiredLocalSecrets,
+} from "./lib/local-env.ts";
+
+const root = join(import.meta.dirname, "..");
+const envFile = join(root, ".env");
+const composeFile = join(root, "infra", "docker-compose.yml");
+const databases = parseDatabaseList(
+  readFileSync(join(root, "infra", "postgres", "databases.txt"), "utf8"),
+);
+
+const POSTGRES_PORT = 55432;
+
+/**
+ * Containers whose images have no shell, so Docker cannot health-check them.
+ * They are checked from the host on these ready endpoints instead.
+ */
+const hostProbes: Record<string, string> = {
+  "otel-collector": "http://127.0.0.1:13133/",
+  loki: "http://127.0.0.1:3100/ready",
+  tempo: "http://127.0.0.1:3200/ready",
+};
+
+function print(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
+function ensureLocalSecrets(): Map<string, string> {
+  const current = existsSync(envFile)
+    ? readFileSync(envFile, "utf8")
+    : readFileSync(join(root, ".env.example"), "utf8");
+  const { text, filled } = fillMissingSecrets(current, requiredLocalSecrets(databases), () =>
+    randomBytes(18).toString("hex"),
+  );
+  if (filled.length > 0 || !existsSync(envFile)) {
+    writeFileSync(envFile, text, { mode: 0o600 });
+    print(`Generated ${String(filled.length)} local secrets into .env (git-ignored).`);
+  }
+  return parseEnv(text);
+}
+
+function compose(args: string[], options: { capture?: boolean } = {}): string {
+  const result = spawnSync(
+    "docker",
+    ["compose", "--env-file", envFile, "-f", composeFile, ...args],
+    { cwd: root, encoding: "utf8", stdio: options.capture ? "pipe" : "inherit" },
+  );
+  if (result.status !== 0) {
+    if (options.capture) process.stderr.write(result.stderr);
+    throw new Error(`docker compose ${args.join(" ")} failed (exit ${String(result.status)})`);
+  }
+  return result.stdout;
+}
+
+function up(): void {
+  ensureLocalSecrets();
+  compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
+  print("Infrastructure is up. Run `npm run infra:check` to verify it.");
+}
+
+function down(): void {
+  ensureLocalSecrets();
+  compose(["down", "--remove-orphans"]);
+}
+
+function reset(): void {
+  ensureLocalSecrets();
+  print("Deleting the local stack's data volumes and starting fresh.");
+  compose(["down", "--volumes", "--remove-orphans"]);
+  up();
+}
+
+// --- check -----------------------------------------------------------------
+
+interface Result {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+async function httpOk(
+  url: string,
+  init: RequestInit = {},
+): Promise<{ ok: boolean; status: number; body: string }> {
+  try {
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(5000) });
+    return { ok: response.ok, status: response.status, body: await response.text() };
+  } catch (error) {
+    return { ok: false, status: 0, body: String(error) };
+  }
+}
+
+/** Retries a host probe: Loki and Tempo answer 503 for a while after starting. */
+async function httpOkWithin(
+  url: string,
+  timeoutMs: number,
+): Promise<{ ok: boolean; status: number; body: string }> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const response = await httpOk(url);
+    if (response.ok || Date.now() >= deadline) return response;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
+async function checkContainers(): Promise<Result[]> {
+  const config = JSON.parse(compose(["config", "--format", "json"], { capture: true })) as {
+    services: Record<string, { healthcheck?: { disable?: boolean } }>;
+  };
+  const running = compose(["ps", "--all", "--format", "json"], { capture: true })
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as { Service: string; State: string; Health: string });
+
+  const results: Result[] = [];
+  for (const [service, definition] of Object.entries(config.services)) {
+    const name = `container ${service}`;
+    const container = running.find((c) => c.Service === service);
+    if (container?.State !== "running") {
+      results.push({ name, ok: false, detail: container ? container.State : "not created" });
+      continue;
+    }
+    const probe = hostProbes[service];
+    if (definition.healthcheck && definition.healthcheck.disable !== true) {
+      results.push({ name, ok: container.Health === "healthy", detail: container.Health });
+    } else if (probe) {
+      const response = await httpOkWithin(probe, 60_000);
+      results.push({ name, ok: response.ok, detail: `${probe} -> ${String(response.status)}` });
+    } else {
+      results.push({ name, ok: false, detail: "has no healthcheck and no host probe" });
+    }
+  }
+  return results;
+}
+
+async function canConnect(
+  user: string,
+  password: string,
+  database: string,
+): Promise<{ ok: boolean; code: string }> {
+  const client = new pg.Client({
+    host: "127.0.0.1",
+    port: POSTGRES_PORT,
+    user,
+    password,
+    database,
+    connectionTimeoutMillis: 5000,
+  });
+  try {
+    await client.connect();
+    await client.query("SELECT 1");
+    return { ok: true, code: "" };
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    return { ok: false, code: typeof code === "string" ? code : String(error) };
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+/** Each role connects to its own database and is refused by every other one. */
+async function checkDatabaseIsolation(env: Map<string, string>): Promise<Result[]> {
+  const targets = [...databases.map(databaseName), "postgres", "template1"];
+  return Promise.all(
+    databases.map(async (entry): Promise<Result> => {
+      const role = databaseName(entry);
+      const password = env.get(passwordVariable(entry)) ?? "";
+      const problems: string[] = [];
+      for (const target of targets) {
+        const { ok, code } = await canConnect(role, password, target);
+        const shouldConnect = target === role;
+        if (shouldConnect && !ok) problems.push(`cannot reach own database (${code})`);
+        // 42501 = insufficient_privilege: refused by permissions, not by some other error.
+        if (!shouldConnect && (ok || code !== "42501")) {
+          problems.push(ok ? `reached ${target}` : `${target}: unexpected ${code}`);
+        }
+      }
+      return {
+        name: `db role ${role}`,
+        ok: problems.length === 0,
+        detail:
+          problems.length === 0
+            ? `own database only (refused by ${String(targets.length - 1)} others)`
+            : problems.join("; "),
+      };
+    }),
+  );
+}
+
+async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
+  const basic = (user: string, password: string) => ({
+    headers: { authorization: `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}` },
+  });
+
+  const rabbit = await httpOk(
+    "http://127.0.0.1:15672/api/overview",
+    basic("uplifta", env.get("RABBITMQ_PASSWORD") ?? ""),
+  );
+  const delayed = rabbit.ok && rabbit.body.includes('"x-delayed-message"');
+
+  const realm = await httpOk(
+    "http://127.0.0.1:8180/realms/uplifta/.well-known/openid-configuration",
+  );
+
+  const grafana = await httpOk(
+    "http://127.0.0.1:3300/api/datasources",
+    basic("admin", env.get("GRAFANA_ADMIN_PASSWORD") ?? ""),
+  );
+  const datasources = grafana.ok
+    ? (JSON.parse(grafana.body) as { type: string }[]).map((d) => d.type).sort()
+    : [];
+
+  return [
+    {
+      name: "rabbitmq delayed-message exchange",
+      ok: delayed,
+      detail: delayed ? "x-delayed-message available" : `missing (${String(rabbit.status)})`,
+    },
+    {
+      name: "keycloak realm uplifta",
+      ok: realm.ok,
+      detail: `OIDC discovery -> ${String(realm.status)}`,
+    },
+    {
+      name: "grafana datasources",
+      ok: ["loki", "prometheus", "tempo"].every((t) => datasources.includes(t)),
+      detail: datasources.join(", ") || `none (${String(grafana.status)})`,
+    },
+  ];
+}
+
+async function check(): Promise<boolean> {
+  const env = ensureLocalSecrets();
+  const results = [
+    ...(await checkContainers()),
+    ...(await checkDatabaseIsolation(env)),
+    ...(await checkFeatures(env)),
+  ];
+  const width = Math.max(...results.map((r) => r.name.length));
+  for (const r of results) {
+    const mark = r.ok ? styleText("green", "PASS") : styleText("red", "FAIL");
+    print(`${mark}  ${r.name.padEnd(width)}  ${r.detail}`);
+  }
+  const failed = results.filter((r) => !r.ok).length;
+  print(
+    failed === 0
+      ? `\nAll ${String(results.length)} checks passed.`
+      : `\n${String(failed)} of ${String(results.length)} checks failed.`,
+  );
+  return failed === 0;
+}
+
+// --- main --------------------------------------------------------------------
+
+const command = process.argv[2] ?? "";
+try {
+  switch (command) {
+    case "up":
+      up();
+      break;
+    case "down":
+      down();
+      break;
+    case "reset":
+      reset();
+      break;
+    case "check":
+      process.exitCode = (await check()) ? 0 : 1;
+      break;
+    default:
+      process.stderr.write("usage: node scripts/infra.ts up|down|reset|check\n");
+      process.exitCode = 2;
+  }
+} catch (error) {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+}
