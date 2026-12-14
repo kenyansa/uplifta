@@ -5,6 +5,7 @@ import {
   fromMinor,
   isCurrencyCode,
   toMinorString,
+  type CurrencyCode,
   type Money,
 } from "@uplifta/money";
 import { z } from "zod";
@@ -12,13 +13,35 @@ import { isUuidV7 } from "./uuid.ts";
 
 const CANONICAL_MINOR = /^(?:0|-?[1-9][0-9]*)$/;
 
-/** The wire form of money (ADR-0003 §8): minor units as a canonical integer string. */
-export const moneyWireInput = z.strictObject({
-  amount_minor: z
-    .string()
-    .regex(CANONICAL_MINOR, "amount_minor must be a canonical integer string of minor units"),
-  currency: z.enum(CURRENCY_CODES as [string, ...string[]]),
-});
+/**
+ * Money on the wire (ADR-0003 §8), limited to the given currencies. Decodes
+ * `{ amount_minor: "5000", currency: "GBP" }` into a Money value and encodes
+ * it back. A JSON number is refused: it would pass through a float and lose
+ * precision beyond 2^53. The currency list appears in the JSON Schema.
+ */
+export function moneyWireOf(currencies: readonly CurrencyCode[]) {
+  const input = z.strictObject({
+    amount_minor: z
+      .string()
+      .regex(CANONICAL_MINOR, "amount_minor must be a canonical integer string of minor units"),
+    currency: z.enum(currencies as [CurrencyCode, ...CurrencyCode[]]),
+  });
+  return z.codec(input, moneyValue, {
+    decode: (wire, ctx) => {
+      try {
+        return fromMinor(wire.amount_minor, wire.currency);
+      } catch (error) {
+        ctx.issues.push({
+          code: "custom",
+          message: error instanceof MoneyError ? error.message : String(error),
+          input: wire,
+        });
+        return z.NEVER;
+      }
+    },
+    encode: (m) => ({ amount_minor: toMinorString(m), currency: m.currency }),
+  });
+}
 
 const moneyValue = z.custom<Money>(
   (value) =>
@@ -29,26 +52,8 @@ const moneyValue = z.custom<Money>(
   "expected a Money value",
 );
 
-/**
- * Money on the wire. Decodes `{ amount_minor: "5000", currency: "GBP" }` into
- * a Money value and encodes it back. A JSON number is refused: it would pass
- * through a float and lose precision beyond 2^53.
- */
-export const moneyWire = z.codec(moneyWireInput, moneyValue, {
-  decode: (wire, ctx) => {
-    try {
-      return fromMinor(wire.amount_minor, wire.currency as Money["currency"]);
-    } catch (error) {
-      ctx.issues.push({
-        code: "custom",
-        message: error instanceof MoneyError ? error.message : String(error),
-        input: wire,
-      });
-      return z.NEVER;
-    }
-  },
-  encode: (m) => ({ amount_minor: toMinorString(m), currency: m.currency }),
-});
+/** Money in any supported currency. */
+export const moneyWire = moneyWireOf(CURRENCY_CODES);
 
 /**
  * A vault token standing in for PII (§5.5): `tok_phone_8f3a9c2b1d`. Payloads

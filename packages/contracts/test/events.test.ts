@@ -1,0 +1,244 @@
+import { money } from "@uplifta/money";
+import { describe, expect, it } from "vitest";
+import {
+  AuditRecordedV1,
+  ContractError,
+  DonationSucceededV1,
+  LedgerEntryPostedV1,
+  createEvent,
+  encodeEvent,
+  events,
+  uuidV7,
+  type EventOf,
+  type NewEventFields,
+} from "../src/index.ts";
+
+const common = {
+  producer: "test-svc",
+  trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+  aggregate_id: "agg-1",
+  aggregate_version: 1,
+};
+
+const donation: NewEventFields<typeof DonationSucceededV1> = {
+  ...common,
+  producer: "donation-svc",
+  payload: {
+    donation_id: uuidV7(),
+    donor_id: uuidV7(),
+    amount: money(5000n, "GBP"),
+    gateway: "stripe",
+    gateway_reference: "pi_3QxYz123",
+    method: "card",
+    schedule: "one_off",
+    restriction: { kind: "country", country: "MW" },
+    receipt_number: "UPL-2026-000123",
+  },
+};
+
+const ledgerLine = (
+  account: string,
+  side: "debit" | "credit",
+  amount: bigint,
+  ccy: "GBP" | "USD",
+) => ({
+  account,
+  side,
+  amount: money(amount, ccy),
+});
+
+const entry: NewEventFields<typeof LedgerEntryPostedV1> = {
+  ...common,
+  producer: "ledger-svc",
+  payload: {
+    entry_id: uuidV7(),
+    source_type: "donation",
+    source_id: uuidV7(),
+    posting_kind: "donation_received",
+    fx_rate_id: null,
+    lines: [
+      ledgerLine("gateway_receivable:GBP", "debit", 5000n, "GBP"),
+      ledgerLine("unallocated_donations:GBP", "credit", 5000n, "GBP"),
+    ],
+  },
+};
+
+const audit: NewEventFields<typeof AuditRecordedV1> = {
+  ...common,
+  producer: "payout-svc",
+  payload: {
+    actor: { type: "user", id: "usr_finance_approver_1" },
+    action: "payout_batch.approved",
+    target: { type: "payout_batch", id: uuidV7() },
+    before_hash: "a".repeat(64),
+    after_hash: "b".repeat(64),
+    reason: null,
+  },
+};
+
+const withPayload = <T extends { payload: object }>(fields: T, patch: object): T => ({
+  ...fields,
+  payload: { ...fields.payload, ...patch },
+});
+
+function rejects(fn: () => unknown): void {
+  expect(fn).toThrow(ContractError);
+}
+
+describe("the event registry", () => {
+  it("holds exactly the events defined so far, each on its spec 12 topic", () => {
+    expect(events.definitions.map((d) => [d.type, d.version, d.topic])).toEqual([
+      ["donation.succeeded", 1, "donation.events"],
+      ["ledger.entry.posted", 1, "ledger.entries"],
+      ["audit.recorded", 1, "audit.events"],
+    ]);
+  });
+
+  it.each([
+    ["donation.succeeded", DonationSucceededV1, donation],
+    ["ledger.entry.posted", LedgerEntryPostedV1, entry],
+    ["audit.recorded", AuditRecordedV1, audit],
+  ] as const)("%s round-trips through JSON exactly", (_, definition, fields) => {
+    const event = createEvent(definition, fields as never) as EventOf<typeof definition>;
+    const json = JSON.stringify(encodeEvent(definition, event as never));
+    expect(events.parse(JSON.parse(json))).toEqual(event);
+  });
+});
+
+describe("donation.succeeded v1", () => {
+  it("accepts a gift in any donor currency, with each kind of restriction", () => {
+    for (const restriction of [
+      { kind: "unrestricted" },
+      { kind: "country", country: "KE" },
+      { kind: "programme", programme_id: uuidV7() },
+    ] as const) {
+      expect(() =>
+        createEvent(DonationSucceededV1, withPayload(donation, { restriction })),
+      ).not.toThrow();
+    }
+    expect(() =>
+      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(5000n, "JPY") })),
+    ).not.toThrow();
+  });
+
+  it("rejects a payout-only currency as a gift", () => {
+    rejects(() =>
+      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(5000n, "UGX") })),
+    );
+  });
+
+  it("rejects a zero or negative gift", () => {
+    rejects(() =>
+      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(0n, "GBP") })),
+    );
+    rejects(() =>
+      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(-1n, "GBP") })),
+    );
+  });
+
+  it("rejects a restriction to a country we do not pay out in", () => {
+    rejects(() =>
+      createEvent(
+        DonationSucceededV1,
+        withPayload(donation, { restriction: { kind: "country", country: "NG" } }),
+      ),
+    );
+  });
+
+  it("rejects an unknown gateway or method, and a malformed receipt number", () => {
+    rejects(() => createEvent(DonationSucceededV1, withPayload(donation, { gateway: "paypal" })));
+    rejects(() => createEvent(DonationSucceededV1, withPayload(donation, { method: "cash" })));
+    rejects(() =>
+      createEvent(DonationSucceededV1, withPayload(donation, { receipt_number: "123" })),
+    );
+  });
+});
+
+describe("ledger.entry.posted v1 (LED-1: per currency, debits = credits)", () => {
+  it("accepts a balanced entry", () => {
+    expect(() => createEvent(LedgerEntryPostedV1, entry)).not.toThrow();
+  });
+
+  it("accepts an FX conversion balanced per currency through fx_clearing", () => {
+    const fx = withPayload(entry, {
+      posting_kind: "fx_conversion",
+      fx_rate_id: "rate_2026-12-14_GBPUSD",
+      lines: [
+        ledgerLine("unallocated_donations:GBP", "debit", 5000n, "GBP"),
+        ledgerLine("fx_clearing:GBP", "credit", 5000n, "GBP"),
+        ledgerLine("fx_clearing:USD", "debit", 6367n, "USD"),
+        ledgerLine("programme_fund:malawi-emergency", "credit", 6367n, "USD"),
+      ],
+    });
+    expect(() => createEvent(LedgerEntryPostedV1, fx)).not.toThrow();
+  });
+
+  it("rejects an entry that does not balance", () => {
+    rejects(() =>
+      createEvent(
+        LedgerEntryPostedV1,
+        withPayload(entry, {
+          lines: [
+            ledgerLine("gateway_receivable:GBP", "debit", 5000n, "GBP"),
+            ledgerLine("unallocated_donations:GBP", "credit", 4999n, "GBP"),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("rejects an entry balanced in total but not per currency", () => {
+    rejects(() =>
+      createEvent(
+        LedgerEntryPostedV1,
+        withPayload(entry, {
+          lines: [
+            ledgerLine("gateway_receivable:GBP", "debit", 5000n, "GBP"),
+            ledgerLine("unallocated_donations:USD", "credit", 5000n, "USD"),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("rejects fewer than two lines, and non-positive line amounts", () => {
+    rejects(() =>
+      createEvent(
+        LedgerEntryPostedV1,
+        withPayload(entry, { lines: [ledgerLine("a:GBP", "debit", 1n, "GBP")] }),
+      ),
+    );
+    rejects(() =>
+      createEvent(
+        LedgerEntryPostedV1,
+        withPayload(entry, {
+          lines: [
+            ledgerLine("a:GBP", "debit", 0n, "GBP"),
+            ledgerLine("b:GBP", "credit", 0n, "GBP"),
+          ],
+        }),
+      ),
+    );
+  });
+});
+
+describe("audit.recorded v1", () => {
+  it("accepts a record with or without hashes and a reason", () => {
+    expect(() => createEvent(AuditRecordedV1, audit)).not.toThrow();
+    expect(() =>
+      createEvent(
+        AuditRecordedV1,
+        withPayload(audit, { before_hash: null, reason: "Detokenised phone for payout dispatch" }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("rejects an unknown actor type, a malformed action or hash, and a long reason", () => {
+    rejects(() =>
+      createEvent(AuditRecordedV1, withPayload(audit, { actor: { type: "robot", id: "x" } })),
+    );
+    rejects(() => createEvent(AuditRecordedV1, withPayload(audit, { action: "Approved" })));
+    rejects(() => createEvent(AuditRecordedV1, withPayload(audit, { after_hash: "abc" })));
+    rejects(() => createEvent(AuditRecordedV1, withPayload(audit, { reason: "x".repeat(501) })));
+  });
+});

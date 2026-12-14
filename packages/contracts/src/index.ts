@@ -3,7 +3,7 @@ export { findSensitiveKeys, isSensitiveKey } from "./pii.ts";
 export {
   accountCode,
   moneyWire,
-  moneyWireInput,
+  moneyWireOf,
   payoutCountry,
   serviceName,
   sha256Hex,
@@ -27,3 +27,10 @@ export {
   type Topic,
   type WireEventOf,
 } from "./event.ts";
+export {
+  AuditRecordedV1,
+  DonationSucceededV1,
+  LedgerEntryPostedV1,
+  events,
+  giftRestriction,
+} from "./events/index.ts";
