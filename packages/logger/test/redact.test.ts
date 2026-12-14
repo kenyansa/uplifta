@@ -2,59 +2,12 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { REDACTED, isSensitiveKey, redact, scrubText } from "../src/index.ts";
 
-describe("isSensitiveKey", () => {
-  it.each([
-    "phone",
-    "phoneNumber",
-    "PHONE_NUMBER",
-    "beneficiary_phone",
-    "msisdn",
-    "national_id",
-    "nationalId",
-    "national-id-number",
-    "id_number",
-    "nin",
-    "full_name",
-    "firstName",
-    "last_name",
-    "surname",
-    "account_name",
-    "date_of_birth",
-    "dob",
-    "gps",
-    "latitude",
-    "email",
-    "donorEmail",
-    "card_number",
-    "pan",
-    "cvv",
-    "password",
-    "dbPassword",
-    "client_secret",
-    "apiKey",
-    "authorization",
-    "cookie",
-    "token",
-    "access_token",
-    "pin",
-  ])("treats %j as sensitive", (key) => {
-    expect(isSensitiveKey(key)).toBe(true);
-  });
-
-  it.each([
-    "name", // queue, service and programme names
-    "phone_token", // vault tokens are what we are meant to log
-    "national_id_token",
-    "beneficiary_id",
-    "trace_id",
-    "span",
-    "company",
-    "amount_minor",
-    "currency",
-    "status",
-    "service",
-  ])("does not treat %j as sensitive", (key) => {
-    expect(isSensitiveKey(key)).toBe(false);
+// The full list of sensitive field names is tested in @uplifta/contracts;
+// here we check the logger uses it.
+describe("isSensitiveKey (from @uplifta/contracts)", () => {
+  it("is the shared list", () => {
+    expect(isSensitiveKey("national_id")).toBe(true);
+    expect(isSensitiveKey("phone_token")).toBe(false);
   });
 });
 

@@ -43,7 +43,9 @@ function runChild(
   mode: string,
   stdin?: string,
 ): Promise<{ lines: AsyncIterator<string>; done: Promise<unknown> }> {
-  const child = spawn(process.execPath, [fixture, mode], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["--conditions=@uplifta/source", fixture, mode], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   if (stdin !== undefined) child.stdin.end(stdin);
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   return Promise.resolve({ lines, done: once(child, "exit") });
