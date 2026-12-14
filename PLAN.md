@@ -1,0 +1,273 @@
+# Uplifta — Build Plan
+
+This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps. The spec says **what** and **why**; this file says **in what order** and **how we know a step is done**.
+
+## How to use this plan
+
+- Work **one step at a time, in order**. A step is finished only when everything under **Prove** passes. Then tick it, note anything surprising under the step, and stop to report.
+- Commit and push as you go, in small Conventional Commits that reference the step (`Refs: PLAN 0.4`), following CLAUDE.md §18.1. Ticking a step in this file is its own `docs(plan)` commit.
+- Steps marked **[YOU]** need the project owner (sign-ups, keys, decisions). Claude prepares everything around them and says exactly what is needed.
+- If a step reveals that the spec is wrong or incomplete: stop, propose the change, and update CLAUDE.md (decisions log) only after agreement.
+- If time runs short, cut from the **latest phase first**. Never cut the money-safety rules (CLAUDE.md §5).
+- §-references (e.g. §5.2) point to sections of CLAUDE.md.
+
+**Status:** ☐ not started · ◐ in progress · ☑ done
+**Next step:** 0.1
+
+---
+
+## Phase 0 — Foundations
+
+**Done when:** `docker compose up` runs the empty stack and the money package tests pass.
+
+### ☐ 0.1 Repository scaffold
+- **Build:** git repo with `origin` set (done early, see progress log); npm workspaces + Turborepo; `package-lock.json` committed; `tsconfig.base.json` (strict, `noUncheckedIndexedAccess`); ESLint + Prettier; Vitest workspace config; `.editorconfig`, `.gitignore`, `.env.example`; folder skeleton from §17; root scripts `dev`, `build`, `test`, `lint`, `typecheck`.
+- **Prove:** `npm install && npm run lint && npm run typecheck && npm test` passes on the empty repo.
+
+### ☐ 0.2 Architecture decision records
+- **Build:** `docs/adr/` with ADR-001 service boundaries (§3), ADR-002 Kafka for events + RabbitMQ for commands (§4), ADR-003 money as integer minor units (§5.1), ADR-004 transactional outbox/inbox (§5.3), ADR-005 unknown-outcome rule (§8.3).
+- **Prove:** each ADR has context, decision, consequences and rejected alternatives.
+
+### ☐ 0.3 Local infrastructure
+- **Build:** `infra/docker-compose.yml` with Postgres 16 (init script: one database + one role per service), Redpanda + Console, RabbitMQ with management and delayed-message plugin, Redis, Vault (dev), Keycloak (realm import), Mailpit, OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana. `npm run infra:up` / `infra:down` / `infra:reset`.
+- **Prove:** `npm run infra:check` script confirms every container is healthy and each service DB role can reach only its own database.
+
+### ☐ 0.4 `packages/money`
+- **Build:** currency registry (code, minor-unit digits; all currencies in §5.1); `Money` type over `bigint`; parse from decimal string (rejects too many decimals), format for display; add/subtract (same currency only); `allocate` (split by ratios with no lost minor units); FX convert using an integer-ratio rate with half-up rounding that returns the rounding remainder.
+- **Prove:** unit tests plus fast-check property tests: split-then-sum equals the original; convert never uses floats; JPY and UGX reject decimals; mixing currencies throws.
+
+### ☐ 0.5 `packages/logger` and telemetry
+- **Build:** pino logger with a redaction list (phone, national ID, names, card data, tokens, secrets); OpenTelemetry SDK setup; helpers to put and read `trace_id` in HTTP headers, Kafka headers and AMQP headers.
+- **Prove:** test that a log call containing a phone number or national ID prints it redacted; a trace started in one process continues in another via each header type.
+
+### ☐ 0.6 `packages/contracts`
+- **Build:** event envelope (§12) as Zod schema; UUIDv7 helper; first event schemas (donation, ledger entry, audit); export to JSON Schema; version rules.
+- **Prove:** tests reject an event with a missing field or raw PII field names; JSON Schema files generate in the build.
+
+### ☐ 0.7 `packages/db`, `packages/outbox`, `packages/inbox`
+- **Build:** pg pool + migration runner; outbox table and relay to Kafka (polling with `FOR UPDATE SKIP LOCKED`); inbox table and a consumer wrapper that processes and records in one transaction.
+- **Prove (Testcontainers):** kill the relay between DB commit and publish → the event is still delivered; deliver the same event twice → the handler's effect happens once; two relays running together publish each event once.
+
+### ☐ 0.8 Service template
+- **Build:** Fastify skeleton: `/health`, `/ready`, `/metrics`; RFC 7807 errors; Zod request/response validation; logger + tracing wired; graceful shutdown; `npm run new:service -- <name>` generator.
+- **Prove:** a generated service starts, appears in Grafana (logs + traces), and its tests pass.
+
+### ☐ 0.9 Brand foundation: `packages/ui`
+- **Build:** Tailwind preset with brand tokens (§11.2, including `danger`); Plus Jakarta Sans and Inter (self-hosted via Fontsource); tabular numerals utility; `<Logo variant="full" | "symbol">` component built from the existing files in `logo/` (the logo is already drawn; do not redraw it, §11); favicon and PWA icons generated from `uplifta-logo.svg`; components: Button, Input, Select, Card, MoneyDisplay, StatusBadge, DataTable, EmptyState, Toast; a `/ui-kit` page showing all of them.
+- **Prove:** contrast check passes AA for every text/background pair used; the `<Logo>` component renders byte-for-byte the same shapes as the files in `logo/`, at favicon size and full size.
+
+### ☐ 0.10 Sandbox accounts **[YOU]**
+- **Build (Claude):** `docs/sandboxes.md` with, for each provider, the sign-up link, what to request, which keys go in which `.env` variable, callback URL needs, and known limits. Set up a tunnel (cloudflared) script for callbacks.
+- **[YOU]:** create accounts for Stripe (test mode), Safaricom Daraja, MTN MoMo Developer (Disbursements + Collections), Airtel Africa Developer, Vodacom M-Pesa Open API (Tanzania), Africa's Talking (sandbox). Put keys in `.env` (never committed).
+- **Prove:** a smoke script calls each sandbox's auth endpoint and reports OK / pending approval / failed. Providers still pending stay on the simulator until approved.
+- **Note:** approvals can take days, so this starts now and runs in the background. Record each sandbox's limits (e.g. test currencies, test numbers) in `docs/sandboxes.md`.
+
+### ☐ 0.11 Continuous integration
+- **Build:** GitHub Actions: install, lint, typecheck, unit tests, Testcontainers tests, build; secret scanning; dependency audit.
+- **Prove:** CI passes on a pull request.
+
+---
+
+## Phase 1 — Money in
+
+**Done when:** a test donation is booked once, balanced, and visible in the audit chain.
+
+### ☐ 1.1 Ledger schema
+- **Build:** `ledger-svc` migrations: `accounts`, `journal_entries`, `journal_lines`, `account_balances`, `fx_rates`; unique `(source_type, source_id, posting_kind)`; **deferred constraint trigger** that rejects an entry whose lines don't balance per currency; trigger rejecting `UPDATE`/`DELETE` on entries and lines; DB role with only the needed grants.
+- **Prove:** SQL-level tests: an unbalanced entry fails to commit; an update or delete fails; a duplicate posting key is rejected.
+
+### ☐ 1.2 Ledger service API
+- **Build:** internal endpoints: create posting (idempotent), reserve / release / settle funds, get balances, account statement; chart of accounts seed (§7 LED-2); FX module: rate snapshots with `rate_id` (seeded rates plus an optional provider adapter); nightly balance check job.
+- **Prove:** property test: any random sequence of valid postings keeps the books balanced; concurrency test: 50 parallel reservations against one fund never overdraw it; the nightly check finds a deliberately corrupted cached balance.
+
+### ☐ 1.3 Audit service (Uplifta Trace backend)
+- **Build:** `audit-svc` consumes `audit.events`; writes hash-chained rows (§5.6); `GET /audit/verify` walks the chain; daily anchor job (local file now, S3 Object Lock later); `packages/audit-client` so every service emits audit events through the outbox.
+- **Prove:** editing any row directly in the DB makes verify report the exact row; replaying the same event twice adds one row.
+
+### ☐ 1.4 Auth
+- **Build:** Keycloak realm (roles from §5.4, MFA for staff, test user per role); `packages/auth` with JWT verification, role + attribute checks, service-to-service tokens.
+- **Prove:** tests: each role can call only its allowed endpoints; a service token can't be used as a user; expired tokens fail.
+
+### ☐ 1.5 API gateway
+- **Build:** routing to services; authN; rate limits in Redis (per IP, per principal); **Idempotency-Key store** (§5.2); trace ID creation; CORS, CSP and security headers.
+- **Prove:** same key + same body returns the stored response without hitting the service; same key + different body returns 422; two simultaneous requests with one key → one executes, the other waits or gets 409.
+
+### ☐ 1.6 Donations with Stripe
+- **Build:** `donation-svc`: `PaymentGateway` interface; Stripe adapter (Payment Intents, Payment Element, webhooks with signature check); donation state machine (§6.2); recurring gifts with Stripe subscriptions; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
+- **Prove:** with Stripe test cards: success, decline, 3-D Secure, refund and dispute all end in the right state and the right ledger entries; replaying a webhook 5 times books once; Stripe CLI webhook forwarding works locally.
+
+### ☐ 1.7 M-Pesa donations (Daraja C2B STK push)
+- **Build:** Daraja adapter for STK push behind the same `PaymentGateway` interface; callback handling and status query.
+- **Prove:** a sandbox STK push for KES ends as `succeeded` and is booked once; a missing callback is resolved by status query.
+
+### ☐ 1.8 Allocation to programmes
+- **Build:** programme fund accounts; allocation of unallocated donations to programmes at a locked FX rate; restricted gifts auto-allocate to their programme; admin endpoint for manual allocation (finance roles only, audited).
+- **Prove:** a GBP gift restricted to Malawi lands in the Malawi programme fund in USD reporting terms with the rate ID recorded; rounding goes to `fx_rounding`; totals reconcile.
+
+### ☐ 1.9 Uplifta Connect (donor web)
+- **Build:** `connect-web`: landing (styled per CLAUDE.md §11), give flow (amount, currency picker, one-off/monthly, restriction), Stripe Payment Element, M-Pesa option for KES, thank-you + receipt, donor sign-in by magic link, giving history, manage monthly gift. `notify-svc` v1: receipt emails (Mailpit locally).
+- **Prove:** Playwright: full give flow with a test card; double-clicking "Donate" charges once; receipt email arrives; pages pass an axe accessibility scan; mobile layout checked at 375 px.
+
+### ☐ 1.10 Donor risk rules v1
+- **Build:** `risk-svc` with a rules engine; donor rules: velocity by IP / card fingerprint / email, card-testing pattern, large-gift sanctions check against a mock list.
+- **Prove:** a simulated card-testing burst is blocked; normal donors pass; risk decisions are audited.
+
+---
+
+## Phase 2 — Money out
+
+**Done when:** a batch is approved by two people and paid, with no duplicates under chaos tests.
+
+### ☐ 2.1 Vault service
+- **Build:** `vault-svc`: tokenise / detokenise; AES-256-GCM envelope encryption with keys wrapped by Vault transit; keyed HMAC blind index for lookups; allow-list of callers per field (§5.5); every detokenisation audited.
+- **Prove:** stored rows contain no readable PII; a caller not on the allow-list is refused; blind-index lookup finds a match without decrypting; key rotation re-wraps data keys.
+
+### ☐ 2.2 Registry, minimal
+- **Build:** `registry-svc` with programmes, cycles, beneficiaries (tokens only) and payout instruments, plus a seed script, so payouts can be built before full KYB in Phase 3.
+- **Prove:** seed creates two programmes (Kenya, Malawi) with approved beneficiaries.
+
+### ☐ 2.3 Payout batches with maker-checker
+- **Build:** `payout-svc`: create batch from a programme cycle; risk screen; approvals with separation of duties (maker ≠ checker; two approvers above a threshold; admins can't approve); funding by ledger reservation; batch state machine (§8.1).
+- **Prove:** tests for every SoD rule; approving twice is harmless; a batch larger than the fund balance can't be funded.
+
+### ☐ 2.4 Rails package and simulator
+- **Build:** `packages/rails` with the `PayoutRail` interface (§8.4); `rail-simulator` service imitating each rail's API shape, with chaos settings: latency, timeout after acceptance, duplicate callbacks, out-of-order callbacks, insufficient float, wrong account name, statement generation.
+- **Prove:** contract tests run the same suite against each simulated rail.
+
+### ☐ 2.5 Payout saga
+- **Build:** transfer + `transfer_attempts` tables; saga state machine (§8.2) persisted; RabbitMQ topology: one queue per rail, delayed-retry queues, DLQs; per-rail rate limiter in Redis; dispatcher workers using `SKIP LOCKED`; kill switches per programme / country / rail.
+- **Prove:** unique `(beneficiary_id, programme_cycle_id)` blocks a second payout; flipping a kill switch stops new dispatches within seconds while in-flight sagas finish.
+
+### ☐ 2.6 Unknown-outcome handling
+- **Build:** timeout sweeper; `UNKNOWN` state; status query before any retry; retry reuses the business reference; `MANUAL_REVIEW` queue after the window.
+- **Prove:** simulator "timeout after acceptance" → no second payment, transfer ends `CONFIRMED` after the status query; "really failed" → exactly one retry succeeds.
+
+### ☐ 2.7 M-Pesa B2C adapter (Daraja sandbox)
+- **Build:** OAuth token caching; security credential from the sandbox certificate; B2C request with result and queue-timeout URLs; result callback parsing; Transaction Status query (also asynchronous, via callback); account name from the result where available.
+- **Prove:** sandbox payout to a Daraja test number ends `CONFIRMED`; a duplicated callback books once.
+
+### ☐ 2.8 MTN MoMo Disbursements adapter (sandbox)
+- **Build:** API user/key provisioning script; token caching; transfer with our `X-Reference-Id`; status polling (`GET transfer/{referenceId}`); account-holder check; sandbox currency mapping if the sandbox only accepts a test currency (record in `docs/sandboxes.md`).
+- **Prove:** sandbox transfers using MTN's test numbers reach success, failure and pending outcomes, and each is handled correctly.
+
+### ☐ 2.9 Booking outcomes and notifying beneficiaries
+- **Build:** ledger postings for settle / release; `notify-svc` SMS through the Africa's Talking sandbox (detokenises phone at send time only); message templates in English and Swahili.
+- **Prove:** a paid transfer moves funds `payout_reserved → rail_float` once; the SMS appears in the Africa's Talking simulator; logs contain no phone numbers.
+
+### ☐ 2.10 Uplifta Admin shell: Pay and Trace
+- **Build:** `admin-web` with sign-in, role-based navigation for all modules (§2), and the first modules: **Programmes** (list/detail), **Pay** (batches, create, approve, transfer tracker with attempt history, manual review queue, kill switches), **Trace** (audit log viewer, chain verify button, ledger explorer).
+- **Prove:** Playwright: maker creates, checker approves, transfers progress live; a maker can't see the approve button for their own batch, and the API refuses it anyway.
+
+### ☐ 2.11 Chaos suite
+- **Build:** `npm run test:chaos`: runs batches against the simulator with every chaos setting on, and kills services (payout, ledger, relay, RabbitMQ consumer) mid-batch.
+- **Prove:** after every scenario: **zero double payments**, ledger balanced, every transfer in a final state or `MANUAL_REVIEW`, audit chain verifies. A 100,000-transfer batch completes within rail limits (§8.1 EGR-7).
+
+### ☐ Milestone: first demo
+- **Prove:** `docs/demo-script.md` v0 runs end to end: donate £50 → allocate → batch → two approvals → paid via Daraja sandbox + simulator → one timeout resolved safely → Trace verifies. Record a short screen capture.
+
+---
+
+## Phase 3 — Know Your Beneficiary and Uplifta Field
+
+**Done when:** a beneficiary enrolled offline syncs, is deduplicated, verified and paid.
+
+### ☐ 3.1 Registry, full
+- **Build:** census (target areas as H3 cells, households); beneficiary lifecycle state machine (§9.1); consent records; payout instrument registered via an **independent agent** (agent ID required; no staff entry path); optimistic locking; programme templates for emergency mode.
+- **Prove:** tests: a non-censused enrollment is flagged for review; staff can't set a payout number; illegal state transitions are refused.
+
+### ☐ 3.2 Verification (Uplifta Verify)
+- **Build:** mock national ID registries per country in the simulator; verification queue; enroller ≠ verifier; wallet name match (fuzzy) where the rail supports lookup; back-check tasks: random sample + all flagged.
+- **Prove:** an enroller can't verify their own record; a name mismatch below threshold holds the beneficiary; sample rate is configurable per programme.
+
+### ☐ 3.3 Deduplication
+- **Build:** exact match via blind index (national ID, phone); fuzzy candidates with `pg_trgm`, scored with Jaro-Winkler/Levenshtein on normalised names, date-of-birth window and neighbouring H3 cells; thresholds → auto-flag / human review; shared phone or agent counts.
+- **Prove:** a test set with known duplicates (name order swapped, spelling variants, same phone) is caught; a precision/recall report is printed.
+
+### ☐ 3.4 Eligibility rules
+- **Build:** versioned JSON rule sets per programme; evaluator that stores which rules passed and the version.
+- **Prove:** changing the rule set creates a new version and doesn't change past decisions; explanations show in the API.
+
+### ☐ 3.5 Fraud and insider-risk signals
+- **Build:** `risk-svc` beneficiary and officer rules (§9.4); fraud case workflow (open, investigate, confirm, close); fraud-loss-rate metric.
+- **Prove:** the planted insider pattern in test data (one officer, identical GPS points, shared agent) raises a case; confirmed fraud updates the metric.
+
+### ☐ 3.6 Uplifta Field app (offline)
+- **Build:** `field-app` PWA: install, service worker, IndexedDB with WebCrypto encryption unlocked by PIN, wipe after failed attempts; assignments download; census and enrollment forms; consent capture; photo capture (compressed); sync status always visible; brand styling; English + Swahili.
+- **Prove:** with the network off, an officer completes census and enrollment for several households; data survives an app restart; initial JS is under 300 KB gzipped; works in a low-end Android emulator profile.
+
+### ☐ 3.7 Two-way sync
+- **Build:** device registration and keys; signed, batched, resumable uploads with client UUIDs; chunked photo uploads; down-sync by per-device cursor (assignments, config, status of the officer's records); conflicts become review tasks; device revocation and quarantine.
+- **Prove:** 200 households enrolled offline sync with no loss or duplicates; a sync cut halfway resumes cleanly; the same record edited on two devices creates a conflict task; a revoked device's records are quarantined.
+
+### ☐ 3.8 Admin modules: Registry and Verify
+- **Build:** Beneficiary Registry (search, profile with masked PII, reveal-with-reason, history), Verify (queues, dedup review side by side, back-check outcomes, fraud cases), Programmes (templates, target areas on a map, eligibility rules).
+- **Prove:** Playwright through the KYB flow; every reveal is in the audit log.
+
+---
+
+## Phase 4 — Close the loop
+
+**Done when:** recon matches a day's statements and dashboards show live figures.
+
+### ☐ 4.1 Reconciliation
+- **Build:** `recon-svc`: statement ingest per rail (simulator-generated, plus statements built from sandbox callbacks); 3-way match (§8.5); exception cases with owner, SLA and audited resolution (ledger adjustment through approval); Pay → Reconciliation screen.
+- **Prove:** seeded mismatches of each type are found; a clean day matches 100%; resolving an exception with an adjustment keeps the ledger balanced.
+
+### ☐ 4.2 More rails
+- **Build:** Airtel Africa adapter (Kenya, Uganda, Tanzania, Malawi); Vodacom M-Pesa Tanzania adapter; simulator-backed rails: TNM Mpamba (Malawi), Orange Money (Botswana), bank transfers (Kenya, Botswana).
+- **Prove:** the shared contract test suite passes for every rail; each sandbox-backed rail completes one real sandbox payout.
+
+### ☐ 4.3 Beneficiary channel: USSD and SMS
+- **Build:** Africa's Talking USSD menu: check status, last payment, raise a grievance; grievance workflow (can freeze payouts; staff-misconduct reports go to a restricted queue); Admin grievance screens.
+- **Prove:** in the Africa's Talking simulator, a beneficiary checks their last payment and files a grievance that appears in Admin and freezes their next payout.
+
+### ☐ 4.4 Uplifta Insights
+- **Build:** `insights-svc` read models from Kafka (rebuildable by replay); staff dashboards (§10); public impact page in Connect with small counts suppressed; donor "where my gift went" view.
+- **Prove:** dashboards match ledger totals; dropping and replaying the read models gives the same numbers.
+
+### ☐ 4.5 Operations dashboards
+- **Build:** Grafana: payout success by rail, queue depth, DLQ size, saga state counts, recon match rate, error rates; alert rules.
+- **Prove:** a chaos run shows up clearly on the dashboards and fires the right alerts.
+
+---
+
+## Phase 5 — Ship and show
+
+**Done when:** `npm run aws:up` serves the demo and the demo script runs start to finish.
+
+### ☐ 5.1 Demo seed
+- **Build:** `npm run seed:demo`: programmes "Kenya – Siaya pilot" and "Malawi – Emergency response", ~500 censused households, donors in several currencies, planted duplicates and one insider-fraud pattern.
+- **Prove:** a fresh environment seeds in under 2 minutes and the demo script works on it.
+
+### ☐ 5.2 AWS `demo` profile
+- **Build:** Terraform for §14.2 demo profile: S3 + CloudFront for the three apps, one EC2 instance running the Compose stack behind Caddy, SSM parameters, one KMS key, S3 Object Lock bucket for audit anchors, AWS Budgets alerts at $5 and $10, auto-stop Lambda after 4 hours, "demo is asleep" page; `npm run aws:up` / `aws:down`.
+- **Prove:** `aws:up` brings the demo online from stopped; `aws:down` stops it; the budget alerts exist; no NAT gateway, load balancer or unattached Elastic IP in the account.
+- **[YOU]:** AWS account and credentials; approve the first `terraform apply`.
+
+### ☐ 5.3 AWS `production-shape` profile
+- **Build:** Terraform for ECS Fargate, RDS, MSK Serverless, Amazon MQ, ElastiCache, Cognito, Secrets Manager.
+- **Prove:** `terraform validate` and `terraform plan` succeed. Apply only if the owner chooses, briefly, then destroy.
+
+### ☐ 5.4 Deploy pipeline
+- **Build:** GitHub Actions with OIDC to AWS: build images, push to ECR, upload web apps, update the EC2 stack.
+- **Prove:** merging to `main` deploys to the demo profile.
+
+### ☐ 5.5 Security pass
+- **Build:** `docs/threat-model.md` (STRIDE per service); ASVS L2 checklist with status; dependency and secret scans; review of all separation-of-duties tests; check that logs and events contain no PII.
+- **Prove:** no high-severity findings left open without a written reason.
+
+### ☐ 5.6 Docs and recording
+- **Build:** README with screenshots and a one-command start; `docs/architecture.md` with diagrams; ADRs up to date; runbooks (stuck batch, DLQ growth, recon exception, rotating keys); final `docs/demo-script.md`; a 5–10 minute recording.
+- **Prove:** someone new can run the demo locally from the README alone.
+
+---
+
+## Progress log
+
+Add a dated line when a step is finished or something important is learned.
+
+| Date | Step | Note |
+|---|---|---|
+| 2026-12-14 | — | Spec (CLAUDE.md) and plan written. |
+| 2026-12-14 | 0.9 (part) | Logo finished ahead of time: `logo/uplifta-logo-full.svg` and `logo/uplifta-logo.svg`, with text outlined in Plus Jakarta Sans. Droplet mark deleted. |
+| 2026-12-14 | 0.1 (part) | Git repo created, `origin` set to `git@github.com:kenyansa/uplifta.git`; spec, plan and logo pushed. Switched from pnpm to npm (D15). No code yet. |
