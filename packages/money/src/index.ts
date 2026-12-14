@@ -19,3 +19,16 @@ export {
   toMinorString,
   type Money,
 } from "./money.ts";
+export {
+  add,
+  assertSameCurrency,
+  compare,
+  equals,
+  isNegative,
+  isPositive,
+  isZero,
+  multiply,
+  negate,
+  subtract,
+  sum,
+} from "./arithmetic.ts";
