@@ -12,3 +12,18 @@ export {
   utcTimestamp,
   uuidV7String,
 } from "./wire.ts";
+export {
+  ContractError,
+  TOPICS,
+  createEvent,
+  createRegistry,
+  defineEvent,
+  encodeEvent,
+  type ContractErrorCode,
+  type EventDefinition,
+  type EventOf,
+  type EventRegistry,
+  type NewEventFields,
+  type Topic,
+  type WireEventOf,
+} from "./event.ts";
