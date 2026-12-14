@@ -12,3 +12,4 @@ Rules (CLAUDE.md §18):
 | -------------------------------------------------- | -------------------------------------------------------------------- | -------- |
 | [ADR-0001](0001-service-boundaries.md)             | Split the backend into services only on trust and failure boundaries | Accepted |
 | [ADR-0002](0002-kafka-events-rabbitmq-commands.md) | Kafka for events, RabbitMQ for commands                              | Accepted |
+| [ADR-0003](0003-money-as-integer-minor-units.md)   | Represent money as integer minor units with an explicit currency     | Accepted |
