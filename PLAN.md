@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.4
+**Next step:** 0.5
 
 ---
 
@@ -35,9 +35,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** `npm run infra:check` script confirms every container is healthy and each service DB role can reach only its own database.
 - **Notes:** 29 checks pass, including from empty volumes via `infra:reset` (~5 min). A deliberate `GRANT CONNECT` leak was caught and named. Needs **8 GB for WSL** (raised from 4 GB in `.wslconfig`): at 4 GB the VM swapped and health checks timed out; the stack uses ~1.6 GB at rest. RabbitMQ held at 4.2 (delayed-message plugin supports 4.2.x only); Tempo held at 2.10. Host ports avoid defaults (Postgres 55432, Grafana 3300, Mailpit 18025; see `infra/README.md`). Vault's health check uses HTTP, because the `vault` CLI took over a minute to start inside the memory limit. Scripts run on Node 24 type stripping, so `erasableSyntaxOnly` is now in the base tsconfig (no enums).
 
-### ☐ 0.4 `packages/money`
+### ☑ 0.4 `packages/money`
 - **Build:** currency registry (code, minor-unit digits; all currencies in §5.1); `Money` type over `bigint`; parse from decimal string (rejects too many decimals), format for display; add/subtract (same currency only); `allocate` (split by ratios with no lost minor units); FX convert using an integer-ratio rate with half-up rounding that returns the rounding remainder.
 - **Prove:** unit tests plus fast-check property tests: split-then-sum equals the original; convert never uses floats; JPY and UGX reject decimals; mixing currencies throws.
+- **Notes:** 164 tests (property tests at 1,000 cases each); planted rounding bugs were caught. Amounts are limited to the BIGINT range, symmetric so negation cannot overflow. All two-amount operations, including `equals`, throw on mixed currencies. `convert` returns its rounding error as an **exact fraction** of a target minor unit, not a bookable amount: one conversion's difference is under half a cent. Whole-unit `fx_rounding` postings come from splitting converted totals, to be settled in 1.8 (open point on ADR-0003 §7's wording). New convention: packages import siblings as `./x.ts` and export a `@uplifta/source` condition (source for typecheck/tests, `dist` at runtime).
 
 ### ☐ 0.5 `packages/logger` and telemetry
 - **Build:** pino logger with a redaction list (phone, national ID, names, card data, tokens, secrets); OpenTelemetry SDK setup; helpers to put and read `trace_id` in HTTP headers, Kafka headers and AMQP headers.
@@ -277,3 +278,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | 0.1 | Scaffold done: npm workspaces + Turborepo, strict TS 6.0, ESLint + Prettier, Vitest projects, §17 folder skeleton. Install, lint, typecheck, test and build all pass. |
 | 2026-12-14 | 0.2 | ADR-0001 to ADR-0005 written (service boundaries, Kafka + RabbitMQ, money, outbox/inbox, unknown outcome), with a test enforcing ADR structure. |
 | 2026-12-14 | 0.3 | Local stack up: 13 containers healthy, one isolated DB + role per service, secrets generated into `.env`. WSL memory raised to 8 GB. |
+| 2026-12-14 | 0.4 | `packages/money` done: currencies, strict parse/format, arithmetic, largest-remainder allocate, integer-ratio FX. Phase 0 "done when" now met (stack up + money tests pass); 0.5–0.11 remain. |
