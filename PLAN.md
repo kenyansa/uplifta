@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.5
+**Next step:** 0.6
 
 ---
 
@@ -40,9 +40,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** unit tests plus fast-check property tests: split-then-sum equals the original; convert never uses floats; JPY and UGX reject decimals; mixing currencies throws.
 - **Notes:** 164 tests (property tests at 1,000 cases each); planted rounding bugs were caught. Amounts are limited to the BIGINT range, symmetric so negation cannot overflow. All two-amount operations, including `equals`, throw on mixed currencies. `convert` returns its rounding error as an **exact fraction** of a target minor unit, not a bookable amount: one conversion's difference is under half a cent. Whole-unit `fx_rounding` postings come from splitting converted totals, to be settled in 1.8 (open point on ADR-0003 §7's wording). New convention: packages import siblings as `./x.ts` and export a `@uplifta/source` condition (source for typecheck/tests, `dist` at runtime).
 
-### ☐ 0.5 `packages/logger` and telemetry
+### ☑ 0.5 `packages/logger` and telemetry
 - **Build:** pino logger with a redaction list (phone, national ID, names, card data, tokens, secrets); OpenTelemetry SDK setup; helpers to put and read `trace_id` in HTTP headers, Kafka headers and AMQP headers.
 - **Prove:** test that a log call containing a phone number or national ID prints it redacted; a trace started in one process continues in another via each header type.
+- **Notes:** 104 tests; planted bugs (no key redaction, no text scrubbing, no injection) were caught. Redaction is by key at any depth plus by pattern in all text; plain 8–9 digit IDs (KE/MW/BW) are caught by key only, so services log vault tokens (`phone_token`), never raw values. Cross-process proof: a real HTTP request to a second Node process, and real consumer header shapes (Buffers) for Kafka/AMQP; live-broker tests come in 0.7. A span sent via the real collector was read back from Tempo. OpenTelemetry JS is on the 3.x line (`sdk-trace` replaces `sdk-trace-base`/`-node`; `SimpleSpanProcessor({ exporter })`). Log shipping to Loki and auto-instrumentation are left to 0.8. npm 12 quirk: the first `npm install` into a new workspace can silently install nothing; check `package.json` after.
 
 ### ☐ 0.6 `packages/contracts`
 - **Build:** event envelope (§12) as Zod schema; UUIDv7 helper; first event schemas (donation, ledger entry, audit); export to JSON Schema; version rules.
@@ -279,3 +280,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | 0.2 | ADR-0001 to ADR-0005 written (service boundaries, Kafka + RabbitMQ, money, outbox/inbox, unknown outcome), with a test enforcing ADR structure. |
 | 2026-12-14 | 0.3 | Local stack up: 13 containers healthy, one isolated DB + role per service, secrets generated into `.env`. WSL memory raised to 8 GB. |
 | 2026-12-14 | 0.4 | `packages/money` done: currencies, strict parse/format, arithmetic, largest-remainder allocate, integer-ratio FX. Phase 0 "done when" now met (stack up + money tests pass); 0.5–0.11 remain. |
+| 2026-12-14 | 0.5 | `packages/logger`: PII/secret redaction, JSON logger with trace ids, W3C propagation for HTTP/Kafka/AMQP, OTel SDK setup. |
