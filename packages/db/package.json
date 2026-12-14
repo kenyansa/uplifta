@@ -1,0 +1,30 @@
+{
+  "name": "@uplifta/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Postgres pool, transactions and migrations for every service (ADR-0001)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@uplifta/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "node-pg-migrate": "9.0.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@uplifta/test-utils": "*"
+  }
+}
