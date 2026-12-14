@@ -1,0 +1,12 @@
+# Architecture decision records
+
+Each ADR records one significant decision: the forces behind it, what was decided, what it costs, and what was rejected and why. CLAUDE.md is the requirements spec; ADRs explain the reasoning behind its architecture.
+
+Rules (CLAUDE.md §18):
+
+- A new architecture decision, or a change to one, gets an ADR, and is agreed with the project owner first.
+- ADRs are not rewritten after acceptance. A changed decision gets a new ADR that supersedes the old one, and the old one's status says so.
+- Start from [`template.md`](template.md). Every ADR must have the sections Context, Decision, Consequences and Alternatives considered; `scripts/adr.test.ts` checks this and that the ADR is listed below.
+
+| ADR | Title | Status |
+| --- | ----- | ------ |
