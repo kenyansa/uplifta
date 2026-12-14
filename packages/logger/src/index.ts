@@ -1,3 +1,4 @@
+export { createLogger, type Logger, type LoggerOptions } from "./logger.ts";
 export { REDACTED, isSensitiveKey, redact, scrubText } from "./redact.ts";
 export {
   contextFromAmqpHeaders,
