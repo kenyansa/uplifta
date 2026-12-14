@@ -1,0 +1,40 @@
+# dependencies
+node_modules/
+
+# build output and caches
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+.vite/
+playwright-report/
+test-results/
+
+# environment and secrets (never commit, CLAUDE.md §18.1)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# logs and OS / editor noise
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# other package managers (npm only, D15)
+pnpm-lock.yaml
+yarn.lock
