@@ -9,7 +9,7 @@ import {
   type Money,
 } from "@uplifta/money";
 import { z } from "zod";
-import { isUuidV7 } from "./uuid.ts";
+import { UUID_V7_PATTERN } from "./uuid.ts";
 
 const CANONICAL_MINOR = /^(?:0|-?[1-9][0-9]*)$/;
 
@@ -66,7 +66,8 @@ export function token(kind: string) {
     .regex(new RegExp(`^tok_${kind}_[A-Za-z0-9]{8,64}$`), `expected a ${kind} vault token`);
 }
 
-export const uuidV7String = z.string().refine(isUuidV7, "expected a lower-case UUIDv7");
+// A pattern rather than a refine, so it survives into the JSON Schema.
+export const uuidV7String = z.string().regex(UUID_V7_PATTERN, "expected a lower-case UUIDv7");
 
 export const traceId = z
   .string()

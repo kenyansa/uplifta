@@ -1,4 +1,4 @@
-export { isUuidV7, uuidV7, uuidV7Time } from "./uuid.ts";
+export { UUID_V7_PATTERN, isUuidV7, uuidV7, uuidV7Time } from "./uuid.ts";
 export { findSensitiveKeys, isSensitiveKey } from "./pii.ts";
 export {
   accountCode,
@@ -34,3 +34,4 @@ export {
   events,
   giftRestriction,
 } from "./events/index.ts";
+export { eventJsonSchema, renderSchema, schemaFileName } from "./json-schema.ts";

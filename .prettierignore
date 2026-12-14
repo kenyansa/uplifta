@@ -8,3 +8,5 @@ coverage/
 CLAUDE.md
 PLAN.md
 logo/
+# Generated, and frozen once published (see packages/contracts/README.md)
+packages/contracts/schemas/

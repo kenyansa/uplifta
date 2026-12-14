@@ -235,6 +235,35 @@ export interface EventRegistry<D extends EventDefinition> {
   parse(input: unknown): EventOf<D>;
 }
 
+/**
+ * Version rules a registry enforces: versions of a type run 1, 2, 3 with no
+ * gaps (an old version is never dropped while its events may sit in Kafka),
+ * and all versions of a type share one topic (consumers subscribe by topic).
+ * The JSON Schema test adds: a published version's schema never changes.
+ */
+function checkVersionRules(definitions: readonly EventDefinition[]): void {
+  const byType = new Map<string, EventDefinition[]>();
+  for (const definition of definitions) {
+    byType.set(definition.type, [...(byType.get(definition.type) ?? []), definition]);
+  }
+  for (const [type, versions] of byType) {
+    const numbers = versions.map((d) => d.version).sort((a, b) => a - b);
+    if (numbers.some((n, i) => n !== i + 1)) {
+      throw new ContractError(
+        "INVALID_DEFINITION",
+        `${type}: versions must run from 1 with no gaps, got ${numbers.join(", ")}`,
+      );
+    }
+    const topics = new Set(versions.map((d) => d.topic));
+    if (topics.size > 1) {
+      throw new ContractError(
+        "INVALID_DEFINITION",
+        `${type}: every version must use the same topic, got ${[...topics].join(", ")}`,
+      );
+    }
+  }
+}
+
 /** A set of known events. Refuses the same type and version twice. */
 export function createRegistry<const D extends EventDefinition>(
   definitions: readonly D[],
@@ -247,6 +276,7 @@ export function createRegistry<const D extends EventDefinition>(
     }
     byKey.set(key, definition);
   }
+  checkVersionRules(definitions);
   const find = (type: string, version: number) => byKey.get(`${type}@${String(version)}`);
 
   return {

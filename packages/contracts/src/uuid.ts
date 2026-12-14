@@ -51,11 +51,13 @@ export function uuidV7(at?: Date): string {
   ].join("-");
 }
 
-const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** A lower-case UUIDv7 with the RFC 9562 variant. */
+export const UUID_V7_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** True for a lower-case UUIDv7 with the RFC 9562 variant. */
 export function isUuidV7(value: string): boolean {
-  return UUID_V7.test(value);
+  return UUID_V7_PATTERN.test(value);
 }
 
 /** The creation time encoded in a UUIDv7. */
