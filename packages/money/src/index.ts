@@ -33,3 +33,11 @@ export {
   sum,
 } from "./arithmetic.ts";
 export { allocate } from "./allocate.ts";
+export {
+  convert,
+  fxRate,
+  rateFromDecimal,
+  type Conversion,
+  type FxRate,
+  type Ratio,
+} from "./fx.ts";
