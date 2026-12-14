@@ -9,3 +9,13 @@ export {
   type Currency,
   type CurrencyCode,
 } from "./currency.ts";
+export {
+  MAX_AMOUNT,
+  format,
+  fromMinor,
+  money,
+  parse,
+  toDecimalString,
+  toMinorString,
+  type Money,
+} from "./money.ts";
