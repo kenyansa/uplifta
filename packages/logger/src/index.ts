@@ -1,1 +1,14 @@
 export { REDACTED, isSensitiveKey, redact, scrubText } from "./redact.ts";
+export {
+  contextFromAmqpHeaders,
+  contextFromHttpHeaders,
+  contextFromKafkaHeaders,
+  currentSpanId,
+  currentTraceId,
+  injectAmqpHeaders,
+  injectHttpHeaders,
+  injectKafkaHeaders,
+  type AmqpHeaders,
+  type HttpHeaders,
+  type KafkaHeaders,
+} from "./propagation.ts";
