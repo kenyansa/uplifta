@@ -23,6 +23,8 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    "rewriteRelativeImportExtensions": true,
+    "customConditions": ["@uplifta/source"]
   }
 }
