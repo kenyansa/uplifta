@@ -37,9 +37,7 @@ describe("mixing currencies throws", () => {
   });
 
   it("property: every binary operation throws for every pair of different currencies", () => {
-    const distinctPair = fc
-      .tuple(currencyCode, currencyCode)
-      .filter(([a, b]) => a !== b);
+    const distinctPair = fc.tuple(currencyCode, currencyCode).filter(([a, b]) => a !== b);
     fc.assert(
       fc.property(distinctPair, small, small, ([ca, cb], x, y) => {
         for (const [, op] of binaryOps) {
@@ -180,7 +178,8 @@ describe("compare and predicates", () => {
       fc.property(currencyCode, small, small, (code, x, y) => {
         const a = money(x, code);
         const b = money(y, code);
-        expect(compare(a, b)).toBe(-compare(b, a));
+        // Sum, not negation: -compare(b, a) would be -0 when equal.
+        expect(compare(a, b) + compare(b, a)).toBe(0);
         expect(compare(a, b) === 0).toBe(equals(a, b));
       }),
     );

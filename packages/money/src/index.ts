@@ -32,3 +32,4 @@ export {
   subtract,
   sum,
 } from "./arithmetic.ts";
+export { allocate } from "./allocate.ts";

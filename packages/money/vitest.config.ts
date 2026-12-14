@@ -4,5 +4,6 @@ export default defineProject({
   test: {
     name: "money",
     include: ["test/**/*.test.ts"],
+    setupFiles: ["test/setup.ts"],
   },
 });
