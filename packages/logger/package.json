@@ -1,0 +1,41 @@
+{
+  "name": "@uplifta/logger",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Structured JSON logging with PII redaction, OpenTelemetry setup and trace propagation (CLAUDE.md §5.5, §5.6)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@uplifta/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./telemetry": {
+      "@uplifta/source": "./src/telemetry.ts",
+      "types": "./dist/telemetry.d.ts",
+      "default": "./dist/telemetry.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.1.2",
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
+    "@opentelemetry/resources": "3.1.2",
+    "@opentelemetry/sdk-node": "0.302.0",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "@opentelemetry/semantic-conventions": "1.45.0",
+    "pino": "10.4.0"
+  }
+}
