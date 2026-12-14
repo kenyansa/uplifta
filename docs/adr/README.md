@@ -8,9 +8,10 @@ Rules (CLAUDE.md §18):
 - ADRs are not rewritten after acceptance. A changed decision gets a new ADR that supersedes the old one, and the old one's status says so.
 - Start from [`template.md`](template.md). Every ADR must have the sections Context, Decision, Consequences and Alternatives considered; `scripts/adr.test.ts` checks this and that the ADR is listed below.
 
-| ADR                                                | Title                                                                | Status   |
-| -------------------------------------------------- | -------------------------------------------------------------------- | -------- |
-| [ADR-0001](0001-service-boundaries.md)             | Split the backend into services only on trust and failure boundaries | Accepted |
-| [ADR-0002](0002-kafka-events-rabbitmq-commands.md) | Kafka for events, RabbitMQ for commands                              | Accepted |
-| [ADR-0003](0003-money-as-integer-minor-units.md)   | Represent money as integer minor units with an explicit currency     | Accepted |
-| [ADR-0004](0004-transactional-outbox-and-inbox.md) | Transactional outbox for publishing, inbox for consuming             | Accepted |
+| ADR                                                | Title                                                                       | Status   |
+| -------------------------------------------------- | --------------------------------------------------------------------------- | -------- |
+| [ADR-0001](0001-service-boundaries.md)             | Split the backend into services only on trust and failure boundaries        | Accepted |
+| [ADR-0002](0002-kafka-events-rabbitmq-commands.md) | Kafka for events, RabbitMQ for commands                                     | Accepted |
+| [ADR-0003](0003-money-as-integer-minor-units.md)   | Represent money as integer minor units with an explicit currency            | Accepted |
+| [ADR-0004](0004-transactional-outbox-and-inbox.md) | Transactional outbox for publishing, inbox for consuming                    | Accepted |
+| [ADR-0005](0005-unknown-outcome-rule.md)           | A payout with an unknown outcome is never retried until its status is known | Accepted |
