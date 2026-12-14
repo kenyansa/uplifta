@@ -8,5 +8,6 @@ Rules (CLAUDE.md §18):
 - ADRs are not rewritten after acceptance. A changed decision gets a new ADR that supersedes the old one, and the old one's status says so.
 - Start from [`template.md`](template.md). Every ADR must have the sections Context, Decision, Consequences and Alternatives considered; `scripts/adr.test.ts` checks this and that the ADR is listed below.
 
-| ADR | Title | Status |
-| --- | ----- | ------ |
+| ADR                                    | Title                                                                | Status   |
+| -------------------------------------- | -------------------------------------------------------------------- | -------- |
+| [ADR-0001](0001-service-boundaries.md) | Split the backend into services only on trust and failure boundaries | Accepted |
