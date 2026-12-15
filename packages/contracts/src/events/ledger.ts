@@ -23,6 +23,13 @@ function balancedPerCurrency(
   return [...net.values()].every((m) => m.amount === 0n);
 }
 
+/** The lines of one entry: at least two, balanced per currency (LED-1). */
+export const ledgerLines = z
+  .array(ledgerLine)
+  .min(2, "a journal entry needs at least two lines")
+  .max(1000)
+  .refine(balancedPerCurrency, "debits must equal credits in each currency");
+
 /**
  * A journal entry has been posted (§7). The ledger is the only producer.
  * The schema checks the same rule as the database trigger: at least two
@@ -41,10 +48,6 @@ export const LedgerEntryPostedV1 = defineEvent({
     posting_kind: z.string().regex(/^[a-z][a-z_]*$/),
     /** The locked FX rate used, for conversions (LED-4); otherwise null. */
     fx_rate_id: z.string().min(1).max(100).nullable(),
-    lines: z
-      .array(ledgerLine)
-      .min(2, "a journal entry needs at least two lines")
-      .max(1000)
-      .refine(balancedPerCurrency, "debits must equal credits in each currency"),
+    lines: ledgerLines,
   }),
 });

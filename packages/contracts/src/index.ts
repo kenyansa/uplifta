@@ -34,5 +34,6 @@ export {
   LedgerEntryPostedV1,
   events,
   giftRestriction,
+  ledgerLines,
 } from "./events/index.ts";
 export { eventJsonSchema, renderSchema, schemaFileName } from "./json-schema.ts";

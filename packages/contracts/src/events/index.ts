@@ -5,6 +5,7 @@ import { LedgerEntryPostedV1 } from "./ledger.ts";
 
 export { AuditRecordedV1, DonationSucceededV1, DonationSucceededV2, LedgerEntryPostedV1 };
 export { giftRestriction } from "./donation.ts";
+export { ledgerLines } from "./ledger.ts";
 
 /** Every event Uplifta knows. Add a definition here when it is created. */
 export const events = createRegistry([
