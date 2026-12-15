@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.5 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.6 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -107,11 +107,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** tests: each role can call only its allowed endpoints; a service token can't be used as a user; expired tokens fail.
 - **Notes:** The three proofs pass; every ledger and audit endpoint is tried as all 9 roles and all 12 services, and eleven planted bugs were caught. How it works: `packages/auth/README.md`. Every route must now say who may call it, or the service does not start. Services sign their own one-minute tokens with a key each, so they can trust each other while Keycloak is down. Staff without a one-time code are refused twice: by Keycloak and by our own check. `infra:up` loads the realm, replacing it when its file changes, and generates the keys; `npm run -s token -- auditor` prints a token. The ledger's audit events now name the caller. The realm's tests need a whole machine to start Keycloak, so they are `npm run test:realm`, not part of `npm test`; CI runs both. `npm test` now uses two workers: with three, this four-core machine was so busy that unrelated tests timed out. If they still do, `npm run infra:down` first. Checking a token takes about 1 ms, 1-4 ms at p95; ledger booking (45-49 ms in 1.3, target 50) was not measured again, so do that in 2.5. For later steps: 1.5 decides whether browsers hold tokens or the gateway does (the spec's BFF and secure cookies suggest the gateway; the three apps are public PKCE clients for now); 1.8 must open allocation to finance roles; 1.9 adds donor sign-in by magic link, and locally donors have only the test user; 2.5 needs a second `finance_approver` test user.
 
-### ☐ 1.5 API gateway
+### ☑ 1.5 API gateway
 - **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** routing to services; authN; rate limits in Redis (per IP, per principal); **Idempotency-Key store** (§5.2); trace ID creation; CORS, CSP and security headers.
 - **Prove:** same key + same body returns the stored response without hitting the service; same key + different body returns 422; two simultaneous requests with one key → one executes, the other waits or gets 409.
-
+- **Notes:** The three proofs pass (the second of two simultaneous requests gets 409), and eleven planted bugs were caught. How it works: `services/api-gateway/README.md`. The owner decided that the gateway checks users' tokens and stores none (D19, ADR-0006), so services now refuse them and accept only the gateway's signed context. Real tokens from Keycloak went through gateway, ledger and audit; a read takes 17 ms, 39 ms at p95. Stored responses are encrypted with the sender's key, which is not stored, because they can hold personal data. **Every mutating endpoint from 1.6 on must treat a repeated `Idempotency-Key` as the same request:** after a timeout or a 5xx the gateway passes the repeat on, since the outcome is unknown. Public mutations do not exist yet, so the proofs use a stand-in service. Rate limits are off while Redis is down (logged as an error). For 1.6: routes for callers who may or may not be signed in, webhooks without an `Idempotency-Key`, and a way to pass on the client's address for risk rules. For 1.9: the web apps' own CSP, and tokens kept in memory only. For 5.1: set `TRUSTED_PROXIES` to Caddy, or everyone shares one limit.
 ### ☐ 1.6 Donations with PayPal
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`, `docs/spec/12-events.md`
 - **Build:** `donation-svc`: `PaymentGateway` interface; PayPal adapter (Orders API, hosted card fields, webhooks with signature check); donation state machine (§6.2); monthly gifts by charging a saved card; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
@@ -341,3 +341,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.2 | Ledger API: idempotent postings, reserve / settle / release, statements, fx rate snapshots, daily check of the books. |
 | 2026-12-15 | 1.3 | `audit-svc` and `packages/audit-client`: hash-chained audit trail, verification that names the broken row, daily anchors. |
 | 2026-12-15 | 1.4 | `packages/auth`, the Keycloak realm with a second factor for staff, and an access rule on every endpoint; the audit trail names the real caller. |
+| 2026-12-15 | 1.5 | `api-gateway` and `packages/idempotency`: listed routes only, users checked at the edge and passed on in a signed context, rate limits, and each keyed request carried out once. |
