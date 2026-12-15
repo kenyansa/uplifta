@@ -2,15 +2,19 @@
 // first thing in a service's entry point, before importing anything that
 // should be instrumented, and await shutdown() on exit so spans are flushed.
 //
-// Traces go over OTLP/HTTP to the local collector (infra/docker-compose.yml),
-// which forwards them to Tempo. W3C trace context is the propagation format,
+// Traces and logs go over OTLP/HTTP to the local collector
+// (infra/docker-compose.yml), which forwards them to Tempo and Loki. Spans are
+// scrubbed of PII on the way out; log lines already are. W3C trace context is the propagation format,
 // matching ./propagation.ts.
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
+import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
+import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK, type NodeSDKConfiguration } from "@opentelemetry/sdk-node";
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions";
+import { scrubbingExporter } from "./scrub-spans.ts";
 
 export interface TelemetryOptions {
   /** The service name, e.g. `ledger-svc`. Shown in Tempo and Grafana. */
@@ -25,7 +29,7 @@ export interface TelemetryOptions {
 }
 
 export interface Telemetry {
-  /** Flushes pending spans and stops the SDK. */
+  /** Flushes pending spans and logs, and stops the SDK. */
   shutdown(): Promise<void>;
 }
 
@@ -48,7 +52,13 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
       "deployment.environment.name":
         options.environment ?? process.env["NODE_ENV"] ?? "development",
     }),
-    traceExporter: new OTLPTraceExporter({ url: `${endpoint}/v1/traces` }),
+    traceExporter: scrubbingExporter(new OTLPTraceExporter({ url: `${endpoint}/v1/traces` })),
+    logRecordProcessors: [
+      new BatchLogRecordProcessor({
+        exporter: new OTLPLogExporter({ url: `${endpoint}/v1/logs` }),
+        scheduledDelayMillis: 1000,
+      }),
+    ],
     contextManager: new AsyncLocalStorageContextManager(),
     textMapPropagator: new W3CTraceContextPropagator(),
     instrumentations: options.instrumentations ?? [],

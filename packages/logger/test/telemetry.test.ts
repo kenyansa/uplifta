@@ -51,7 +51,7 @@ describe("startTelemetry", () => {
     expect(traceId).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it("sends only traces: no metrics or logs endpoints are called", () => {
+  it("sends no metrics (Prometheus scrapes /metrics), and no logs when none are written", () => {
     expect(new Set(received.map((r) => r.path))).toEqual(new Set(["/v1/traces"]));
   });
 

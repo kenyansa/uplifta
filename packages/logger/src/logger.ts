@@ -1,6 +1,7 @@
 // Structured JSON logs (CLAUDE.md §5.6): one object per line with `service`,
 // `trace_id`, `span_id` and, via child loggers, `principal_id`. Everything
-// passes through the redaction layer before it is written.
+// passes through the redaction layer before it is written. Once telemetry is
+// started, each written line is also shipped to Loki (./otel-logs.ts).
 import {
   pino,
   stdTimeFunctions,
@@ -10,6 +11,7 @@ import {
   type LogFn,
   type Logger,
 } from "pino";
+import { withOtelLogs } from "./otel-logs.ts";
 import { currentSpanId, currentTraceId } from "./propagation.ts";
 import { redact, scrubText } from "./redact.ts";
 
@@ -81,7 +83,7 @@ export function createLogger(options: LoggerOptions): Logger {
         },
       },
     },
-    options.destination ?? pino.destination({ sync: false }),
+    withOtelLogs(options.destination ?? pino.destination({ sync: false })),
   );
   return redactChildBindings(logger);
 }
