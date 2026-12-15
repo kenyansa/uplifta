@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.11 (0.10 waits for the sandbox accounts)
+**Next step:** 1.1 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -70,11 +70,12 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **[YOU]:** create accounts for PayPal (sandbox, D17), Safaricom Daraja, MTN MoMo Developer (Disbursements + Collections), Airtel Africa Developer, Vodacom M-Pesa Open API (Tanzania), Africa's Talking (sandbox). Put keys in `.env` (never committed).
 - **Prove:** a smoke script calls each sandbox's auth endpoint and reports OK / pending approval / failed. Providers still pending stay on the simulator until approved.
 - **Note:** approvals can take days, so this starts now and runs in the background. Record each sandbox's limits (e.g. test currencies, test numbers) in `docs/sandboxes.md`.
-- **Notes:** Guide, `npm run sandbox:check` and `npm run tunnel` are done; left: the accounts and keys **[YOU]**. On 2026-12-15 Daraja, MTN disbursement and Vodacom accepted real keys; PayPal (replacing Stripe, D17) awaits its keys, Airtel its approval, Africa's Talking a working sign-up; the MTN collection key is refused, but no step needs it. With fake keys, every sandbox login endpoint answered and refused them. Found for later steps: MTN's sandbox takes only EUR, needs version 4 UUIDs as `X-Reference-Id`, sends each callback once, and fixes the callback host per API user (2.8); Daraja may limit `OriginatorConversationID` to under 20 characters (2.7).
+- **Notes:** Guide, `npm run sandbox:check` and `npm run tunnel` are done; left: the accounts and keys **[YOU]**. On 2026-12-15 Daraja, MTN disbursement, Vodacom and PayPal (replacing Stripe, D17) accepted real keys, and PayPal completed card payments in all seven currencies and a refund. PayPal refuses to save a card until Vault is switched on (needed by 1.6). Airtel awaits its approval, Africa's Talking a working sign-up; the MTN collection key is refused, but no step needs it. With fake keys, every sandbox login endpoint answered and refused them. Found for later steps: MTN's sandbox takes only EUR, needs version 4 UUIDs as `X-Reference-Id`, sends each callback once, and fixes the callback host per API user (2.8); Daraja may limit `OriginatorConversationID` to under 20 characters (2.7).
 
-### ☐ 0.11 Continuous integration
+### ☑ 0.11 Continuous integration
 - **Build:** GitHub Actions: install, lint, typecheck, unit tests, Testcontainers tests, build; secret scanning; dependency audit.
 - **Prove:** CI passes on a pull request.
+- **Notes:** Proven on pull request #1, whose first run failed on a test that could not read coloured output. Three jobs, no repository secrets, actions pinned to commits. The audit fails on high or critical advisories only. The secret scan covers the whole history; made-up test values go in `.gitleaksignore`, one finding per line.
 
 ---
 
@@ -291,3 +292,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 0.8 | `packages/service` and `npm run new:service`: health/ready/metrics, Zod both ways, problem+json, tracing, graceful shutdown; logs shipped to Loki; Kafka topics provisioned. |
 | 2026-12-15 | 0.9 | `packages/ui`: theme, fonts, logo, icons, nine components and the UI kit page, checked for WCAG AA in a real browser. |
 | 2026-12-15 | 0.10 | Sandbox guide, key check and callback tunnel ready. Waiting for the provider accounts. |
+| 2026-12-15 | 0.11 | CI on GitHub Actions: lint, typecheck, build, all tests, secret scan, dependency audit. |

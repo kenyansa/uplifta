@@ -40,7 +40,7 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
   - Checked on 2026-12-15: card payments complete in all seven currencies, a full refund works, KES is refused, and so is JPY with decimals.
   - `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING` means the keys log in, but the business account behind the app cannot take cards.
   - Declines are triggered by a code in the cardholder name, e.g. `CCREJECT-BANK_ERROR`.
-  - Saving cards for monthly gifts may need **Vault** switched on in the app's settings (unconfirmed).
+  - Saving cards for monthly gifts needs **Vault** switched on in the app's settings. Without it PayPal answers `NOT_AUTHORIZED`.
   - Whether disputes can be fully tested in the sandbox is not confirmed.
 
 ## Safaricom Daraja (Kenya)
