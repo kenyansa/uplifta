@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.2 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.3 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -89,10 +89,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** SQL-level tests: an unbalanced entry fails to commit; an update or delete fails; a duplicate posting key is rejected.
 - **Notes:** 52 SQL-level tests, run as the service's real role; planted bugs were caught, one only after a missing `TRUNCATE` test was added. A table's owner can disable its triggers, so the database now belongs to `ledger_svc_owner`, used only for migrations (`+owner` in `databases.txt`; `audit-svc` needs the same in 1.3). `infra:up` applies this to existing volumes. The database also refuses lines added to an entry after it is posted, a multi-currency entry without a rate, and a line in a currency its account is not open in. For 1.2: opening an account means a row in `accounts` and one in `account_balances` per currency, and the service must update balances itself. The check runs per line: an entry of 1,000 lines takes about a second to commit, usual ones a few milliseconds. ESLint needed more memory once a service existed, and its use grows with each workspace.
 
-### ☐ 1.2 Ledger service API
+### ☑ 1.2 Ledger service API
 - **Read:** `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** internal endpoints: create posting (idempotent), reserve / release / settle funds, get balances, account statement; chart of accounts seed (§7 LED-2); FX module: rate snapshots with `rate_id` (seeded rates plus an optional provider adapter); nightly balance check job.
 - **Prove:** property test: any random sequence of valid postings keeps the books balanced; concurrency test: 50 parallel reservations against one fund never overdraw it; the nightly check finds a deliberately corrupted cached balance.
+- **Notes:** The three proofs pass, and five planted bugs (no row locks among them) were caught. API and behaviour: `services/ledger-svc/README.md`. Settle and release share one posting key per attempt, so a transfer cannot be both paid and returned. The ledger checks every conversion against its rate; `fx_rounding` takes at most one cent per settled transfer. Programme funds are held in USD, and every rate is against USD, so a conversion always has USD on one side. The daily check also runs at start, because the demo machine is off at night. Rates are seeded; `FX_PROVIDER=open-er-api` adds real ones. Booking takes about 42 ms at p95 (target 50), and about 66 a second when all hit the same two accounts; 2.5 needs 50 a second per rail, so watch it there. **Still missing, by plan order:** endpoints have no authorisation (1.4) and send no `audit.recorded` events (1.3); until then the service listens on localhost only.
 
 ### ☐ 1.3 Audit service (Uplifta Trace backend)
 - **Read:** `docs/spec/05-cross-cutting.md`, `docs/spec/12-events.md`
@@ -335,3 +336,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 0.10 | Sandbox guide, key check and callback tunnel ready. Waiting for the provider accounts. |
 | 2026-12-15 | 0.11 | CI on GitHub Actions: lint, typecheck, build, all tests, secret scan, dependency audit. |
 | 2026-12-15 | 1.1 | `ledger-svc` created with the double-entry schema: balance, append-only and post-once rules enforced by Postgres, and a separate owner role. |
+| 2026-12-15 | 1.2 | Ledger API: idempotent postings, reserve / settle / release, statements, fx rate snapshots, daily check of the books. |
