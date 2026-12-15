@@ -9,16 +9,34 @@ npm run dev -w @uplifta/ledger-svc   # needs `npm run infra:up`
 npm test -- --project ledger-svc     # needs Docker
 ```
 
-| Path       | Answers                                                         |
-| ---------- | --------------------------------------------------------------- |
-| `/health`  | the process is up (dependencies not checked)                    |
-| `/ready`   | its dependencies are usable; 503 and the failing check when not |
-| `/metrics` | Prometheus metrics                                              |
+| Path                             | Answers                                                          |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `/health`                        | the process is up (dependencies not checked)                     |
+| `/ready`                         | its dependencies are usable; 503 and the failing check when not  |
+| `/metrics`                       | Prometheus metrics                                               |
+| `POST /postings`                 | books any balanced entry                                         |
+| `POST /funds/reserve`            | programme fund → reserved, for a batch or a retried transfer     |
+| `POST /funds/settle`             | reserved → rail float, for a confirmed transfer                  |
+| `POST /funds/release`            | reserved → programme fund, for a transfer that definitely failed |
+| `PUT /programmes/:id/accounts`   | opens a programme's two accounts                                 |
+| `GET /accounts/:code`            | an account's balances                                            |
+| `GET /accounts/:code/statement`  | its lines with running balances, by period and page              |
+| `GET /fx-rates/latest?from=&to=` | the newest rate, in the direction asked for                      |
+| `GET /fx-rates/:rate_id`         | one recorded rate                                                |
 
-- `src/app.ts`: routes. Each declares Zod schemas for its input and responses.
-- `src/server.ts`: opens resources (database, relay, consumers) and closes them on shutdown.
-- `src/main.ts`: starts telemetry before anything else is loaded; rarely changes.
-- `migrations/`: `<timestamp>_<name>.sql`, applied on start.
+The API is for other services. Until authentication arrives (PLAN 1.4) it has none, so it listens on localhost only.
+
+## How it behaves
+
+- **Repeating is safe.** Each posting has a key: its source and kind, or the `reservation_id` or `attempt_id`. A new entry answers 201; the same one again answers 200 with the first entry; a different one under the same key answers 409 `posting_conflict`.
+- **An attempt ends once.** Settle and release share a key, so a transfer is paid or released, never both.
+- **Funds never go below zero.** Balances are locked while an entry is booked, always in the same order. A fund or float without enough answers 409 `insufficient_funds`.
+- **Conversions are checked.** The two amounts through `fx_clearing` must be worth the same at the named rate. A one-cent difference between a transfer's share of its batch and its own conversion goes to `fx_rounding`.
+- **Other code in this service** books through `postEntry(client, …)`, inside its own transaction.
+
+Rates are snapshots against the US dollar that never change. The seeded demo rates are always there; `FX_PROVIDER=open-er-api` adds real daily ones.
+
+The code: `src/posting.ts` is the only way into the books. `src/chart.ts` lists the accounts, `src/funds.ts` moves payout money, `src/fx.ts` keeps rates, `src/accounts.ts` reads, `src/routes.ts` is the API and `src/server.ts` wires it together.
 
 ## What the database enforces
 
@@ -31,4 +49,4 @@ These hold whatever the service does; `test/schema.test.ts` proves each one at S
 - An account is used only in currencies it has been opened in: opening one means a row in `accounts` and one in `account_balances` per currency.
 - A balance goes below zero only on accounts marked `may_overdraw`.
 
-`account_balances` is a cache that the service must update in the same transaction as the lines; the database does not do it. The check on an entry runs once per line, so an entry of 1,000 lines takes about a second to commit; a usual one takes a few milliseconds.
+`account_balances` is a cache: `src/posting.ts` updates it in the same transaction as the lines. The check on an entry runs once per line, so an entry of 1,000 lines takes about a second to commit; a usual one takes a few milliseconds.

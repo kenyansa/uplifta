@@ -7,7 +7,7 @@ import { CURRENCY_CODES } from "@uplifta/money";
 import { createOwnedTestDatabase } from "@uplifta/test-utils";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { migrations } from "../src/server.ts";
+import { migrationSets } from "../src/server.ts";
 
 let service: Pool;
 let owner: Pool;
@@ -19,7 +19,7 @@ const FX = "fx_clearing";
 
 beforeAll(async () => {
   const { url, ownerUrl } = await createOwnedTestDatabase(inject("pgUrl"), "ledger_svc");
-  await migrate({ url: ownerUrl, sets: [migrations] });
+  await migrate({ url: ownerUrl, sets: migrationSets });
   service = createPool({ url, applicationName: "ledger-schema-test" });
   owner = createPool({ url: ownerUrl, applicationName: "ledger-schema-test-owner" });
 
@@ -407,6 +407,10 @@ describe("the service's role", () => {
       "journal_entries SELECT",
       "journal_lines INSERT",
       "journal_lines SELECT",
+      "outbox DELETE",
+      "outbox INSERT",
+      "outbox SELECT",
+      "outbox UPDATE",
     ]);
   });
 

@@ -4,14 +4,14 @@ import type { App } from "@uplifta/service";
 import { createOwnedTestDatabase } from "@uplifta/test-utils";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { buildApp } from "../src/app.ts";
-import { migrations } from "../src/server.ts";
+import { migrationSets } from "../src/server.ts";
 
 let pool: Pool;
 let app: App;
 
 beforeAll(async () => {
   const { url, ownerUrl } = await createOwnedTestDatabase(inject("pgUrl"), "ledger_svc");
-  await migrate({ url: ownerUrl, sets: [migrations] });
+  await migrate({ url: ownerUrl, sets: migrationSets });
   pool = createPool({ url, applicationName: "ledger-svc-test" });
   const logger = createLogger({ service: "ledger-svc", level: "silent" });
   app = buildApp({ version: "test", logger, pool });

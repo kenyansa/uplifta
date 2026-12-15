@@ -1,21 +1,32 @@
 import { fileURLToPath } from "node:url";
-import { createPool, migrate } from "@uplifta/db";
+import { createPool, migrate, type MigrationSet } from "@uplifta/db";
+import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { runService, serviceConfig } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
+import { CHART, openAccounts } from "./chart.ts";
+import { openErApi, seededRates, snapshotRates, type FxRateProvider } from "./fx.ts";
 
-export const migrations = {
-  name: "ledger_svc",
-  dir: fileURLToPath(new URL("../migrations/", import.meta.url)),
-};
+export const migrationSets: readonly MigrationSet[] = [
+  outboxMigrations,
+  { name: "ledger_svc", dir: fileURLToPath(new URL("../migrations/", import.meta.url)) },
+];
+
+/** FX_PROVIDER: empty for the seeded rates only, or a provider to fetch daily rates from. */
+export function fxProvider(name: string | undefined): FxRateProvider | undefined {
+  if (name === undefined || name.trim() === "") return undefined;
+  if (name === "open-er-api") return openErApi();
+  throw new Error('FX_PROVIDER must be empty or "open-er-api"');
+}
 
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "ledger-svc", port: 4002, separateOwner: true });
+  const rates = fxProvider(process.env["FX_PROVIDER"]);
   await runService({
     ...config,
     telemetry,
     start: async ({ logger, onShutdown }) => {
-      await migrate({ url: config.migrationUrl, sets: [migrations] });
+      await migrate({ url: config.migrationUrl, sets: migrationSets });
       const pool = createPool({
         url: config.databaseUrl,
         applicationName: config.service,
@@ -24,6 +35,16 @@ export async function start(telemetry: Telemetry): Promise<void> {
         },
       });
       onShutdown("postgres", () => pool.end());
+      await openAccounts(pool, CHART);
+      await snapshotRates(pool, seededRates);
+      if (rates !== undefined) await snapshotRates(pool, rates);
+
+      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      onShutdown("kafka", () => publisher.close());
+      const relay = createRelay({ pool, publisher, logger });
+      relay.start();
+      onShutdown("outbox relay", () => relay.stop());
+
       return buildApp({ version: config.version, logger, pool });
     },
   });
