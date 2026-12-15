@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.8
+**Next step:** 0.9
 
 ---
 
@@ -55,9 +55,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove (Testcontainers):** kill the relay between DB commit and publish → the event is still delivered; deliver the same event twice → the handler's effect happens once; two relays running together publish each event once.
 - **Notes:** Proven on real Postgres and Redpanda with SIGKILLed child processes. `FOR UPDATE SKIP LOCKED` alone broke per-aggregate order (a relay sent v7 before v3), so the relay also takes an advisory lock per aggregate before claiming rows, and refuses a row with an earlier unsent one outside its batch. Killed after Kafka's ack but before marking, a relay sends again; the inbox absorbs the duplicate. Consumers retry, then dead-letter to `dlq.<consumer>`; topics (and DLQs) are never auto-created, so they must be provisioned. A crashed consumer's partitions move only after its session timeout (30 s default). `pg` returns BIGINT as `bigint`. Kafka client is `@platformatic/kafka` (kafkajs is unmaintained; Confluent's needs a native build). Live Kafka and RabbitMQ trace tests deferred from 0.5 are done. `npm test` needs Docker running.
 
-### ☐ 0.8 Service template
+### ☑ 0.8 Service template
 - **Build:** Fastify skeleton: `/health`, `/ready`, `/metrics`; RFC 7807 errors; Zod request/response validation; logger + tracing wired; graceful shutdown; `npm run new:service -- <name>` generator.
 - **Prove:** a generated service starts, appears in Grafana (logs + traces), and its tests pass.
+- **Notes:** Proven with a generated `notify-svc` on the local stack (then removed): its log line, linked trace and Prometheus target were read back through Grafana, and its tests passed. The shared parts live in `packages/service`; the generator writes a thin service on top, so fixes reach every service. Errors follow RFC 9457, which replaced RFC 7807 with the same format. Every route must declare its response schema; undeclared fields are never sent. Spans are scrubbed on export (a test showed a raw phone number leaving), and Fastify's messages that contain raw URLs are overridden. Service ports are 4000 + position in `databases.txt`. `infra:up` creates the event topics; each consumer's DLQ topic comes with its consumer. Generate real services in the step that builds them.
 
 ### ☐ 0.9 Brand foundation: `packages/ui`
 - **Build:** Tailwind preset with brand tokens (§11.2, including `danger`); Plus Jakarta Sans and Inter (self-hosted via Fontsource); tabular numerals utility; `<Logo variant="full" | "symbol">` component built from the existing files in `logo/` (the logo is already drawn; do not redraw it, §11); favicon and PWA icons generated from `uplifta-logo.svg`; components: Button, Input, Select, Card, MoneyDisplay, StatusBadge, DataTable, EmptyState, Toast; a `/ui-kit` page showing all of them.
@@ -285,3 +286,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | 0.5 | `packages/logger`: PII/secret redaction, JSON logger with trace ids, W3C propagation for HTTP/Kafka/AMQP, OTel SDK setup. |
 | 2026-12-14 | 0.6 | `packages/contracts`: event envelope, UUIDv7, first three events, PII guard, JSON Schema export and version rules. |
 | 2026-12-15 | 0.7 | `packages/db`, `outbox`, `inbox`, `test-utils`: transactions, migrations, ordered relay, process-once consumer with retries and DLQ. |
+| 2026-12-15 | 0.8 | `packages/service` and `npm run new:service`: health/ready/metrics, Zod both ways, problem+json, tracing, graceful shutdown; logs shipped to Loki; Kafka topics provisioned. |
