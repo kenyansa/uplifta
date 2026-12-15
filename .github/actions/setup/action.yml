@@ -1,0 +1,15 @@
+name: Set up Node and install
+description: Node from .nvmrc, npm from package.json, then a clean install from the lockfile
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+    # The npm that developers use. Version 12 does not run packages' install
+    # scripts unless allowed; the one that comes with Node 24 does.
+    - shell: bash
+      run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+    - shell: bash
+      run: npm ci
