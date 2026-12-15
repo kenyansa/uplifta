@@ -1,7 +1,7 @@
 # ADR-0004: Transactional outbox for publishing, inbox for consuming
 
 - **Status:** Accepted
-- **Date:** 2026-12-14
+- **Date:** 2026-12-14 (point 2 clarified 2026-12-15)
 - **Spec:** CLAUDE.md §5.2, §5.3, §12, §13 (Recovery), §18
 
 ## Context
@@ -18,8 +18,8 @@ The spec's recovery target (§13) is: kill any service in the middle of a batch,
 ## Decision
 
 1. **Outbox.** Every service that emits messages has an `outbox` table in its own database. A state change and the outbox rows describing it are written **in the same database transaction**. If the transaction commits, the message will be sent; if it rolls back, it never existed.
-2. **Relay.** A relay process in each service reads unsent outbox rows with `SELECT … FOR UPDATE SKIP LOCKED` (so several relay instances can run without sending a row twice in the normal case), publishes them to Kafka or RabbitMQ, waits for the broker's acknowledgement, then marks them sent. Sent rows are pruned after a retention period.
-   - Order is kept **per aggregate**: rows for one `aggregate_id` are published in the order they were written, and Kafka messages are keyed by `aggregate_id`.
+2. **Relay.** A relay process in each service takes a Postgres advisory lock per `aggregate_id`, claims that aggregate's unsent outbox rows with `SELECT … FOR UPDATE SKIP LOCKED` (so several relay instances can run without sending a row twice in the normal case), publishes them to Kafka or RabbitMQ, waits for the broker's acknowledgement, then marks them sent. Sent rows are pruned after a retention period.
+   - Order is kept **per aggregate**: rows for one `aggregate_id` are published in the order they were written, and Kafka messages are keyed by `aggregate_id`. `SKIP LOCKED` alone does not give this: a second relay skips the rows the first has locked and can send a later one before them. The advisory lock lets only one relay at a time work on an aggregate, and the claim also refuses a row while an earlier unsent one for the same aggregate is outside its batch.
    - The relay can still publish a row twice (e.g. it dies after the broker acknowledges but before marking the row sent). That is expected; consumers deal with it (point 3).
 3. **Inbox.** Every consumer has an `inbox` table keyed by `(consumer, message_id)`. The consumer wrapper, in **one transaction**, inserts the inbox row and runs the handler's database work. If the insert hits the unique key, the message was already processed: the wrapper skips the handler and acknowledges. The broker is acknowledged only after that transaction commits.
 4. **Same rule for webhooks and callbacks.** Provider webhooks (Stripe) and rail callbacks are deduplicated the same way, keyed by the provider's event or transaction ID, after their signature or source has been verified (§5.2).
