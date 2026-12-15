@@ -14,7 +14,7 @@ payout-svc
 registry-svc
 vault-svc
 recon-svc
-audit-svc
+audit-svc +owner
 notify-svc
 insights-svc
 rail-simulator

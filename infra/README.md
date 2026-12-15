@@ -6,7 +6,7 @@ Everything Uplifta's services need, in one Docker Compose stack (CLAUDE.md §14.
 npm run infra:up      # generate local secrets into .env if missing, start, wait until healthy
 npm run infra:check   # prove containers are healthy, DB roles isolated, topics present
 npm run infra:down    # stop, keep data
-npm run infra:reset   # stop, DELETE all data volumes, start fresh
+npm run infra:reset   # stop, DELETE all data volumes and audit anchors, start fresh
 ```
 
 Always go through the npm scripts rather than `docker compose` directly: they create the git-ignored `.env` with random local passwords on first run and pass it to Compose. Existing values in `.env` are never changed, because Postgres keeps the passwords it was first created with. If you edit them, run `infra:reset`.
@@ -45,7 +45,7 @@ This creates `services/ledger-svc` from `templates/service` and `grafana/targets
 
 ## Kafka topics
 
-`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A consumer's dead-letter topic (`dlq.<consumer>`) is added with the consumer.
+`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A consumer's dead-letter topic (`dlq.<consumer>`) is added with the consumer, in `CONSUMERS` in `scripts/infra.ts`.
 
 ## Databases
 

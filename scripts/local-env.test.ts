@@ -35,9 +35,9 @@ describe("infra/postgres/databases.txt", () => {
     ]);
   });
 
-  it("gives the ledger a separate owner, so the service cannot lift its own rules", () => {
+  it("gives append-only databases a separate owner, so the service cannot lift its own rules", () => {
     const separate = parseDatabases(databaseText).filter((entry) => entry.separateOwner);
-    expect(separate.map((entry) => entry.name)).toEqual(["ledger-svc"]);
+    expect(separate.map((entry) => entry.name)).toEqual(["ledger-svc", "audit-svc"]);
     expect(passwordVariable(ownerEntry("ledger-svc"))).toBe("PG_PASSWORD_LEDGER_SVC_OWNER");
   });
 

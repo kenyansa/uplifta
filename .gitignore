@@ -11,6 +11,9 @@ coverage/
 playwright-report/
 test-results/
 
+# local data written by services, such as audit anchors
+.data/
+
 # environment and secrets (never commit, CLAUDE.md §18.1)
 .env
 .env.*

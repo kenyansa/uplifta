@@ -9,10 +9,10 @@
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { styleText } from "node:util";
-import { TOPICS } from "@uplifta/contracts";
+import { TOPICS as EVENT_TOPICS } from "@uplifta/contracts";
 import pg from "pg";
 import {
   databaseName,
@@ -76,6 +76,11 @@ function compose(args: string[], options: { capture?: boolean } = {}): string {
 
 const TOPIC_PARTITIONS = 3;
 
+/** Every Kafka consumer, by name. Each needs a dead-letter topic, `dlq.<consumer>`. */
+const CONSUMERS = ["audit-svc"];
+
+const TOPICS = [...EVENT_TOPICS, ...CONSUMERS.map((consumer) => `dlq.${consumer}`)];
+
 function existingTopics(): Set<string> {
   const list = compose(["exec", "-T", "redpanda", "rpk", "topic", "list", "--format", "json"], {
     capture: true,
@@ -84,7 +89,7 @@ function existingTopics(): Set<string> {
 }
 
 /**
- * Creates the event topics (CLAUDE.md §12). Nothing creates topics on the
+ * Creates the event topics (spec §12) and the dead-letter topics. Nothing creates topics on the
  * fly: the outbox relay fails on an unknown one, so a typo cannot go unseen.
  */
 function createTopics(): void {
@@ -137,6 +142,9 @@ function reset(): void {
   ensureLocalSecrets();
   print("Deleting the local stack's data volumes and starting fresh.");
   compose(["down", "--volumes", "--remove-orphans"]);
+  // They describe the audit chain that was just deleted. Kept, they would
+  // rightly report that its rows are missing.
+  rmSync(join(root, ".data", "audit-anchors"), { recursive: true, force: true });
   up();
 }
 
@@ -337,7 +345,7 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
     {
       name: "kafka topics",
       ok: missing.length === 0,
-      detail: missing.length === 0 ? `${String(TOPICS.length)} event topics` : missing.join(", "),
+      detail: missing.length === 0 ? `${String(TOPICS.length)} topics` : missing.join(", "),
     },
     {
       name: "rabbitmq delayed-message exchange",
