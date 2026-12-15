@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.10
+**Next step:** 0.11 (0.10 waits for the sandbox accounts)
 
 ---
 
@@ -65,11 +65,12 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** contrast check passes AA for every text/background pair used; the `<Logo>` component renders byte-for-byte the same shapes as the files in `logo/`, at favicon size and full size.
 - **Notes:** 36 tests in real Chromium, which needs `npx playwright install --with-deps chromium` once (and in CI, 0.11). axe checks the gallery page (`npm run ui-kit`), hover and phone width included; planted contrast and logo changes were caught. Sage on forest is 2.49:1 and fails AA, so it is not used, although §11.2 allows it. Vite rewrites small inlined SVGs, so the logo is loaded with `?no-inline`. The logo files have 30 units of margin where the clear-space rule needs 40; `<Logo>` adds the rest. `eslint-plugin-jsx-a11y` does not support ESLint 10; axe covers it.
 
-### ☐ 0.10 Sandbox accounts **[YOU]**
+### ◐ 0.10 Sandbox accounts **[YOU]**
 - **Build (Claude):** `docs/sandboxes.md` with, for each provider, the sign-up link, what to request, which keys go in which `.env` variable, callback URL needs, and known limits. Set up a tunnel (cloudflared) script for callbacks.
 - **[YOU]:** create accounts for Stripe (test mode), Safaricom Daraja, MTN MoMo Developer (Disbursements + Collections), Airtel Africa Developer, Vodacom M-Pesa Open API (Tanzania), Africa's Talking (sandbox). Put keys in `.env` (never committed).
 - **Prove:** a smoke script calls each sandbox's auth endpoint and reports OK / pending approval / failed. Providers still pending stay on the simulator until approved.
 - **Note:** approvals can take days, so this starts now and runs in the background. Record each sandbox's limits (e.g. test currencies, test numbers) in `docs/sandboxes.md`.
+- **Notes:** Guide, `npm run sandbox:check` and `npm run tunnel` are done; left: the accounts and keys **[YOU]**. With fake keys, every sandbox login endpoint answered and refused them; success is so far proven only against imitated answers. Found for later steps: MTN's sandbox takes only EUR, needs version 4 UUIDs as `X-Reference-Id`, sends each callback once, and fixes the callback host per API user (2.8); Daraja may limit `OriginatorConversationID` to under 20 characters (2.7).
 
 ### ☐ 0.11 Continuous integration
 - **Build:** GitHub Actions: install, lint, typecheck, unit tests, Testcontainers tests, build; secret scanning; dependency audit.
@@ -289,3 +290,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 0.7 | `packages/db`, `outbox`, `inbox`, `test-utils`: transactions, migrations, ordered relay, process-once consumer with retries and DLQ. |
 | 2026-12-15 | 0.8 | `packages/service` and `npm run new:service`: health/ready/metrics, Zod both ways, problem+json, tracing, graceful shutdown; logs shipped to Loki; Kafka topics provisioned. |
 | 2026-12-15 | 0.9 | `packages/ui`: theme, fonts, logo, icons, nine components and the UI kit page, checked for WCAG AA in a real browser. |
+| 2026-12-15 | 0.10 | Sandbox guide, key check and callback tunnel ready. Waiting for the provider accounts. |
