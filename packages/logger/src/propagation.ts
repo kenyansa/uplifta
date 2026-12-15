@@ -1,5 +1,6 @@
 // Carries the trace across process boundaries in HTTP, Kafka and AMQP headers
 // (CLAUDE.md §5.6), using the W3C `traceparent` / `tracestate` headers.
+import { randomBytes } from "node:crypto";
 import {
   ROOT_CONTEXT,
   context,
@@ -96,6 +97,14 @@ export function contextFromAmqpHeaders(headers: AmqpHeaders | undefined): Contex
 export function currentTraceId(): string | undefined {
   const span = trace.getSpanContext(context.active());
   return span && isSpanContextValid(span) ? span.traceId : undefined;
+}
+
+/**
+ * The trace id to put in an event: the current one, or a new one for work
+ * that nobody requested, such as a scheduled job.
+ */
+export function eventTraceId(): string {
+  return currentTraceId() ?? randomBytes(16).toString("hex");
 }
 
 export function currentSpanId(): string | undefined {

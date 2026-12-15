@@ -6,6 +6,7 @@ export {
   contextFromKafkaHeaders,
   currentSpanId,
   currentTraceId,
+  eventTraceId,
   injectAmqpHeaders,
   injectHttpHeaders,
   injectKafkaHeaders,
