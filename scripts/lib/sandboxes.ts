@@ -91,18 +91,18 @@ function mtn(product: "disbursement" | "collection", variable: string): Sandbox 
 
 export const SANDBOXES: readonly Sandbox[] = [
   {
-    name: "Stripe (test mode)",
-    variables: ["STRIPE_SECRET_KEY"],
-    refuse: (get) =>
-      /^(sk|rk)_test_/.test(get("STRIPE_SECRET_KEY"))
-        ? undefined
-        : "not a test key: it must start with sk_test_ or rk_test_. Nothing was sent",
+    name: "PayPal",
+    variables: ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"],
     check: async (get, fetch) => {
-      const live = await read(fetch, "https://api.stripe.com/v1/balance", "livemode", {
-        headers: { Authorization: `Bearer ${get("STRIPE_SECRET_KEY")}` },
+      await read(fetch, "https://api-m.sandbox.paypal.com/v1/oauth2/token", "access_token", {
+        method: "POST",
+        headers: {
+          Authorization: basic(get("PAYPAL_CLIENT_ID"), get("PAYPAL_CLIENT_SECRET")),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=client_credentials",
       });
-      if (live !== false) throw new Error("the account answered in live mode");
-      return "key accepted, test mode confirmed";
+      return "token issued";
     },
   },
   {

@@ -10,7 +10,8 @@ const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 20
 const vodacomPublicKey = publicKey.export({ type: "spki", format: "der" }).toString("base64");
 
 const ENV: Record<string, string> = {
-  STRIPE_SECRET_KEY: "sk_test_secretvalue",
+  PAYPAL_CLIENT_ID: "paypal-id-value",
+  PAYPAL_CLIENT_SECRET: "paypal-secret-value",
   DARAJA_CONSUMER_KEY: "daraja-key-value",
   DARAJA_CONSUMER_SECRET: "daraja-secret-value",
   MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY: "mtn-disbursement-value",
@@ -36,7 +37,6 @@ const accepts = (call: Call): Response => {
   if (pathname === "/v1_0/apiuser") return new Response(null, { status: 201 });
   if (pathname.endsWith("/apikey")) return Response.json({ apiKey: "generated" }, { status: 201 });
   if (pathname.endsWith("/getSession/")) return Response.json({ output_SessionID: "s" });
-  if (pathname === "/v1/balance") return Response.json({ livemode: false });
   if (pathname === "/version1/user") return Response.json({ UserData: { balance: "KES 0" } });
   return Response.json({ access_token: "t", expires_in: 3600 });
 };
@@ -68,12 +68,12 @@ describe("sandbox checks", () => {
     expect(calls.length).toBeGreaterThanOrEqual(SANDBOXES.length);
   });
 
-  it("only ever call sandbox hosts, or Stripe with a test key", async () => {
+  it("only ever call sandbox hosts", async () => {
     const { fetch, calls } = recorder(accepts);
     await checkAll(ENV, fetch);
     expect([...new Set(calls.map((c) => new URL(c.url).host))].sort()).toEqual([
+      "api-m.sandbox.paypal.com",
       "api.sandbox.africastalking.com",
-      "api.stripe.com",
       "openapi.m-pesa.com",
       "openapiuat.airtel.africa",
       "sandbox.momodeveloper.mtn.com",
@@ -83,23 +83,22 @@ describe("sandbox checks", () => {
     expect(new URL(vodacom?.url ?? "").pathname).toMatch(/^\/sandbox\//);
   });
 
-  it.each([
-    ["STRIPE_SECRET_KEY", "sk_live_abc"],
-    ["STRIPE_SECRET_KEY", "rk_live_abc"],
-    ["AFRICASTALKING_USERNAME", "my-real-app"],
-  ])("refuse a live credential in %s without sending it", async (name, value) => {
-    const { fetch, calls } = recorder(accepts);
-    const sandbox = SANDBOXES.find((s) => s.variables.includes(name));
-    if (sandbox === undefined) throw new Error(name);
-    const result = await checkSandbox(
-      sandbox,
-      new Map(Object.entries({ ...ENV, [name]: value })),
-      fetch,
-    );
-    expect(result.status).toBe("failed");
-    expect(result.detail).toMatch(/sandbox|test/i);
-    expect(calls).toEqual([]);
-  });
+  it.each([["AFRICASTALKING_USERNAME", "my-real-app"]])(
+    "refuse a live credential in %s without sending it",
+    async (name, value) => {
+      const { fetch, calls } = recorder(accepts);
+      const sandbox = SANDBOXES.find((s) => s.variables.includes(name));
+      if (sandbox === undefined) throw new Error(name);
+      const result = await checkSandbox(
+        sandbox,
+        new Map(Object.entries({ ...ENV, [name]: value })),
+        fetch,
+      );
+      expect(result.status).toBe("failed");
+      expect(result.detail).toMatch(/sandbox|test/i);
+      expect(calls).toEqual([]);
+    },
+  );
 
   it("make no call when a key is missing, and say which", async () => {
     const { fetch, calls } = recorder(accepts);

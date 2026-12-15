@@ -15,25 +15,31 @@ Uplifta talks to real provider sandboxes where one exists, and to the rail simul
 | failed           | The keys were refused, or there was no answer. A new account that is not active yet can also look like this |
 | not set up       | A key is missing from `.env`                                                                                |
 
-The check only calls sandboxes, refuses live Stripe keys and any Africa's Talking username but `sandbox`, and never prints a key. For MTN it creates a throwaway sandbox API user each time.
+The check only calls sandboxes, refuses any Africa's Talking username but `sandbox`, and never prints a key. For MTN it creates a throwaway sandbox API user each time.
 
 | Provider         | Used for                                | First needed   | Approval for the sandbox                             |
 | ---------------- | --------------------------------------- | -------------- | ---------------------------------------------------- |
-| Stripe           | Donor cards                             | step 1.6       | None                                                 |
+| PayPal           | Donor cards                             | step 1.6       | None                                                 |
 | Safaricom Daraja | Kenya: donations and payouts            | steps 1.7, 2.7 | None (unconfirmed)                                   |
 | MTN MoMo         | Uganda payouts                          | step 2.8       | None; confirm the email within 24 hours              |
 | Africa's Talking | SMS and USSD                            | steps 2.9, 4.3 | None                                                 |
 | Airtel Africa    | Kenya, Uganda, Tanzania, Malawi payouts | step 4.2       | Sources disagree: none, or a few weeks (unconfirmed) |
 | Vodacom M-Pesa   | Tanzania payouts                        | step 4.2       | About a day (unconfirmed)                            |
 
-## Stripe (test mode)
+## PayPal (donor cards)
 
-1. Sign up at <https://dashboard.stripe.com/register>. Do not activate the account: test mode works without it.
-2. With test mode on, open **Developers → API keys** and copy the **secret key** (`sk_test_...`) to `STRIPE_SECRET_KEY`.
-3. Leave `STRIPE_WEBHOOK_SECRET` empty. Step 1.6 creates the webhook and its secret.
+1. Sign up or log in at <https://developer.paypal.com/dashboard/> with your real details.
+2. Under **Sandbox accounts**, create a **Business** account with the country **United Kingdom**. The country decides which cards and currencies work.
+3. Under **Apps & Credentials**, in **Sandbox** mode, create an app linked to that business account.
+4. Copy its client ID and secret to `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`.
+5. Leave `PAYPAL_WEBHOOK_ID` empty. Step 1.6 creates the webhook.
 
-- **Callbacks:** webhooks to a public HTTPS URL, signed. Stripe's CLI can also forward them without a tunnel.
-- **Limits:** only Stripe's test cards work, e.g. `4242 4242 4242 4242`.
+- **Callbacks:** webhooks to a public HTTPS URL on port 443, signed. The webhook ID is needed to verify the signature. Deliveries are retried up to 25 times over 3 days. Events from PayPal's webhook simulator cannot be verified through its API.
+- **Limits:**
+  - A UK business takes Visa, Mastercard and Amex in GBP, USD, EUR, JPY, CAD, AUD and CHF. **KES is not supported**, so KES gifts use M-Pesa.
+  - Declines are triggered by a code in the cardholder name, e.g. `CCREJECT-BANK_ERROR`.
+  - Saving cards for monthly gifts may need **Vault** switched on in the app's settings (unconfirmed).
+  - Whether disputes can be fully tested in the sandbox is not confirmed.
 
 ## Safaricom Daraja (Kenya)
 
@@ -118,12 +124,13 @@ npm run tunnel -- 4005    # or for another port
 
 It prints an `https://....trycloudflare.com` address and saves it as `PUBLIC_CALLBACK_BASE_URL` in `.env`. Press Ctrl+C to stop; the address is then removed again. It needs Docker, but no Cloudflare account.
 
-- **The address is new each time.** Anything registered with a provider (Stripe, MTN, Airtel, Africa's Talking) has to be updated. If that becomes a nuisance, a Cloudflare account with a domain gives a fixed one.
+- **The address is new each time.** Anything registered with a provider (PayPal, MTN, Airtel, Africa's Talking) has to be updated. If that becomes a nuisance, a Cloudflare account with a domain gives a fixed one.
 - **The whole port is public while it runs.** Stop it when you are done.
 - Cloudflare offers it for testing only, with no uptime promise. A missed callback must never matter anyway: that is what status queries are for (§8.3).
 
 ## Sources
 
+- PayPal, from its own docs: [cards and currencies](https://developer.paypal.com/expanded/eligibility), [sandbox accounts](https://developer.paypal.com/sandbox-testing/accounts), [test cards](https://developer.paypal.com/credit-card-number-generator), [webhooks](https://developer.paypal.com/api/rest/webhooks/rest/)
 - MTN, from its own portal: [sandbox test numbers](https://momodeveloper.mtn.com/api-documentation/testing), [callbacks](https://momodeveloper.mtn.com/api-documentation/callback), [FAQ](https://momodeveloper.mtn.com/faqs), [getting started](https://momodeveloper.mtn.com/api-documentation/getting-started)
 - Daraja: a [copy of Safaricom's docs](https://github.com/JacksCodeVault/mpesa-daraja-mcp/tree/e875f3b350a0119c928c623c4e0cdd8999a5d329/daraja_docs_v3/docs); third-party [set-up guide](https://mctaba.com/learn/mpesa/daraja-sandbox-setup) and [notes on Daraja 3.0](https://dev.to/ronnyabuto/what-daraja-30-actually-changed-for-developers-and-what-it-did-not-3ek4)
 - Airtel, third-party: [Kenya guide](https://mctaba.com/learn/mpesa/airtel-money-integration-kenya), [Tanzania guide](https://mctaba.com/learn/tanzania/airtel-money-api-integration-tanzania)
