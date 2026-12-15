@@ -22,8 +22,14 @@ const run = (...args: string[]) => {
   const result = spawnSync("npx", args, {
     cwd: root,
     encoding: "utf8",
-    // Without the outer Vitest's own variables, which confuse the inner one.
-    env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VITEST"))),
+    env: {
+      // Without the outer Vitest's own variables, which confuse the inner one.
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith("VITEST") && k !== "FORCE_COLOR"),
+      ),
+      // Vitest colours its output on GitHub; the tests below read it as plain text.
+      NO_COLOR: "1",
+    },
   });
   return { status: result.status, output: result.stdout + result.stderr };
 };
