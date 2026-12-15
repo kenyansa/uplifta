@@ -34,6 +34,15 @@ All ports are bound to `127.0.0.1` only. Host ports avoid the usual defaults so 
 
 Uplifta's own services run on the host, on ports from 4000 up, in the order of `postgres/databases.txt` (`api-gateway` 4000, `donation-svc` 4001, `ledger-svc` 4002, ...).
 
+## Adding a service
+
+```sh
+npm run new:service -- ledger-svc
+npm run dev -w @uplifta/ledger-svc
+```
+
+This creates `services/ledger-svc` from `templates/service` and `grafana/targets/ledger-svc.json`, which Prometheus picks up without a restart. Its logs (Loki, `{service_name="ledger-svc"}`) and traces (Tempo) reach Grafana with no further setup. Only services already in `postgres/databases.txt` can be created. Add new ones at the end of that list: the position sets the port.
+
 ## Kafka topics
 
 `infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A consumer's dead-letter topic (`dlq.<consumer>`) is added with the consumer.

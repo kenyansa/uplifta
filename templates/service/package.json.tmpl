@@ -1,0 +1,21 @@
+{
+  "name": "@uplifta/{{service}}",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=../../.env --conditions=@uplifta/source src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@uplifta/db": "*",
+    "@uplifta/logger": "*",
+    "@uplifta/service": "*"
+  },
+  "devDependencies": {
+    "@uplifta/test-utils": "*"
+  }
+}

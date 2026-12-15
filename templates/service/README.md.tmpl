@@ -1,0 +1,19 @@
+# {{service}}
+
+Runs on port {{port}}, with its own database and role, `{{database}}` (ADR-0001).
+
+```sh
+npm run dev -w @uplifta/{{service}}   # needs `npm run infra:up`
+npm test -- --project {{service}}     # needs Docker
+```
+
+| Path       | Answers                                                         |
+| ---------- | --------------------------------------------------------------- |
+| `/health`  | the process is up (dependencies not checked)                    |
+| `/ready`   | its dependencies are usable; 503 and the failing check when not |
+| `/metrics` | Prometheus metrics                                              |
+
+- `src/app.ts`: routes. Each declares Zod schemas for its input and responses.
+- `src/server.ts`: opens resources (database, relay, consumers) and closes them on shutdown.
+- `src/main.ts`: starts telemetry before anything else is loaded; rarely changes.
+- `migrations/`: `<timestamp>_<name>.sql`, applied on start.

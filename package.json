@@ -23,6 +23,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "new:service": "node scripts/new-service.ts",
     "infra:up": "node --conditions=@uplifta/source scripts/infra.ts up",
     "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",
     "infra:reset": "node --conditions=@uplifta/source scripts/infra.ts reset",
