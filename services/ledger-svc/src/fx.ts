@@ -1,6 +1,7 @@
 // Exchange rates (§5.1): snapshots that are never changed, each with the id
 // that conversions record.
-import type { Queryable } from "@uplifta/db";
+import { recordAudit } from "@uplifta/audit-client";
+import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import {
   CURRENCY_CODES,
   fxRate,
@@ -9,6 +10,7 @@ import {
   type CurrencyCode,
   type FxRate,
 } from "@uplifta/money";
+import { LEDGER_ACTOR } from "./audit.ts";
 
 /** Rates are kept against the reporting currency; every conversion has it on one side. */
 const BASE: CurrencyCode = "USD";
@@ -94,7 +96,7 @@ export function openErApi(
  * time, so fetching the same quotes again adds nothing. If any currency is
  * missing or malformed, nothing is saved. Returns how many were new.
  */
-export async function snapshotRates(db: Queryable, provider: FxRateProvider): Promise<number> {
+export async function snapshotRates(pool: Pool, provider: FxRateProvider): Promise<number> {
   const { asOf, perDollar } = await provider.fetchQuotes();
   const rates = QUOTED.map((code) =>
     rateFromDecimal(
@@ -104,23 +106,36 @@ export async function snapshotRates(db: Queryable, provider: FxRateProvider): Pr
       perDollar[code] ?? "",
     ),
   );
-  const { rowCount } = await db.query(
-    `INSERT INTO fx_rates (id, from_currency, to_currency, numerator, denominator, source, as_of)
-     SELECT id, $2, to_currency, numerator, denominator, $5, $6
-     FROM unnest($1::text[], $3::text[], $4::bigint[], $7::bigint[])
-       AS r (id, to_currency, numerator, denominator)
-     ON CONFLICT (id) DO NOTHING`,
-    [
-      rates.map((r) => r.id),
-      BASE,
-      rates.map((r) => r.to),
-      rates.map((r) => r.numerator.toString()),
-      provider.name,
-      asOf,
-      rates.map((r) => r.denominator.toString()),
-    ],
-  );
-  return rowCount ?? 0;
+  return withTransaction(pool, async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO fx_rates (id, from_currency, to_currency, numerator, denominator, source, as_of)
+       SELECT id, $2, to_currency, numerator, denominator, $5, $6
+       FROM unnest($1::text[], $3::text[], $4::bigint[], $7::bigint[])
+         AS r (id, to_currency, numerator, denominator)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
+      [
+        rates.map((r) => r.id),
+        BASE,
+        rates.map((r) => r.to),
+        rates.map((r) => r.numerator.toString()),
+        provider.name,
+        asOf,
+        rates.map((r) => r.denominator.toString()),
+      ],
+    );
+    const added = new Set(rows.map((row) => row.id));
+    for (const rate of rates.filter((r) => added.has(r.id))) {
+      await recordAudit(client, {
+        ...LEDGER_ACTOR,
+        action: "fx_rate.recorded",
+        target: { type: "fx_rate", id: rate.id },
+        before: null,
+        after: { ...rate, source: provider.name, asOf },
+      });
+    }
+    return rows.length;
+  });
 }
 
 export interface RateSnapshot extends FxRate {

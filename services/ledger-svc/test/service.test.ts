@@ -9,7 +9,7 @@ import { wire } from "./helpers.ts";
 
 it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", async () => {
   const brokers = inject("kafkaBrokers");
-  await createTopics(brokers, ["ledger.entries"]);
+  await createTopics(brokers, ["ledger.entries", "audit.events"]);
   const { url, ownerUrl } = await createOwnedTestDatabase(inject("pgUrl"), "ledger_svc");
   const service = spawn(
     process.execPath,

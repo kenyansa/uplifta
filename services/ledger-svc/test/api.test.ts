@@ -40,7 +40,7 @@ async function programme(cents: bigint): Promise<string> {
 
 const eventsFor = async (entryId: string) => {
   const { rows } = await ledger.pool.query<{ topic: string; payload: unknown }>(
-    "SELECT topic, payload FROM outbox WHERE message_key = $1",
+    "SELECT topic, payload FROM outbox WHERE message_key = $1 AND topic = 'ledger.entries'",
     [entryId],
   );
   return rows;

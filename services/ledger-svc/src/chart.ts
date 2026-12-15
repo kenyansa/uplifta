@@ -1,7 +1,9 @@
 // The chart of accounts (LED-2): which accounts exist, of what type, in which
 // currencies. An account is opened once and never changed afterwards.
-import type { Queryable } from "@uplifta/db";
+import { recordAudit } from "@uplifta/audit-client";
+import { withTransaction, type Pool } from "@uplifta/db";
 import { CURRENCY_CODES, DONOR_CURRENCIES, type CurrencyCode } from "@uplifta/money";
+import { LEDGER_ACTOR } from "./audit.ts";
 
 /** Programme funds are held in the reporting currency (§2.1). */
 export const FUND_CURRENCY: CurrencyCode = "USD";
@@ -75,20 +77,33 @@ export const programmeAccounts = (programmeId: string): AccountSpec[] =>
   }));
 
 /** Opens accounts that are not open yet. Safe to repeat, and for replicas starting together. */
-export async function openAccounts(db: Queryable, specs: readonly AccountSpec[]): Promise<void> {
-  await db.query(
-    `INSERT INTO accounts (code, type, may_overdraw)
-     SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[])
-     ON CONFLICT DO NOTHING`,
-    [specs.map((s) => s.code), specs.map((s) => s.type), specs.map((s) => s.mayOverdraw)],
-  );
+export async function openAccounts(pool: Pool, specs: readonly AccountSpec[]): Promise<void> {
   const open = specs.flatMap((s) =>
     s.currencies.map((currency) => ({ code: s.code, currency, mayOverdraw: s.mayOverdraw })),
   );
-  await db.query(
-    `INSERT INTO account_balances (account_code, currency, may_overdraw)
-     SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[])
-     ON CONFLICT DO NOTHING`,
-    [open.map((o) => o.code), open.map((o) => o.currency), open.map((o) => o.mayOverdraw)],
-  );
+  await withTransaction(pool, async (client) => {
+    const { rows } = await client.query<{ code: string }>(
+      `INSERT INTO accounts (code, type, may_overdraw)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[])
+       ON CONFLICT DO NOTHING
+       RETURNING code`,
+      [specs.map((s) => s.code), specs.map((s) => s.type), specs.map((s) => s.mayOverdraw)],
+    );
+    await client.query(
+      `INSERT INTO account_balances (account_code, currency, may_overdraw)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[])
+       ON CONFLICT DO NOTHING`,
+      [open.map((o) => o.code), open.map((o) => o.currency), open.map((o) => o.mayOverdraw)],
+    );
+    const opened = new Set(rows.map((row) => row.code));
+    for (const spec of specs.filter((s) => opened.has(s.code))) {
+      await recordAudit(client, {
+        ...LEDGER_ACTOR,
+        action: "ledger_account.opened",
+        target: { type: "ledger_account", id: spec.code },
+        before: null,
+        after: spec,
+      });
+    }
+  });
 }

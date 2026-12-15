@@ -1,8 +1,8 @@
 // The only way into the books. Every operation ends in `postEntry`.
-import { randomBytes } from "node:crypto";
+import { recordAudit } from "@uplifta/audit-client";
 import { LedgerEntryPostedV1, createEvent, uuidV7 } from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
-import { currentTraceId } from "@uplifta/logger";
+import { eventTraceId } from "@uplifta/logger";
 import {
   MoneyError,
   add,
@@ -20,6 +20,7 @@ import {
 } from "@uplifta/money";
 import { enqueue } from "@uplifta/outbox";
 import { FX_CLEARING, FX_GAIN_LOSS } from "./chart.ts";
+import { LEDGER_ACTOR } from "./audit.ts";
 import { LedgerError } from "./errors.ts";
 import { rateById } from "./fx.ts";
 
@@ -243,7 +244,7 @@ async function applyToBalances(db: Queryable, lines: readonly Line[]): Promise<v
 
 /**
  * Books one entry inside the caller's transaction: the entry, its lines, the
- * cached balances and the event, all or nothing. Repeating a posting returns
+ * cached balances and the events, all or nothing. Repeating a posting returns
  * the entry already booked; a different one under the same key is refused.
  */
 export async function postEntry(db: Queryable, posting: Posting): Promise<Posted> {
@@ -284,8 +285,7 @@ export async function postEntry(db: Queryable, posting: Posting): Promise<Posted
       createEvent(LedgerEntryPostedV1, {
         occurred_at: row.posted_at.toISOString(),
         producer: "ledger-svc",
-        // Work outside a request, such as a job, has no trace of its own.
-        trace_id: currentTraceId() ?? randomBytes(16).toString("hex"),
+        trace_id: eventTraceId(),
         aggregate_id: id,
         aggregate_version: 1,
         payload: {
@@ -298,7 +298,15 @@ export async function postEntry(db: Queryable, posting: Posting): Promise<Posted
         },
       }),
     );
-    return { entry: { ...posting, id, postedAt: row.posted_at }, created: true };
+    const entry = { ...posting, id, postedAt: row.posted_at };
+    await recordAudit(db, {
+      ...LEDGER_ACTOR,
+      action: "ledger_entry.posted",
+      target: { type: "ledger_entry", id },
+      before: null,
+      after: entry,
+    });
+    return { entry, created: true };
   } catch (error) {
     if (error instanceof MoneyError && error.code === "OUT_OF_RANGE") {
       throw new LedgerError("amount_out_of_range", "The amounts add up to more than can be held.");
