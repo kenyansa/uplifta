@@ -1,0 +1,175 @@
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { trace } from "@opentelemetry/api";
+import { uuidV7 } from "@uplifta/contracts";
+import type { Logger } from "@uplifta/logger";
+import { LogController, fastify, type FastifyInstance } from "fastify";
+import type { Registry } from "prom-client";
+import { z } from "zod";
+import { registerMetrics } from "./metrics.ts";
+import { handleError, routeOf, sendProblem } from "./problem.ts";
+import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "./zod.ts";
+
+/** Resolves when the dependency is usable; rejects when it is not. */
+export type ReadinessCheck = () => Promise<unknown>;
+
+export type App = FastifyInstance<
+  Server,
+  IncomingMessage,
+  ServerResponse,
+  Logger,
+  ZodTypeProvider
+> & {
+  /** The Prometheus registry behind /metrics. */
+  metrics: Registry;
+};
+
+export interface AppOptions {
+  service: string;
+  version: string;
+  logger: Logger;
+  /** What /ready verifies, by name: `{ postgres: () => pool.query("SELECT 1") }`. */
+  checks: Record<string, ReadinessCheck>;
+  /** A check slower than this counts as failed. Default 2 s. */
+  checkTimeoutMs?: number;
+}
+
+/** Probes and scrapes: left out of logs and traces. */
+export const OPERATIONAL_PATHS: ReadonlySet<string> = new Set(["/health", "/ready", "/metrics"]);
+
+const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
+
+async function passes(check: ReadinessCheck, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`no answer within ${String(timeoutMs)} ms`));
+    }, timeoutMs);
+  });
+  try {
+    await Promise.race([check(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A Fastify app with what every service needs: Zod validation both ways,
+ * problem+json errors, request ids, logs and metrics by route pattern, and
+ * /health, /ready and /metrics. Every route must declare its responses, so a
+ * field the schema does not name is never sent by accident.
+ */
+export function createApp(options: AppOptions): App {
+  const { service, version, logger, checks } = options;
+  const checkTimeoutMs = options.checkTimeoutMs ?? 2000;
+  let closing = false;
+
+  const base = fastify({
+    loggerInstance: logger,
+    // Requests are logged below, by route pattern instead of raw URL.
+    logController: new LogController({
+      disableRequestLogging: true,
+      requestIdLogLabel: "request_id",
+    }),
+    genReqId: (request) => {
+      const given = request.headers["x-request-id"];
+      return typeof given === "string" && REQUEST_ID.test(given) ? given : uuidV7();
+    },
+  }).withTypeProvider<ZodTypeProvider>();
+  base.setValidatorCompiler(validatorCompiler);
+  base.setSerializerCompiler(serializerCompiler);
+  base.setErrorHandler(handleError);
+  base.setNotFoundHandler((request, reply) =>
+    sendProblem(request, reply, { status: 404, code: "not_found" }),
+  );
+
+  base.addHook("onRoute", (route) => {
+    const methods = [route.method].flat().filter((m) => m !== "HEAD" && m !== "OPTIONS");
+    if (methods.length > 0 && route.schema?.response === undefined) {
+      throw new Error(`${methods.join(",")} ${route.url} must declare a response schema`);
+    }
+  });
+  base.addHook("onRequest", (request, reply, done) => {
+    void reply.header("x-request-id", request.id);
+    trace
+      .getActiveSpan()
+      ?.updateName(`${request.method} ${routeOf(request)}`)
+      .setAttributes({ "http.route": routeOf(request), "uplifta.request_id": request.id });
+    done();
+  });
+  base.addHook("onResponse", (request, reply, done) => {
+    const route = routeOf(request);
+    if (!OPERATIONAL_PATHS.has(route)) {
+      request.log.info(
+        {
+          method: request.method,
+          route,
+          status: reply.statusCode,
+          duration_ms: Math.round(reply.elapsedTime),
+        },
+        "request completed",
+      );
+    }
+    done();
+  });
+  base.addHook("preClose", (done) => {
+    closing = true;
+    done();
+  });
+  // Closing the server ends idle connections, but one busy at that moment
+  // would stay open after its response, holding shutdown up until the client
+  // hung up. Tell the client to close it.
+  base.addHook("onSend", (_request, reply, payload, done) => {
+    if (closing) void reply.header("connection", "close");
+    done(null, payload);
+  });
+
+  const metrics = registerMetrics(base as unknown as FastifyInstance, service);
+  base.decorate("metrics", metrics);
+
+  // Liveness: the process can answer. Dependencies are /ready's business, so
+  // a database outage does not get healthy processes restarted.
+  base.get(
+    "/health",
+    {
+      schema: {
+        response: {
+          200: z.object({ status: z.literal("ok"), service: z.string(), version: z.string() }),
+        },
+      },
+    },
+    () => ({ status: "ok" as const, service, version }),
+  );
+
+  const readiness = z.object({
+    status: z.enum(["ready", "not_ready"]),
+    checks: z.record(z.string(), z.enum(["ok", "failed"])),
+  });
+  base.get(
+    "/ready",
+    { schema: { response: { 200: readiness, 503: readiness } } },
+    async (request, reply) => {
+      const results = await Promise.all(
+        Object.entries(checks).map(async ([name, check]) => {
+          try {
+            await passes(check, checkTimeoutMs);
+            return [name, "ok"] as const;
+          } catch (error) {
+            request.log.warn({ err: error, check: name }, "readiness check failed");
+            return [name, "failed"] as const;
+          }
+        }),
+      );
+      const ready = !closing && results.every(([, result]) => result === "ok");
+      return reply
+        .code(ready ? 200 : 503)
+        .send({ status: ready ? "ready" : "not_ready", checks: Object.fromEntries(results) });
+    },
+  );
+
+  base.get("/metrics", { schema: { response: { 200: z.string() } } }, async (_request, reply) => {
+    const text = await metrics.metrics();
+    return reply.type(metrics.contentType).send(text);
+  });
+
+  return base as unknown as App;
+}
