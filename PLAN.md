@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.7
+**Next step:** 0.8
 
 ---
 
@@ -50,9 +50,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** tests reject an event with a missing field or raw PII field names; JSON Schema files generate in the build.
 - **Notes:** 139 tests. Events: `donation.succeeded`, `ledger.entry.posted` (the schema also enforces per-currency balance, LED-1) and `audit.recorded`, all v1. PII field names are refused when an event is *defined*, at any depth, using the logger's own list (moved here as `isSensitiveKey`); open objects and records are refused too, since they would let PII through. Money travels as `{ amount_minor: string, currency }` via a Zod codec, never a JSON number. Version rules (in `packages/contracts/README.md`): published schemas in `packages/contracts/schemas/` are frozen byte for byte, published versions stay registered, and versions run from 1 with no gaps on one topic. `npm run build` writes `dist/schemas`; Ajv validates the published files independently of Zod. Planted bugs (PII guard, strict guard, ledger balance) and a real breaking edit to v1 were all caught. Shared `vitest.shared.ts` makes tests resolve sibling packages from source; without its `ssr` block, tests silently used a stale `dist/`.
 
-### ☐ 0.7 `packages/db`, `packages/outbox`, `packages/inbox`
+### ☑ 0.7 `packages/db`, `packages/outbox`, `packages/inbox`
 - **Build:** pg pool + migration runner; outbox table and relay to Kafka (polling with `FOR UPDATE SKIP LOCKED`); inbox table and a consumer wrapper that processes and records in one transaction.
 - **Prove (Testcontainers):** kill the relay between DB commit and publish → the event is still delivered; deliver the same event twice → the handler's effect happens once; two relays running together publish each event once.
+- **Notes:** Proven on real Postgres and Redpanda with SIGKILLed child processes. `FOR UPDATE SKIP LOCKED` alone broke per-aggregate order (a relay sent v7 before v3), so the relay also takes an advisory lock per aggregate before claiming rows, and refuses a row with an earlier unsent one outside its batch. Killed after Kafka's ack but before marking, a relay sends again; the inbox absorbs the duplicate. Consumers retry, then dead-letter to `dlq.<consumer>`; topics (and DLQs) are never auto-created, so they must be provisioned. A crashed consumer's partitions move only after its session timeout (30 s default). `pg` returns BIGINT as `bigint`. Kafka client is `@platformatic/kafka` (kafkajs is unmaintained; Confluent's needs a native build). Live Kafka and RabbitMQ trace tests deferred from 0.5 are done. `npm test` needs Docker running.
 
 ### ☐ 0.8 Service template
 - **Build:** Fastify skeleton: `/health`, `/ready`, `/metrics`; RFC 7807 errors; Zod request/response validation; logger + tracing wired; graceful shutdown; `npm run new:service -- <name>` generator.
@@ -283,3 +284,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | 0.4 | `packages/money` done: currencies, strict parse/format, arithmetic, largest-remainder allocate, integer-ratio FX. Phase 0 "done when" now met (stack up + money tests pass); 0.5–0.11 remain. |
 | 2026-12-14 | 0.5 | `packages/logger`: PII/secret redaction, JSON logger with trace ids, W3C propagation for HTTP/Kafka/AMQP, OTel SDK setup. |
 | 2026-12-14 | 0.6 | `packages/contracts`: event envelope, UUIDv7, first three events, PII guard, JSON Schema export and version rules. |
+| 2026-12-15 | 0.7 | `packages/db`, `outbox`, `inbox`, `test-utils`: transactions, migrations, ordered relay, process-once consumer with retries and DLQ. |
