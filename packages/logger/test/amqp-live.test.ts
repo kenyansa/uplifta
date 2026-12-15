@@ -13,17 +13,18 @@ import { exporter, tracer } from "./tracing.ts";
 // delayed-message plugin, which propagation does not need).
 const RABBITMQ_IMAGE = "rabbitmq:4.2.9-management-alpine";
 
-let broker: StartedRabbitMQContainer;
-let connection: ChannelModel;
+let broker: StartedRabbitMQContainer | undefined;
+let connection: ChannelModel | undefined;
 
 beforeAll(async () => {
-  broker = await new RabbitMQContainer(RABBITMQ_IMAGE).start();
+  // Slow to boot when other test projects start their containers at the same time.
+  broker = await new RabbitMQContainer(RABBITMQ_IMAGE).withStartupTimeout(150_000).start();
   connection = await connect(broker.getAmqpUrl());
-}, 180_000);
+}, 200_000);
 
 afterAll(async () => {
-  await connection.close();
-  await broker.stop();
+  await connection?.close();
+  await broker?.stop();
 });
 
 it("uses the stack's RabbitMQ base image", () => {
@@ -35,6 +36,7 @@ it("uses the stack's RabbitMQ base image", () => {
 });
 
 it("a trace started by the publisher continues in the consumer, through the broker", async () => {
+  if (connection === undefined) throw new Error("no broker connection");
   const channel = await connection.createChannel();
   const { queue } = await channel.assertQueue("", { exclusive: true });
 

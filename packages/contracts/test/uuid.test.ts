@@ -19,13 +19,18 @@ describe("uuidV7 (RFC 9562)", () => {
     expect(t).toBeLessThanOrEqual(after + 1);
   });
 
-  it("is strictly increasing within one process, even in a tight burst", () => {
-    const ids = Array.from({ length: 50_000 }, () => uuidV7());
-    for (let i = 1; i < ids.length; i++) {
-      expect((ids[i] ?? "") > (ids[i - 1] ?? "")).toBe(true);
-    }
-    expect(new Set(ids).size).toBe(ids.length);
-  });
+  // CPU-bound: allow for a machine busy with other test projects' containers.
+  it(
+    "is strictly increasing within one process, even in a tight burst",
+    { timeout: 30_000 },
+    () => {
+      const ids = Array.from({ length: 50_000 }, () => uuidV7());
+      for (let i = 1; i < ids.length; i++) {
+        expect((ids[i] ?? "") > (ids[i - 1] ?? "")).toBe(true);
+      }
+      expect(new Set(ids).size).toBe(ids.length);
+    },
+  );
 
   it("can be built for a given time, for tests and backfills", () => {
     const at = new Date("2026-12-14T12:00:00.000Z");
