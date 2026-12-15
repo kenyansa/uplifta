@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.4 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.5 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -101,10 +101,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** editing any row directly in the DB makes verify report the exact row; replaying the same event twice adds one row.
 - **Notes:** Both proofs pass; the tamper test edits every column in turn, down to a microsecond, and six planted bugs were caught. Verification also finds deleted and replaced rows. Two kinds of damage (newest rows gone, whole chain rehashed) show only against an anchor, so rows newer than the last anchor are not yet protected from them. Locally an anchor is only a read-only file; 5.2 moves them to S3 Object Lock. Audit events are retried until stored, never dead-lettered unless unreadable. The ledger now audits entries, accounts and rates, with itself as the actor: **1.4 must pass the real caller** (`services/ledger-svc/src/audit.ts`) and restrict `GET /audit/verify`. Every new service calls `recordAudit` for each change (`packages/audit-client/README.md`). The extra event costs the ledger some speed: booking is now 45-49 ms at p95 (target 50) and 54 a second when all hit the same two accounts (2.5 needs 50).
 
-### ☐ 1.4 Auth
+### ☑ 1.4 Auth
 - **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** Keycloak realm (roles from §5.4, MFA for staff, test user per role); `packages/auth` with JWT verification, role + attribute checks, service-to-service tokens.
 - **Prove:** tests: each role can call only its allowed endpoints; a service token can't be used as a user; expired tokens fail.
+- **Notes:** The three proofs pass; every ledger and audit endpoint is tried as all 9 roles and all 12 services, and eleven planted bugs were caught. How it works: `packages/auth/README.md`. Every route must now say who may call it, or the service does not start. Services sign their own one-minute tokens with a key each, so they can trust each other while Keycloak is down. Staff without a one-time code are refused twice: by Keycloak and by our own check. `infra:up` loads the realm, replacing it when its file changes, and generates the keys; `npm run -s token -- auditor` prints a token. The ledger's audit events now name the caller. The realm's tests need a whole machine to start Keycloak, so they are `npm run test:realm`, not part of `npm test`; CI runs both. `npm test` now uses two workers: with three, this four-core machine was so busy that unrelated tests timed out. If they still do, `npm run infra:down` first. Checking a token takes about 1 ms, 1-4 ms at p95; ledger booking (45-49 ms in 1.3, target 50) was not measured again, so do that in 2.5. For later steps: 1.5 decides whether browsers hold tokens or the gateway does (the spec's BFF and secure cookies suggest the gateway; the three apps are public PKCE clients for now); 1.8 must open allocation to finance roles; 1.9 adds donor sign-in by magic link, and locally donors have only the test user; 2.5 needs a second `finance_approver` test user.
 
 ### ☐ 1.5 API gateway
 - **Read:** `docs/spec/05-cross-cutting.md`
@@ -339,3 +340,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.1 | `ledger-svc` created with the double-entry schema: balance, append-only and post-once rules enforced by Postgres, and a separate owner role. |
 | 2026-12-15 | 1.2 | Ledger API: idempotent postings, reserve / settle / release, statements, fx rate snapshots, daily check of the books. |
 | 2026-12-15 | 1.3 | `audit-svc` and `packages/audit-client`: hash-chained audit trail, verification that names the broken row, daily anchors. |
+| 2026-12-15 | 1.4 | `packages/auth`, the Keycloak realm with a second factor for staff, and an access rule on every endpoint; the audit trail names the real caller. |
