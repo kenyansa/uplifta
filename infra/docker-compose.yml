@@ -32,6 +32,7 @@ services:
       PG_PASSWORD_API_GATEWAY: ${PG_PASSWORD_API_GATEWAY:?run npm run infra:up}
       PG_PASSWORD_DONATION_SVC: ${PG_PASSWORD_DONATION_SVC:?run npm run infra:up}
       PG_PASSWORD_LEDGER_SVC: ${PG_PASSWORD_LEDGER_SVC:?run npm run infra:up}
+      PG_PASSWORD_LEDGER_SVC_OWNER: ${PG_PASSWORD_LEDGER_SVC_OWNER:?run npm run infra:up}
       PG_PASSWORD_RISK_SVC: ${PG_PASSWORD_RISK_SVC:?run npm run infra:up}
       PG_PASSWORD_PAYOUT_SVC: ${PG_PASSWORD_PAYOUT_SVC:?run npm run infra:up}
       PG_PASSWORD_REGISTRY_SVC: ${PG_PASSWORD_REGISTRY_SVC:?run npm run infra:up}

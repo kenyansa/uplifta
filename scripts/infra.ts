@@ -17,7 +17,8 @@ import pg from "pg";
 import {
   databaseName,
   fillMissingSecrets,
-  parseDatabaseList,
+  ownerEntry,
+  parseDatabases,
   parseEnv,
   passwordVariable,
   requiredLocalSecrets,
@@ -26,7 +27,7 @@ import {
 const root = join(import.meta.dirname, "..");
 const envFile = join(root, ".env");
 const composeFile = join(root, "infra", "docker-compose.yml");
-const databases = parseDatabaseList(
+const databases = parseDatabases(
   readFileSync(join(root, "infra", "postgres", "databases.txt"), "utf8"),
 );
 
@@ -107,9 +108,22 @@ function createTopics(): void {
   print(`Created ${String(missing.length)} Kafka topics.`);
 }
 
+/**
+ * Postgres runs its init scripts only on an empty volume. Running this one
+ * again brings an existing volume up to date with databases.txt; what is
+ * already there, passwords included, stays as it is.
+ */
+function provisionDatabases(): void {
+  compose(
+    ["exec", "-T", "postgres", "bash", "/docker-entrypoint-initdb.d/01-service-databases.sh"],
+    { capture: true },
+  );
+}
+
 function up(): void {
   ensureLocalSecrets();
   compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
+  provisionDatabases();
   createTopics();
   print("Infrastructure is up. Run `npm run infra:check` to verify it.");
 }
@@ -216,15 +230,19 @@ async function canConnect(
 
 /** Each role connects to its own database and is refused by every other one. */
 async function checkDatabaseIsolation(env: Map<string, string>): Promise<Result[]> {
-  const targets = [...databases.map(databaseName), "postgres", "template1"];
+  const targets = [...databases.map(({ name }) => databaseName(name)), "postgres", "template1"];
+  const logins = databases.flatMap(({ name, separateOwner }) => [
+    { entry: name, own: databaseName(name) },
+    ...(separateOwner ? [{ entry: ownerEntry(name), own: databaseName(name) }] : []),
+  ]);
   return Promise.all(
-    databases.map(async (entry): Promise<Result> => {
+    logins.map(async ({ entry, own }): Promise<Result> => {
       const role = databaseName(entry);
       const password = env.get(passwordVariable(entry)) ?? "";
       const problems: string[] = [];
       for (const target of targets) {
         const { ok, code } = await canConnect(role, password, target);
-        const shouldConnect = target === role;
+        const shouldConnect = target === own;
         if (shouldConnect && !ok) problems.push(`cannot reach own database (${code})`);
         // 42501 = insufficient_privilege: refused by permissions, not by some other error.
         if (!shouldConnect && (ok || code !== "42501")) {
@@ -240,6 +258,52 @@ async function checkDatabaseIsolation(env: Map<string, string>): Promise<Result[
             : problems.join("; "),
       };
     }),
+  );
+}
+
+/** Where a separate role owns the database, the service's role must own and create nothing. */
+async function checkSeparateOwners(env: Map<string, string>): Promise<Result[]> {
+  return Promise.all(
+    databases
+      .filter((entry) => entry.separateOwner)
+      .map(async ({ name }): Promise<Result> => {
+        const role = databaseName(name);
+        const client = new pg.Client({
+          host: "127.0.0.1",
+          port: POSTGRES_PORT,
+          user: role,
+          password: env.get(passwordVariable(name)) ?? "",
+          database: role,
+          connectionTimeoutMillis: 5000,
+        });
+        const result = { name: `db role ${role} limits`, ok: false };
+        try {
+          await client.connect();
+          const { rows } = await client.query<{ problem: string }>(`
+            SELECT 'may create in schema public' AS problem
+             WHERE has_schema_privilege('public', 'CREATE')
+            UNION ALL
+            SELECT 'may use CREATE or TEMP on the database'
+             WHERE has_database_privilege(current_database(), 'CREATE, TEMP')
+            UNION ALL
+            SELECT 'owns the database' FROM pg_database
+             WHERE datname = current_database() AND pg_get_userbyid(datdba) = current_user
+            UNION ALL
+            SELECT 'owns ' || relname FROM pg_class WHERE pg_get_userbyid(relowner) = current_user
+            UNION ALL
+            SELECT 'is a member of ' || rolname FROM pg_roles
+             WHERE rolname <> current_user AND pg_has_role(oid, 'MEMBER')`);
+          return {
+            ...result,
+            ok: rows.length === 0,
+            detail: rows.map((row) => row.problem).join("; ") || `${role}_owner owns the database`,
+          };
+        } catch (error) {
+          return { ...result, detail: String(error) };
+        } finally {
+          await client.end().catch(() => undefined);
+        }
+      }),
   );
 }
 
@@ -298,6 +362,7 @@ async function check(): Promise<boolean> {
   const results = [
     ...(await checkContainers()),
     ...(await checkDatabaseIsolation(env)),
+    ...(await checkSeparateOwners(env)),
     ...(await checkFeatures(env)),
   ];
   const width = Math.max(...results.map((r) => r.name.length));

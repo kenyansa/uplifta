@@ -51,6 +51,10 @@ This creates `services/ledger-svc` from `templates/service` and `grafana/targets
 
 `postgres/databases.txt` lists one entry per service (CLAUDE.md §3) plus Keycloak. On first start, `postgres/init/01-service-databases.sh` creates, for each entry, a database and a login role with the same name (`ledger-svc` → `ledger_svc`), with no superuser, database-creation or role-creation rights. `CONNECT` is revoked from `PUBLIC` on every database, including `postgres` and `template1`, so each role can reach only its own (ADR-0001). `infra:check` proves this by trying every role against every database.
 
+An entry marked `+owner` gets a second login role, `<name>_owner`, that owns the database and runs its migrations. The service itself connects as `<name>`, with only the privileges those migrations grant. A table's owner can disable its triggers and grant itself anything, so append-only tables (CLAUDE.md §5.6, §7) are only safe from the service when someone else owns them. `infra:check` proves the service's role owns and can create nothing.
+
+`infra:up` runs the script again on every start, so a new entry or flag reaches an existing volume without a reset. Existing passwords and data are left alone.
+
 Locally the services share one Postgres instance; on AWS the `demo` profile does the same and the `production-shape` profile uses RDS (§14.2).
 
 ## Memory

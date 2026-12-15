@@ -1,12 +1,35 @@
 // Local infrastructure settings shared by `npm run infra:*` and its tests.
 // Pure functions only: no file or network access here.
 
-/** Postgres entries from infra/postgres/databases.txt, in file order. */
-export function parseDatabaseList(text: string): string[] {
+export interface DatabaseEntry {
+  name: string;
+  /** Marked "+owner": a second role owns the database and runs its migrations. */
+  separateOwner: boolean;
+}
+
+/** Entries of infra/postgres/databases.txt, in file order. */
+export function parseDatabases(text: string): DatabaseEntry[] {
   return text
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#"));
+    .filter((line) => line !== "" && !line.startsWith("#"))
+    .map((line) => {
+      const [name = "", flag, ...extra] = line.split(/\s+/);
+      if ((flag !== undefined && flag !== "+owner") || extra.length > 0) {
+        throw new Error(`databases.txt: cannot read "${line}"`);
+      }
+      return { name, separateOwner: flag === "+owner" };
+    });
+}
+
+/** Just the names, in file order. */
+export function parseDatabaseList(text: string): string[] {
+  return parseDatabases(text).map((entry) => entry.name);
+}
+
+/** The entry's owner role, named like an entry: `ledger-svc` -> `ledger-svc-owner`. */
+export function ownerEntry(entry: string): string {
+  return `${entry}-owner`;
 }
 
 /** Database and role name for an entry: `ledger-svc` -> `ledger_svc`. */
@@ -20,7 +43,7 @@ export function passwordVariable(entry: string): string {
 }
 
 /** Every secret the local stack needs, generated on first `infra:up`. */
-export function requiredLocalSecrets(databases: readonly string[]): string[] {
+export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): string[] {
   return [
     "POSTGRES_PASSWORD",
     "REDIS_PASSWORD",
@@ -28,7 +51,10 @@ export function requiredLocalSecrets(databases: readonly string[]): string[] {
     "VAULT_DEV_ROOT_TOKEN",
     "KEYCLOAK_ADMIN_PASSWORD",
     "GRAFANA_ADMIN_PASSWORD",
-    ...databases.map(passwordVariable),
+    ...databases.flatMap(({ name, separateOwner }) => [
+      passwordVariable(name),
+      ...(separateOwner ? [passwordVariable(ownerEntry(name))] : []),
+    ]),
   ];
 }
 

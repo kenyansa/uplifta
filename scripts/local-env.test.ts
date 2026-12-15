@@ -4,16 +4,17 @@ import { describe, expect, it } from "vitest";
 import {
   databaseName,
   fillMissingSecrets,
+  ownerEntry,
   parseDatabaseList,
+  parseDatabases,
   parseEnv,
   passwordVariable,
   requiredLocalSecrets,
 } from "./lib/local-env.ts";
 
 const root = join(import.meta.dirname, "..");
-const databases = parseDatabaseList(
-  readFileSync(join(root, "infra/postgres/databases.txt"), "utf8"),
-);
+const databaseText = readFileSync(join(root, "infra/postgres/databases.txt"), "utf8");
+const databases = parseDatabaseList(databaseText);
 
 describe("infra/postgres/databases.txt", () => {
   it("has one database per service in CLAUDE.md §3, plus Keycloak", () => {
@@ -34,6 +35,16 @@ describe("infra/postgres/databases.txt", () => {
     ]);
   });
 
+  it("gives the ledger a separate owner, so the service cannot lift its own rules", () => {
+    const separate = parseDatabases(databaseText).filter((entry) => entry.separateOwner);
+    expect(separate.map((entry) => entry.name)).toEqual(["ledger-svc"]);
+    expect(passwordVariable(ownerEntry("ledger-svc"))).toBe("PG_PASSWORD_LEDGER_SVC_OWNER");
+  });
+
+  it("refuses a flag it does not know", () => {
+    expect(() => parseDatabases("ledger-svc owner")).toThrow(/cannot read/);
+  });
+
   it("names roles and password variables consistently", () => {
     expect(databaseName("ledger-svc")).toBe("ledger_svc");
     expect(passwordVariable("rail-simulator")).toBe("PG_PASSWORD_RAIL_SIMULATOR");
@@ -41,15 +52,18 @@ describe("infra/postgres/databases.txt", () => {
 
   it("gives every database password to the postgres container in docker-compose.yml", () => {
     const compose = readFileSync(join(root, "infra/docker-compose.yml"), "utf8");
-    for (const entry of databases) {
-      const name = passwordVariable(entry);
+    const names = requiredLocalSecrets(parseDatabases(databaseText)).filter((name) =>
+      name.startsWith("PG_PASSWORD_"),
+    );
+    expect(names.length).toBeGreaterThan(databases.length);
+    for (const name of names) {
       expect(compose).toContain(`${name}: \${${name}:?`);
     }
   });
 
   it("lists every generated secret, empty, in .env.example", () => {
     const example = parseEnv(readFileSync(join(root, ".env.example"), "utf8"));
-    for (const name of requiredLocalSecrets(databases)) {
+    for (const name of requiredLocalSecrets(parseDatabases(databaseText))) {
       expect(example.get(name), name).toBe("");
     }
   });
