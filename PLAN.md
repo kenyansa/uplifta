@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.1 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.2 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -83,10 +83,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 
 **Done when:** a test donation is booked once, balanced, and visible in the audit chain.
 
-### ☐ 1.1 Ledger schema
+### ☑ 1.1 Ledger schema
 - **Read:** `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** `ledger-svc` migrations: `accounts`, `journal_entries`, `journal_lines`, `account_balances`, `fx_rates`; unique `(source_type, source_id, posting_kind)`; **deferred constraint trigger** that rejects an entry whose lines don't balance per currency; trigger rejecting `UPDATE`/`DELETE` on entries and lines; DB role with only the needed grants.
 - **Prove:** SQL-level tests: an unbalanced entry fails to commit; an update or delete fails; a duplicate posting key is rejected.
+- **Notes:** 52 SQL-level tests, run as the service's real role; planted bugs were caught, one only after a missing `TRUNCATE` test was added. A table's owner can disable its triggers, so the database now belongs to `ledger_svc_owner`, used only for migrations (`+owner` in `databases.txt`; `audit-svc` needs the same in 1.3). `infra:up` applies this to existing volumes. The database also refuses lines added to an entry after it is posted, a multi-currency entry without a rate, and a line in a currency its account is not open in. For 1.2: opening an account means a row in `accounts` and one in `account_balances` per currency, and the service must update balances itself. The check runs per line: an entry of 1,000 lines takes about a second to commit, usual ones a few milliseconds. ESLint needed more memory once a service existed, and its use grows with each workspace.
 
 ### ☐ 1.2 Ledger service API
 - **Read:** `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
@@ -333,3 +334,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 0.9 | `packages/ui`: theme, fonts, logo, icons, nine components and the UI kit page, checked for WCAG AA in a real browser. |
 | 2026-12-15 | 0.10 | Sandbox guide, key check and callback tunnel ready. Waiting for the provider accounts. |
 | 2026-12-15 | 0.11 | CI on GitHub Actions: lint, typecheck, build, all tests, secret scan, dependency audit. |
+| 2026-12-15 | 1.1 | `ledger-svc` created with the double-entry schema: balance, append-only and post-once rules enforced by Postgres, and a separate owner role. |
