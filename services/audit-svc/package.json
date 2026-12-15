@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@uplifta/audit-client": "*",
+    "@uplifta/auth": "*",
     "@uplifta/contracts": "*",
     "@uplifta/db": "*",
     "@uplifta/inbox": "*",

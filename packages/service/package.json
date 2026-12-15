@@ -29,6 +29,7 @@
     "@opentelemetry/instrumentation-http": "0.302.0",
     "@opentelemetry/instrumentation-pg": "0.79.1",
     "@opentelemetry/instrumentation-undici": "0.36.1",
+    "@uplifta/auth": "*",
     "@uplifta/contracts": "*",
     "@uplifta/db": "*",
     "@uplifta/logger": "*",

@@ -1,0 +1,34 @@
+{
+  "name": "@uplifta/auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Who is calling and what they may do: user and service tokens, roles, country and programme checks (spec 5.4)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@uplifta/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@uplifta/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "testcontainers": "12.2.3"
+  }
+}
