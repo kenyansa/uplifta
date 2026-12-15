@@ -11,3 +11,5 @@ docs/spec/
 logo/
 # Generated, and frozen once published (see packages/contracts/README.md)
 packages/contracts/schemas/
+# Written by `npm run new:service`; a test checks them against the generator.
+infra/grafana/targets/

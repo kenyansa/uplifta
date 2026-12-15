@@ -19,7 +19,7 @@
     "dev": "turbo run dev",
     "build": "turbo run build",
     "typecheck": "tsc -p tsconfig.json && turbo run typecheck",
-    "lint": "eslint . --max-warnings=0 && prettier --check .",
+    "lint": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . --max-warnings=0 && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
