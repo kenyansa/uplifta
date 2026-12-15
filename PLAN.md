@@ -67,10 +67,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 
 ### ◐ 0.10 Sandbox accounts **[YOU]**
 - **Build (Claude):** `docs/sandboxes.md` with, for each provider, the sign-up link, what to request, which keys go in which `.env` variable, callback URL needs, and known limits. Set up a tunnel (cloudflared) script for callbacks.
-- **[YOU]:** create accounts for Stripe (test mode), Safaricom Daraja, MTN MoMo Developer (Disbursements + Collections), Airtel Africa Developer, Vodacom M-Pesa Open API (Tanzania), Africa's Talking (sandbox). Put keys in `.env` (never committed).
+- **[YOU]:** create accounts for PayPal (sandbox, D17), Safaricom Daraja, MTN MoMo Developer (Disbursements + Collections), Airtel Africa Developer, Vodacom M-Pesa Open API (Tanzania), Africa's Talking (sandbox). Put keys in `.env` (never committed).
 - **Prove:** a smoke script calls each sandbox's auth endpoint and reports OK / pending approval / failed. Providers still pending stay on the simulator until approved.
 - **Note:** approvals can take days, so this starts now and runs in the background. Record each sandbox's limits (e.g. test currencies, test numbers) in `docs/sandboxes.md`.
-- **Notes:** Guide, `npm run sandbox:check` and `npm run tunnel` are done; left: the accounts and keys **[YOU]**. With fake keys, every sandbox login endpoint answered and refused them; success is so far proven only against imitated answers. Found for later steps: MTN's sandbox takes only EUR, needs version 4 UUIDs as `X-Reference-Id`, sends each callback once, and fixes the callback host per API user (2.8); Daraja may limit `OriginatorConversationID` to under 20 characters (2.7).
+- **Notes:** Guide, `npm run sandbox:check` and `npm run tunnel` are done; left: the accounts and keys **[YOU]**. On 2026-12-15 Daraja, MTN disbursement and Vodacom accepted real keys; PayPal (replacing Stripe, D17) awaits its keys, Airtel its approval, Africa's Talking a working sign-up; the MTN collection key is refused, but no step needs it. With fake keys, every sandbox login endpoint answered and refused them. Found for later steps: MTN's sandbox takes only EUR, needs version 4 UUIDs as `X-Reference-Id`, sends each callback once, and fixes the callback host per API user (2.8); Daraja may limit `OriginatorConversationID` to under 20 characters (2.7).
 
 ### ☐ 0.11 Continuous integration
 - **Build:** GitHub Actions: install, lint, typecheck, unit tests, Testcontainers tests, build; secret scanning; dependency audit.
@@ -102,9 +102,9 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Build:** routing to services; authN; rate limits in Redis (per IP, per principal); **Idempotency-Key store** (§5.2); trace ID creation; CORS, CSP and security headers.
 - **Prove:** same key + same body returns the stored response without hitting the service; same key + different body returns 422; two simultaneous requests with one key → one executes, the other waits or gets 409.
 
-### ☐ 1.6 Donations with Stripe
-- **Build:** `donation-svc`: `PaymentGateway` interface; Stripe adapter (Payment Intents, Payment Element, webhooks with signature check); donation state machine (§6.2); recurring gifts with Stripe subscriptions; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
-- **Prove:** with Stripe test cards: success, decline, 3-D Secure, refund and dispute all end in the right state and the right ledger entries; replaying a webhook 5 times books once; Stripe CLI webhook forwarding works locally.
+### ☐ 1.6 Donations with PayPal
+- **Build:** `donation-svc`: `PaymentGateway` interface; PayPal adapter (Orders API, hosted card fields, webhooks with signature check); donation state machine (§6.2); monthly gifts by charging a saved card; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
+- **Prove:** with PayPal's sandbox test cards: success, decline, 3-D Secure, refund and dispute all end in the right state and the right ledger entries; replaying a webhook 5 times books once; a real sandbox webhook arrives through `npm run tunnel`.
 
 ### ☐ 1.7 M-Pesa donations (Daraja C2B STK push)
 - **Build:** Daraja adapter for STK push behind the same `PaymentGateway` interface; callback handling and status query.
@@ -115,7 +115,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** a GBP gift restricted to Malawi lands in the Malawi programme fund in USD reporting terms with the rate ID recorded; rounding goes to `fx_rounding`; totals reconcile.
 
 ### ☐ 1.9 Uplifta Connect (donor web)
-- **Build:** `connect-web`: landing (styled per CLAUDE.md §11), give flow (amount, currency picker, one-off/monthly, restriction), Stripe Payment Element, M-Pesa option for KES, thank-you + receipt, donor sign-in by magic link, giving history, manage monthly gift. `notify-svc` v1: receipt emails (Mailpit locally).
+- **Build:** `connect-web`: landing (styled per CLAUDE.md §11), give flow (amount, currency picker, one-off/monthly, restriction), PayPal card fields, M-Pesa for KES, thank-you + receipt, donor sign-in by magic link, giving history, manage monthly gift. `notify-svc` v1: receipt emails (Mailpit locally).
 - **Prove:** Playwright: full give flow with a test card; double-clicking "Donate" charges once; receipt email arrives; pages pass an axe accessibility scan; mobile layout checked at 375 px.
 
 ### ☐ 1.10 Donor risk rules v1
