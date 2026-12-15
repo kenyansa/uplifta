@@ -37,6 +37,8 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
 - **Callbacks:** webhooks to a public HTTPS URL on port 443, signed. The webhook ID is needed to verify the signature. Deliveries are retried up to 25 times over 3 days. Events from PayPal's webhook simulator cannot be verified through its API.
 - **Limits:**
   - A UK business takes Visa, Mastercard and Amex in GBP, USD, EUR, JPY, CAD, AUD and CHF. **KES is not supported**, so KES gifts use M-Pesa.
+  - Checked on 2026-12-15: card payments complete in all seven currencies, a full refund works, KES is refused, and so is JPY with decimals.
+  - `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING` means the keys log in, but the business account behind the app cannot take cards.
   - Declines are triggered by a code in the cardholder name, e.g. `CCREJECT-BANK_ERROR`.
   - Saving cards for monthly gifts may need **Vault** switched on in the app's settings (unconfirmed).
   - Whether disputes can be fully tested in the sandbox is not confirmed.
