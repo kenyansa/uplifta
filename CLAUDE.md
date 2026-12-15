@@ -566,7 +566,7 @@ uplifta/
 - UI uses the brand tokens in §11 only; no ad-hoc colours.
 - **Never:** floats for money; cross-service DB reads; PII in logs or events; `UPDATE`/`DELETE` on ledger or audit tables; real or production keys in code; disabling a separation-of-duties check "for now".
 - Architecture changes → ADR in `docs/adr/`, and ask first.
-- Commands (fill in as the repo takes shape): `npm run dev`, `npm test`, `npm run test:chaos`, `npm run lint`, `npm run seed:demo`.
+- Commands (fill in as the repo takes shape): `npm run dev`, `npm run new:service -- <name>`, `npm test`, `npm run test:chaos`, `npm run lint`, `npm run seed:demo`.
 - Package manager is **npm** only (D15). Never add `pnpm-lock.yaml` or `yarn.lock`.
 
 ### 18.1 Commits and pushing (D16)
