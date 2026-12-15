@@ -12,8 +12,10 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { styleText } from "node:util";
+import { SERVICE_NAMES, formatPublicKeys, generateServiceKey } from "@uplifta/auth";
 import { TOPICS as EVENT_TOPICS } from "@uplifta/contracts";
 import pg from "pg";
+import { applyRealm, signIn } from "./lib/keycloak.ts";
 import {
   databaseName,
   fillMissingSecrets,
@@ -22,6 +24,8 @@ import {
   parseEnv,
   passwordVariable,
   requiredLocalSecrets,
+  serviceKeyVariable,
+  setEnvValue,
 } from "./lib/local-env.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -51,10 +55,22 @@ function ensureLocalSecrets(): Map<string, string> {
   const current = existsSync(envFile)
     ? readFileSync(envFile, "utf8")
     : readFileSync(join(root, ".env.example"), "utf8");
-  const { text, filled } = fillMissingSecrets(current, requiredLocalSecrets(databases), () =>
+  const passwords = fillMissingSecrets(current, requiredLocalSecrets(databases), () =>
     randomBytes(18).toString("hex"),
   );
-  if (filled.length > 0 || !existsSync(envFile)) {
+  const keys = fillMissingSecrets(
+    passwords.text,
+    SERVICE_NAMES.map(serviceKeyVariable),
+    generateServiceKey,
+  );
+  const filled = [...passwords.filled, ...keys.filled];
+  // Always from the private keys, so the two cannot disagree.
+  const env = parseEnv(keys.text);
+  const publicKeys = formatPublicKeys(
+    SERVICE_NAMES.map((name) => [name, env.get(serviceKeyVariable(name)) ?? ""] as const),
+  );
+  const text = setEnvValue(keys.text, "SERVICE_PUBLIC_KEYS", publicKeys);
+  if (text !== current || !existsSync(envFile)) {
     writeFileSync(envFile, text, { mode: 0o600 });
     print(`Generated ${String(filled.length)} local secrets into .env (git-ignored).`);
   }
@@ -125,11 +141,36 @@ function provisionDatabases(): void {
   );
 }
 
-function up(): void {
-  ensureLocalSecrets();
+const KEYCLOAK_URL = "http://localhost:8180";
+
+const demoSecrets = (env: Map<string, string>) => ({
+  password: env.get("DEMO_USER_PASSWORD") ?? "",
+  otpSecret: env.get("DEMO_USER_OTP_SECRET") ?? "",
+});
+
+/** Loads the realm: roles, sign-in rules, apps and one test user per role. */
+async function provisionRealm(env: Map<string, string>): Promise<void> {
+  const outcome = await applyRealm(
+    { url: KEYCLOAK_URL, password: env.get("KEYCLOAK_ADMIN_PASSWORD") ?? "" },
+    readFileSync(join(root, "infra", "keycloak", "uplifta-realm.json"), "utf8"),
+    demoSecrets(env),
+  );
+  if (outcome === "kept") {
+    print(
+      "The Keycloak realm is out of date, but has users that are not in its file.\n" +
+        "It was left as it is. To load the new one, and lose them: npm run infra:reset",
+    );
+  } else if (outcome !== "unchanged") {
+    print(`Keycloak realm ${outcome}.`);
+  }
+}
+
+async function up(): Promise<void> {
+  const env = ensureLocalSecrets();
   compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
   provisionDatabases();
   createTopics();
+  await provisionRealm(env);
   print("Infrastructure is up. Run `npm run infra:check` to verify it.");
 }
 
@@ -138,14 +179,14 @@ function down(): void {
   compose(["down", "--remove-orphans"]);
 }
 
-function reset(): void {
+async function reset(): Promise<void> {
   ensureLocalSecrets();
   print("Deleting the local stack's data volumes and starting fresh.");
   compose(["down", "--volumes", "--remove-orphans"]);
   // They describe the audit chain that was just deleted. Kept, they would
   // rightly report that its rows are missing.
   rmSync(join(root, ".data", "audit-anchors"), { recursive: true, force: true });
-  up();
+  await up();
 }
 
 // --- check -----------------------------------------------------------------
@@ -326,8 +367,17 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
   );
   const delayed = rabbit.ok && rabbit.body.includes('"x-delayed-message"');
 
-  const realm = await httpOk(
-    "http://127.0.0.1:8180/realms/uplifta/.well-known/openid-configuration",
+  // Signing in as staff proves the realm, the demo users and their second factor.
+  const signedIn = await signIn({
+    issuer: `${KEYCLOAK_URL}/realms/uplifta`,
+    client: "admin-web",
+    redirectUri: "http://localhost:5172/auth/callback",
+    username: "auditor",
+    waitForNextCode: true,
+    ...demoSecrets(env),
+  }).then(
+    () => "the auditor signs in with a one-time code",
+    (error: unknown) => error as Error,
   );
 
   const grafana = await httpOk(
@@ -354,8 +404,8 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
     },
     {
       name: "keycloak realm uplifta",
-      ok: realm.ok,
-      detail: `OIDC discovery -> ${String(realm.status)}`,
+      ok: typeof signedIn === "string",
+      detail: typeof signedIn === "string" ? signedIn : signedIn.message,
     },
     {
       name: "grafana datasources",
@@ -393,13 +443,13 @@ const command = process.argv[2] ?? "";
 try {
   switch (command) {
     case "up":
-      up();
+      await up();
       break;
     case "down":
       down();
       break;
     case "reset":
-      reset();
+      await reset();
       break;
     case "check":
       process.exitCode = (await check()) ? 0 : 1;

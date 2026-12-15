@@ -47,6 +47,8 @@ jobs:
       # Unit tests, and the Postgres, Kafka and RabbitMQ tests: Testcontainers
       # uses the Docker that comes with the runner.
       - run: npm test
+      # The sign-in rules, in a real Keycloak.
+      - run: npm run test:realm
 
   security:
     name: Secrets and dependencies

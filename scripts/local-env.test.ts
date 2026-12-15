@@ -10,6 +10,7 @@ import {
   parseEnv,
   passwordVariable,
   requiredLocalSecrets,
+  serviceKeyVariable,
 } from "./lib/local-env.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -58,6 +59,13 @@ describe("infra/postgres/databases.txt", () => {
     expect(names.length).toBeGreaterThan(databases.length);
     for (const name of names) {
       expect(compose).toContain(`${name}: \${${name}:?`);
+    }
+  });
+
+  it("lists every service's signing key, empty, in .env.example", () => {
+    const example = parseEnv(readFileSync(join(root, ".env.example"), "utf8"));
+    for (const name of databases.filter((entry) => entry !== "keycloak")) {
+      expect(example.get(serviceKeyVariable(name)), name).toBe("");
     }
   });
 

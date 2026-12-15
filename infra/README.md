@@ -57,6 +57,23 @@ An entry marked `+owner` gets a second login role, `<name>_owner`, that owns the
 
 Locally the services share one Postgres instance; on AWS the `demo` profile does the same and the `production-shape` profile uses RDS (§14.2).
 
+## Signing in (Keycloak)
+
+`infra:up` loads `keycloak/uplifta-realm.json`: the roles of spec §5.4, the sign-in rules, the three web apps and one test user per role. Staff must give a one-time code as well as a password. User names are the roles with dashes (`finance-maker`, `field-officer`, `donor`, ...); all share `DEMO_USER_PASSWORD`, and all staff `DEMO_USER_OTP_SECRET`, both generated into `.env`.
+
+```sh
+npm run -s token -- auditor   # sign in and print an access token, to call a service by hand
+npm run -s token -- code      # the one-time code of the moment, to sign in with a browser
+```
+
+A code works once, so a second sign-in as the same user within 30 seconds waits for the next one.
+
+Field officers and verifiers of the demo work in Kenya, the programme manager in Kenya and Uganda, everyone else everywhere. Only an administrator can change a user's countries and programmes.
+
+Keycloak cannot update sign-in rules from a file, so when the file changes, `infra:up` deletes the realm and loads it again. If the realm has users that are not in the file, it is left alone and `infra:up` says so.
+
+`infra:up` also gives each service a key to sign its calls to other services with (`packages/auth/README.md`).
+
 ## Memory
 
 Measured at rest: about 1.6 GB of RAM for the whole stack, and every container has a memory limit. A WSL VM capped at 4 GB was not enough (with other things running it swapped heavily and health checks timed out); with **8 GB** for WSL, `infra:reset` from empty volumes takes about 5 minutes and every check passes. Set this in `%UserProfile%\.wslconfig` (`memory=8GB` under `[wsl2]`), then run `wsl --shutdown` from Windows.

@@ -4,8 +4,616 @@
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "editUsernameAllowed": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "bruteForceProtected": true,
-  "accessTokenLifespan": 300
+  "failureFactor": 10,
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "defaultSignatureAlgorithm": "RS256",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyCodeReusable": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "staff",
+        "description": "Part of every staff role. Whoever has it must sign in with a second factor"
+      },
+      {
+        "name": "donor",
+        "description": "Gives, and sees their own gifts"
+      },
+      {
+        "name": "field_officer",
+        "description": "Enrolls beneficiaries, in the field app",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "verifier",
+        "description": "Verifies people someone else enrolled",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "programme_manager",
+        "description": "Runs programmes and cycles",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "finance_maker",
+        "description": "Creates payout batches and allocations",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "finance_approver",
+        "description": "Approves what a finance_maker created",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "risk_analyst",
+        "description": "Works fraud cases",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "auditor",
+        "description": "Reads everything in Trace and the ledger; changes nothing",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      },
+      {
+        "name": "admin",
+        "description": "Organisation, users and kill switches; cannot approve payments",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
+      }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "uplifta-api",
+      "description": "What Uplifta's services read from an access token (packages/auth). No email, no name",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "uplifta-api"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "countries",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "user.attribute": "countries",
+            "claim.name": "countries",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "programmes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "user.attribute": "programmes",
+            "claim.name": "programmes",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "sign-in methods",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "defaultDefaultClientScopes": ["uplifta-api"],
+  "clients": [
+    {
+      "clientId": "connect-web",
+      "name": "Uplifta Connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:5171/auth/callback"],
+      "webOrigins": ["http://localhost:5171"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.header.type.rfc9068": "true",
+        "post.logout.redirect.uris": "http://localhost:5171/"
+      },
+      "defaultClientScopes": ["uplifta-api"],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "admin-web",
+      "name": "Uplifta Admin",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:5172/auth/callback"],
+      "webOrigins": ["http://localhost:5172"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.header.type.rfc9068": "true",
+        "post.logout.redirect.uris": "http://localhost:5172/"
+      },
+      "defaultClientScopes": ["uplifta-api"],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "field-app",
+      "name": "Uplifta Field",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:5173/auth/callback"],
+      "webOrigins": ["http://localhost:5173"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.header.type.rfc9068": "true",
+        "post.logout.redirect.uris": "http://localhost:5173/"
+      },
+      "defaultClientScopes": ["uplifta-api"],
+      "optionalClientScopes": []
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "connect-web",
+      "roles": ["donor"]
+    },
+    {
+      "client": "admin-web",
+      "roles": [
+        "field_officer",
+        "verifier",
+        "programme_manager",
+        "finance_maker",
+        "finance_approver",
+        "risk_analyst",
+        "auditor",
+        "admin"
+      ]
+    },
+    {
+      "client": "field-app",
+      "roles": ["field_officer"]
+    }
+  ],
+  "browserFlow": "uplifta browser",
+  "directGrantFlow": "direct grant",
+  "clientAuthenticationFlow": "clients",
+  "authenticationFlows": [
+    {
+      "alias": "uplifta browser",
+      "description": "Password, and a one-time code for staff",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10
+        },
+        {
+          "flowAlias": "uplifta sign-in",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "uplifta sign-in",
+      "description": "The sign-in forms",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorConfig": "password"
+        },
+        {
+          "flowAlias": "uplifta staff second factor",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "uplifta staff second factor",
+      "description": "Staff give a one-time code; those without one set it up first",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorConfig": "is staff"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorConfig": "one-time code"
+        }
+      ]
+    },
+    {
+      "alias": "direct grant",
+      "description": "Switched off: nobody sends us passwords directly",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "deny-access-authenticator",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        }
+      ]
+    },
+    {
+      "alias": "clients",
+      "description": "How confidential clients prove themselves",
+      "providerId": "client-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "client-secret",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10
+        },
+        {
+          "authenticator": "client-jwt",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "password",
+      "config": {
+        "default.reference.value": "pwd",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "one-time code",
+      "config": {
+        "default.reference.value": "otp",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "is staff",
+      "config": {
+        "condUserRole": "staff",
+        "negate": "false"
+      }
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"validations\":{\"email\":{},\"length\":{\"max\":255}}},{\"name\":\"firstName\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"validations\":{\"length\":{\"max\":255}}},{\"name\":\"lastName\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"validations\":{\"length\":{\"max\":255}}},{\"name\":\"countries\",\"displayName\":\"Countries (KE, UG, TZ, MW, BW, or * for all)\",\"multivalued\":true,\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"validations\":{\"pattern\":{\"pattern\":\"^([A-Z]{2}|\\\\*)$\",\"error-message\":\"Two capital letters, or *\"}}},{\"name\":\"programmes\",\"displayName\":\"Programme ids, or * for all\",\"multivalued\":true,\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"validations\":{\"length\":{\"min\":1,\"max\":36}}}]}"
+          ]
+        }
+      }
+    ]
+  },
+  "users": [
+    {
+      "id": "b4cd330c-bb82-4126-a240-f36c58c483e7",
+      "username": "donor",
+      "email": "donor@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["donor"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        }
+      ]
+    },
+    {
+      "id": "00850ab3-b1ed-40a0-b4c2-e5b78bf2f579",
+      "username": "field-officer",
+      "email": "field-officer@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["field_officer"],
+      "attributes": {
+        "countries": ["KE"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "ba5883c1-841d-4010-83a2-0311e875fe11",
+      "username": "verifier",
+      "email": "verifier@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["verifier"],
+      "attributes": {
+        "countries": ["KE"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "f2a3d59e-dd55-491d-a177-9b227d8d015a",
+      "username": "programme-manager",
+      "email": "programme-manager@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["programme_manager"],
+      "attributes": {
+        "countries": ["KE", "UG"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "68e36ab5-d357-45c5-b3a1-8de7f580f439",
+      "username": "finance-maker",
+      "email": "finance-maker@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["finance_maker"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "5881c004-af34-4ee3-a7d5-a02f9b9e3217",
+      "username": "finance-approver",
+      "email": "finance-approver@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["finance_approver"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "94d17dc0-371b-4559-9f5e-455a4fbddec9",
+      "username": "risk-analyst",
+      "email": "risk-analyst@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["risk_analyst"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "2bcfb814-f5f8-454e-8578-c6516ea77fbf",
+      "username": "auditor",
+      "email": "auditor@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["auditor"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "9ae94f70-a70d-46a3-b5f5-34e7c65a7272",
+      "username": "admin",
+      "email": "admin@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["admin"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    }
+  ]
 }

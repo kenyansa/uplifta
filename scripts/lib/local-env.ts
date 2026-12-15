@@ -42,6 +42,11 @@ export function passwordVariable(entry: string): string {
   return `PG_PASSWORD_${databaseName(entry).toUpperCase()}`;
 }
 
+/** .env variable holding a service's signing key: `SERVICE_PRIVATE_KEY_LEDGER_SVC`. */
+export function serviceKeyVariable(service: string): string {
+  return `SERVICE_PRIVATE_KEY_${databaseName(service).toUpperCase()}`;
+}
+
 /** Every secret the local stack needs, generated on first `infra:up`. */
 export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): string[] {
   return [
@@ -51,6 +56,8 @@ export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): strin
     "VAULT_DEV_ROOT_TOKEN",
     "KEYCLOAK_ADMIN_PASSWORD",
     "GRAFANA_ADMIN_PASSWORD",
+    "DEMO_USER_PASSWORD",
+    "DEMO_USER_OTP_SECRET",
     ...databases.flatMap(({ name, separateOwner }) => [
       passwordVariable(name),
       ...(separateOwner ? [passwordVariable(ownerEntry(name))] : []),
