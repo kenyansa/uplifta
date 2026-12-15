@@ -1,0 +1,46 @@
+/*
+ * The Uplifta theme (CLAUDE.md §11). An app imports only this file:
+ *
+ *   @import "@uplifta/ui/styles.css";
+ *
+ * It brings Tailwind, the fonts and the brand tokens. Tailwind's own palette
+ * is removed, so `bg-red-500` does not exist and only brand colours can be used.
+ */
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/inter";
+
+/* The classes used inside this package's components. */
+@source "./src";
+
+@theme {
+  --color-*: initial;
+  /* Keep in step with src/tokens.ts; a test compares them. */
+  --color-forest: #123c35;
+  --color-lime: #d7f36a;
+  --color-ivory: #f5f6f0;
+  --color-sage: #347d69;
+  --color-amber: #f0a65a;
+  --color-danger: #b42318;
+  --color-white: #ffffff;
+
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  /* Dense data screens only: tables, ledgers, Admin. */
+  --font-data: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-ivory font-sans text-forest antialiased;
+  }
+
+  /*
+   * One focus ring for every background: the inner ivory band shows on forest,
+   * the outer forest band on ivory, white and lime.
+   */
+  :focus-visible {
+    outline: 2px solid var(--color-forest);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-ivory);
+  }
+}

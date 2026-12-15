@@ -2,6 +2,7 @@
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import prettier from "eslint-config-prettier";
+import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
@@ -57,6 +58,23 @@ export default defineConfig(
           property: "parseFloat",
           message: "Money is never a float. Use packages/money.",
         },
+      ],
+    },
+  },
+  {
+    // Brand colours only (CLAUDE.md §11.2): no hex, rgb() and the like in markup.
+    files: ["**/*.tsx"],
+    extends: [reactHooks.configs.flat.recommended],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...["Literal[value=PATTERN]", "TemplateElement[value.raw=PATTERN]"].map((selector) => ({
+          selector: selector.replace(
+            "PATTERN",
+            "/(^|[^\\w&\\/])#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})\\b|\\b(rgba?|hsla?|oklch)\\(/i",
+          ),
+          message: "Use a brand colour class or COLORS from @uplifta/ui, not an ad-hoc colour.",
+        })),
       ],
     },
   },
