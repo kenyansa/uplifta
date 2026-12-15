@@ -2,7 +2,13 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { trace } from "@opentelemetry/api";
 import { uuidV7 } from "@uplifta/contracts";
 import type { Logger } from "@uplifta/logger";
-import { LogController, fastify, type FastifyInstance } from "fastify";
+import {
+  LogController,
+  fastify,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+} from "fastify";
 import type { Registry } from "prom-client";
 import { z } from "zod";
 import { registerMetrics } from "./metrics.ts";
@@ -38,6 +44,25 @@ export const OPERATIONAL_PATHS: ReadonlySet<string> = new Set(["/health", "/read
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 
+class ServiceLogController extends LogController {
+  // runService logs the start, once, with the URL as a field.
+  override serverListening(): void {
+    // Nothing to add.
+  }
+
+  // Fastify puts the raw URL in both of these: in the line, or in the error.
+  override headersAlreadySent(_error: Error, request: FastifyRequest, reply: FastifyReply): void {
+    warnSentTwice(request, reply);
+  }
+  override replyAlreadySent(_error: Error, request: FastifyRequest, reply: FastifyReply): void {
+    warnSentTwice(request, reply);
+  }
+}
+
+function warnSentTwice(request: FastifyRequest, reply: FastifyReply): void {
+  reply.log.warn({ route: routeOf(request) }, "reply was already sent; missing `return reply`?");
+}
+
 async function passes(check: ReadinessCheck, timeoutMs: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -66,7 +91,7 @@ export function createApp(options: AppOptions): App {
   const base = fastify({
     loggerInstance: logger,
     // Requests are logged below, by route pattern instead of raw URL.
-    logController: new LogController({
+    logController: new ServiceLogController({
       disableRequestLogging: true,
       requestIdLogLabel: "request_id",
     }),

@@ -184,6 +184,24 @@ describe("request ids and logs", () => {
   });
 });
 
+describe("framework warnings", () => {
+  it("name the route pattern, not the URL, when a handler bypasses the reply", async () => {
+    app.get(
+      "/twice/:name",
+      { schema: { response: { 200: z.object({}) } } },
+      async (_req, reply) => {
+        reply.raw.end("{}");
+        await Promise.resolve();
+        return {};
+      },
+    );
+    await app.inject("/twice/jane-doe");
+    expect(lines.join()).toContain("reply was already sent");
+    expect(lines.join()).toContain("/twice/:name");
+    expect(lines.join()).not.toContain("jane-doe");
+  });
+});
+
 describe("operational endpoints", () => {
   it("/health answers without touching dependencies", async () => {
     databaseUp = false;

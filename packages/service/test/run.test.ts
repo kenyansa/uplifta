@@ -86,6 +86,8 @@ describe("shutdown", () => {
     expect(await (await slow).json()).toEqual({ n: 1 });
     expect(await service.exited).toBe(0);
     const closed = service.lines.filter((l) => l["msg"] === "closed").map((l) => l["resource"]);
+    expect(service.lines.map((l) => l["msg"])).not.toContain("");
+    expect(service.lines[0]).toMatchObject({ msg: "service started" });
     expect(closed).toEqual(["http", "worker", "postgres"]);
     expect(service.lines.at(-1)).toMatchObject({ msg: "service stopped", code: 0 });
     await expect(fetch(`${service.url}/health`)).rejects.toThrow();

@@ -81,11 +81,7 @@ export async function runService(options: RunOptions): Promise<void> {
       onShutdown: (name, close) => resources.push({ name, close }),
     });
     resources.push({ name: "http", close: () => app.close() });
-    const url = await app.listen({
-      host: options.host,
-      port: options.port,
-      listenTextResolver: () => "",
-    });
+    const url = await app.listen({ host: options.host, port: options.port });
     logger.info({ url }, "service started");
   } catch (error) {
     logger.fatal({ err: error }, "service failed to start");
