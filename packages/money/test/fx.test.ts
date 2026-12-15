@@ -9,6 +9,7 @@ import {
   fxRate,
   money,
   negate,
+  inverseRate,
   rateFromDecimal,
   type CurrencyCode,
   type FxRate,
@@ -143,6 +144,16 @@ function reference(n: bigint, d: bigint): bigint {
   const magnitude = (2n * (n < 0n ? -n : n) + d) / (2n * d);
   return n < 0n ? -magnitude : magnitude;
 }
+
+describe("inverseRate", () => {
+  it("turns the ratio over exactly and keeps the id", () => {
+    const rate = rateFromDecimal("r1", "USD", "KES", "130.269824");
+    const inverse = inverseRate(rate);
+    expect(inverse).toMatchObject({ id: "r1", from: "KES", to: "USD" });
+    expect([inverse.numerator, inverse.denominator]).toEqual([rate.denominator, rate.numerator]);
+    expect(inverseRate(inverse)).toEqual(rate);
+  });
+});
 
 describe("convert: properties", () => {
   it("matches an independent reference implementation of half-up rounding", () => {

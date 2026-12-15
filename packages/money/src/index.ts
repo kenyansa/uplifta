@@ -36,6 +36,7 @@ export { allocate } from "./allocate.ts";
 export {
   convert,
   fxRate,
+  inverseRate,
   rateFromDecimal,
   type Conversion,
   type FxRate,

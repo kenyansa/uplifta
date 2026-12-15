@@ -82,6 +82,20 @@ export function rateFromDecimal(
 }
 
 /**
+ * The same snapshot read the other way round: GBP to USD as USD to GBP. It
+ * keeps the id, and a ratio turned over is exact, so nothing is lost.
+ */
+export function inverseRate(rate: FxRate): FxRate {
+  return fxRate({
+    id: rate.id,
+    from: rate.to,
+    to: rate.from,
+    numerator: rate.denominator,
+    denominator: rate.numerator,
+  });
+}
+
+/**
  * Converts at a rate snapshot. The exact result is a fraction of target minor
  * units; it is rounded once, here, half away from zero (so converting -x
  * gives exactly -(converting x)), and the rounding error is returned exactly.
