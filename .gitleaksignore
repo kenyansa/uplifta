@@ -1,0 +1,5 @@
+# Made-up values in tests that look like secrets. Each line is one finding in
+# one commit, so a real secret in the same file is still caught. Never add a
+# real one here: revoke it instead.
+35082d5e6b012e816886a9a11e2e57945eedbcf4:scripts/sandboxes.test.ts:stripe-access-token:13
+2e5e0b76053cbc52f427378b28f0c22cf3b3c402:packages/contracts/test/wire.test.ts:generic-api-key:59
