@@ -12,7 +12,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - §-references (e.g. §5.2) point to sections of CLAUDE.md.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 0.9
+**Next step:** 0.10
 
 ---
 
@@ -60,9 +60,10 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - **Prove:** a generated service starts, appears in Grafana (logs + traces), and its tests pass.
 - **Notes:** Proven with a generated `notify-svc` on the local stack (then removed): its log line, linked trace and Prometheus target were read back through Grafana, and its tests passed. The shared parts live in `packages/service`; the generator writes a thin service on top, so fixes reach every service. Errors follow RFC 9457, which replaced RFC 7807 with the same format. Every route must declare its response schema; undeclared fields are never sent. Spans are scrubbed on export (a test showed a raw phone number leaving), and Fastify's messages that contain raw URLs are overridden. Service ports are 4000 + position in `databases.txt`. `infra:up` creates the event topics; each consumer's DLQ topic comes with its consumer. Generate real services in the step that builds them.
 
-### ☐ 0.9 Brand foundation: `packages/ui`
+### ☑ 0.9 Brand foundation: `packages/ui`
 - **Build:** Tailwind preset with brand tokens (§11.2, including `danger`); Plus Jakarta Sans and Inter (self-hosted via Fontsource); tabular numerals utility; `<Logo variant="full" | "symbol">` component built from the existing files in `logo/` (the logo is already drawn; do not redraw it, §11); favicon and PWA icons generated from `uplifta-logo.svg`; components: Button, Input, Select, Card, MoneyDisplay, StatusBadge, DataTable, EmptyState, Toast; a `/ui-kit` page showing all of them.
 - **Prove:** contrast check passes AA for every text/background pair used; the `<Logo>` component renders byte-for-byte the same shapes as the files in `logo/`, at favicon size and full size.
+- **Notes:** 36 tests in real Chromium, which needs `npx playwright install --with-deps chromium` once (and in CI, 0.11). axe checks the gallery page (`npm run ui-kit`), hover and phone width included; planted contrast and logo changes were caught. Sage on forest is 2.49:1 and fails AA, so it is not used, although §11.2 allows it. Vite rewrites small inlined SVGs, so the logo is loaded with `?no-inline`. The logo files have 30 units of margin where the clear-space rule needs 40; `<Logo>` adds the rest. `eslint-plugin-jsx-a11y` does not support ESLint 10; axe covers it.
 
 ### ☐ 0.10 Sandbox accounts **[YOU]**
 - **Build (Claude):** `docs/sandboxes.md` with, for each provider, the sign-up link, what to request, which keys go in which `.env` variable, callback URL needs, and known limits. Set up a tunnel (cloudflared) script for callbacks.
@@ -287,3 +288,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-14 | 0.6 | `packages/contracts`: event envelope, UUIDv7, first three events, PII guard, JSON Schema export and version rules. |
 | 2026-12-15 | 0.7 | `packages/db`, `outbox`, `inbox`, `test-utils`: transactions, migrations, ordered relay, process-once consumer with retries and DLQ. |
 | 2026-12-15 | 0.8 | `packages/service` and `npm run new:service`: health/ready/metrics, Zod both ways, problem+json, tracing, graceful shutdown; logs shipped to Loki; Kafka topics provisioned. |
+| 2026-12-15 | 0.9 | `packages/ui`: theme, fonts, logo, icons, nine components and the UI kit page, checked for WCAG AA in a real browser. |
