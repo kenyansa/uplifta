@@ -6,11 +6,14 @@ import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { CHART, openAccounts } from "./chart.ts";
 import { openErApi, seededRates, snapshotRates, type FxRateProvider } from "./fx.ts";
+import { createNightly, startDaily } from "./nightly.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
   outboxMigrations,
   { name: "ledger_svc", dir: fileURLToPath(new URL("../migrations/", import.meta.url)) },
 ];
+
+const NIGHTLY_HOUR_UTC = 1;
 
 /** FX_PROVIDER: empty for the seeded rates only, or a provider to fetch daily rates from. */
 export function fxProvider(name: string | undefined): FxRateProvider | undefined {
@@ -37,7 +40,6 @@ export async function start(telemetry: Telemetry): Promise<void> {
       onShutdown("postgres", () => pool.end());
       await openAccounts(pool, CHART);
       await snapshotRates(pool, seededRates);
-      if (rates !== undefined) await snapshotRates(pool, rates);
 
       const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
       onShutdown("kafka", () => publisher.close());
@@ -45,7 +47,13 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
-      return buildApp({ version: config.version, logger, pool });
+      const app = buildApp({ version: config.version, logger, pool });
+      const nightly = startDaily(
+        NIGHTLY_HOUR_UTC,
+        createNightly({ pool, logger, registry: app.metrics, rates }),
+      );
+      onShutdown("nightly jobs", () => nightly.stop());
+      return app;
     },
   });
 }

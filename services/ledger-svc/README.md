@@ -36,7 +36,9 @@ The API is for other services. Until authentication arrives (PLAN 1.4) it has no
 
 Rates are snapshots against the US dollar that never change. The seeded demo rates are always there; `FX_PROVIDER=open-er-api` adds real daily ones.
 
-The code: `src/posting.ts` is the only way into the books. `src/chart.ts` lists the accounts, `src/funds.ts` moves payout money, `src/fx.ts` keeps rates, `src/accounts.ts` reads, `src/routes.ts` is the API and `src/server.ts` wires it together.
+Every day at 01:00 UTC, and at start, the service adds up every line and compares the result with the cached balances. A difference is logged as an error and shown by the metric `ledger_balance_check_problems`, which should always be 0.
+
+The code: `src/posting.ts` is the only way into the books. `src/chart.ts` lists the accounts, `src/funds.ts` moves payout money, `src/fx.ts` keeps rates, `src/accounts.ts` reads, `src/nightly.ts` runs the daily jobs, `src/routes.ts` is the API and `src/server.ts` wires it together.
 
 ## What the database enforces
 
@@ -49,4 +51,4 @@ These hold whatever the service does; `test/schema.test.ts` proves each one at S
 - An account is used only in currencies it has been opened in: opening one means a row in `accounts` and one in `account_balances` per currency.
 - A balance goes below zero only on accounts marked `may_overdraw`.
 
-`account_balances` is a cache: `src/posting.ts` updates it in the same transaction as the lines. The check on an entry runs once per line, so an entry of 1,000 lines takes about a second to commit; a usual one takes a few milliseconds.
+`account_balances` is a cache: `src/posting.ts` updates it in the same transaction as the lines, and the daily check compares the two. The check on an entry runs once per line, so an entry of 1,000 lines takes about a second to commit; a usual one takes a few milliseconds.
