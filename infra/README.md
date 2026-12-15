@@ -62,7 +62,7 @@ Locally the services share one Postgres instance; on AWS the `demo` profile does
 `infra:up` loads `keycloak/uplifta-realm.json`: the roles of spec §5.4, the sign-in rules, the three web apps and one test user per role. Staff must give a one-time code as well as a password. User names are the roles with dashes (`finance-maker`, `field-officer`, `donor`, ...); all share `DEMO_USER_PASSWORD`, and all staff `DEMO_USER_OTP_SECRET`, both generated into `.env`.
 
 ```sh
-npm run -s token -- auditor   # sign in and print an access token, to call a service by hand
+npm run -s token -- auditor   # sign in and print an access token, to call the gateway by hand
 npm run -s token -- code      # the one-time code of the moment, to sign in with a browser
 ```
 

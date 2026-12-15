@@ -1,9 +1,9 @@
 // npm run -s token -- <demo user>
 //
 // Signs in to the local Keycloak as a demo user and prints their access
-// token, for calling a service by hand. It lasts five minutes.
+// token, for calling the gateway by hand. It lasts five minutes.
 //
-//   curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4008/audit/verify
+//   curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/api/audit/verify
 import { oneTimeCode, signIn } from "./lib/keycloak.ts";
 
 const [username, ...extra] = process.argv.slice(2);
