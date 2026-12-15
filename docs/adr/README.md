@@ -15,3 +15,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0003](0003-money-as-integer-minor-units.md)   | Represent money as integer minor units with an explicit currency            | Accepted |
 | [ADR-0004](0004-transactional-outbox-and-inbox.md) | Transactional outbox for publishing, inbox for consuming                    | Accepted |
 | [ADR-0005](0005-unknown-outcome-rule.md)           | A payout with an unknown outcome is never retried until its status is known | Accepted |
+| [ADR-0006](0006-users-are-checked-at-the-edge.md)  | Check users at the gateway, and pass a signed context to services           | Accepted |

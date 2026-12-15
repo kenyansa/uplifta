@@ -51,6 +51,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D16 | 2026-12-14 | Small **Conventional Commits**, authored by the project owner only, pushed to `git@github.com:kenyansa/uplifta.git` (§18.1). |
 | D17 | 2026-12-15 | **PayPal sandbox** is the card gateway instead of Stripe, whose sign-up does not offer Kenya. It covers every donor currency except KES, so **KES gifts use M-Pesa only**. The sandbox business is a UK test account. Stripe or Adyen can be added later behind `PaymentGateway`. |
 | D18 | 2026-12-15 | Spec split: always-on rules here, detail in `docs/spec/`. Section numbers never change, so `§` references stay valid. |
+| D19 | 2026-12-15 | **The gateway checks users' sign-in tokens and never stores them.** It passes the verified user on to services in a signed, short-lived context (ADR-0006). "BFF" in §3 means one API for the web apps, not server-side sessions; those would be a new decision. |
 
 ---
 
