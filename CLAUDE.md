@@ -545,7 +545,8 @@ uplifta/
     api-gateway/  donation-svc/  ledger-svc/  risk-svc/  payout-svc/  registry-svc/
     vault-svc/  recon-svc/  audit-svc/  notify-svc/  insights-svc/  rail-simulator/
   packages/
-    money/  contracts/  outbox/  inbox/  idempotency/  logger/  auth/  ui/  rails/  test-utils/
+    money/  contracts/  db/  outbox/  inbox/  idempotency/  logger/  service/  auth/  ui/  rails/
+    test-utils/
   infra/
     docker-compose.yml  aws/  grafana/  kafka/  rabbitmq/  postgres/  keycloak/
   logo/
