@@ -25,10 +25,10 @@
     "@opentelemetry/core": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
     "@platformatic/kafka": "2.21.0",
-    "@testcontainers/postgresql": "12.2.2",
-    "@testcontainers/redpanda": "12.2.2",
+    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/redpanda": "12.2.3",
     "pg": "8.23.1",
-    "testcontainers": "12.2.2"
+    "testcontainers": "12.2.3"
   },
   "devDependencies": {
     "@types/pg": "8.23.1"

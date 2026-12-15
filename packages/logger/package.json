@@ -25,7 +25,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@testcontainers/rabbitmq": "12.2.2",
+    "@testcontainers/rabbitmq": "12.2.3",
     "amqplib": "2.4.4",
     "fast-check": "4.11.0"
   },
