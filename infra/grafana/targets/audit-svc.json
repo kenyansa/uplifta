@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4008"
+    ],
+    "labels": {
+      "job": "audit-svc"
+    }
+  }
+]
