@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.3 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.4 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -95,10 +95,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** property test: any random sequence of valid postings keeps the books balanced; concurrency test: 50 parallel reservations against one fund never overdraw it; the nightly check finds a deliberately corrupted cached balance.
 - **Notes:** The three proofs pass, and five planted bugs (no row locks among them) were caught. API and behaviour: `services/ledger-svc/README.md`. Settle and release share one posting key per attempt, so a transfer cannot be both paid and returned. The ledger checks every conversion against its rate; `fx_rounding` takes at most one cent per settled transfer. Programme funds are held in USD, and every rate is against USD, so a conversion always has USD on one side. The daily check also runs at start, because the demo machine is off at night. Rates are seeded; `FX_PROVIDER=open-er-api` adds real ones. Booking takes about 42 ms at p95 (target 50), and about 66 a second when all hit the same two accounts; 2.5 needs 50 a second per rail, so watch it there. **Still missing, by plan order:** endpoints have no authorisation (1.4) and send no `audit.recorded` events (1.3); until then the service listens on localhost only.
 
-### ☐ 1.3 Audit service (Uplifta Trace backend)
+### ☑ 1.3 Audit service (Uplifta Trace backend)
 - **Read:** `docs/spec/05-cross-cutting.md`, `docs/spec/12-events.md`
 - **Build:** `audit-svc` consumes `audit.events`; writes hash-chained rows (§5.6); `GET /audit/verify` walks the chain; daily anchor job (local file now, S3 Object Lock later); `packages/audit-client` so every service emits audit events through the outbox.
 - **Prove:** editing any row directly in the DB makes verify report the exact row; replaying the same event twice adds one row.
+- **Notes:** Both proofs pass; the tamper test edits every column in turn, down to a microsecond, and six planted bugs were caught. Verification also finds deleted and replaced rows. Two kinds of damage (newest rows gone, whole chain rehashed) show only against an anchor, so rows newer than the last anchor are not yet protected from them. Locally an anchor is only a read-only file; 5.2 moves them to S3 Object Lock. Audit events are retried until stored, never dead-lettered unless unreadable. The ledger now audits entries, accounts and rates, with itself as the actor: **1.4 must pass the real caller** (`services/ledger-svc/src/audit.ts`) and restrict `GET /audit/verify`. Every new service calls `recordAudit` for each change (`packages/audit-client/README.md`). The extra event costs the ledger some speed: booking is now 45-49 ms at p95 (target 50) and 54 a second when all hit the same two accounts (2.5 needs 50).
 
 ### ☐ 1.4 Auth
 - **Read:** `docs/spec/05-cross-cutting.md`
@@ -337,3 +338,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 0.11 | CI on GitHub Actions: lint, typecheck, build, all tests, secret scan, dependency audit. |
 | 2026-12-15 | 1.1 | `ledger-svc` created with the double-entry schema: balance, append-only and post-once rules enforced by Postgres, and a separate owner role. |
 | 2026-12-15 | 1.2 | Ledger API: idempotent postings, reserve / settle / release, statements, fx rate snapshots, daily check of the books. |
+| 2026-12-15 | 1.3 | `audit-svc` and `packages/audit-client`: hash-chained audit trail, verification that names the broken row, daily anchors. |
