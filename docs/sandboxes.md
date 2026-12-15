@@ -1,0 +1,133 @@
+# Sandbox accounts
+
+Uplifta talks to real provider sandboxes where one exists, and to the rail simulator otherwise (CLAUDE.md §8.4). Nothing here moves real money. Details were checked on 2026-12-15. Items marked **(unconfirmed)** come from third parties: correct them once you can see the provider's own docs.
+
+## How to use this page
+
+1. Create each account below. Start with the ones that may need approval: Airtel, then Vodacom.
+2. Put the keys in `.env`, never in `.env.example` or anywhere else in the repository.
+3. Run `npm run sandbox:check`.
+
+| Result           | Meaning                                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| ok               | The sandbox accepted the keys                                                                               |
+| pending approval | The sandbox answered 403: it knows the key but does not allow it yet. Stay on the simulator                 |
+| failed           | The keys were refused, or there was no answer. A new account that is not active yet can also look like this |
+| not set up       | A key is missing from `.env`                                                                                |
+
+The check only calls sandboxes, refuses live Stripe keys and any Africa's Talking username but `sandbox`, and never prints a key. For MTN it creates a throwaway sandbox API user each time.
+
+| Provider         | Used for                                | First needed   | Approval for the sandbox                             |
+| ---------------- | --------------------------------------- | -------------- | ---------------------------------------------------- |
+| Stripe           | Donor cards                             | step 1.6       | None                                                 |
+| Safaricom Daraja | Kenya: donations and payouts            | steps 1.7, 2.7 | None (unconfirmed)                                   |
+| MTN MoMo         | Uganda payouts                          | step 2.8       | None; confirm the email within 24 hours              |
+| Africa's Talking | SMS and USSD                            | steps 2.9, 4.3 | None                                                 |
+| Airtel Africa    | Kenya, Uganda, Tanzania, Malawi payouts | step 4.2       | Sources disagree: none, or a few weeks (unconfirmed) |
+| Vodacom M-Pesa   | Tanzania payouts                        | step 4.2       | About a day (unconfirmed)                            |
+
+## Stripe (test mode)
+
+1. Sign up at <https://dashboard.stripe.com/register>. Do not activate the account: test mode works without it.
+2. With test mode on, open **Developers → API keys** and copy the **secret key** (`sk_test_...`) to `STRIPE_SECRET_KEY`.
+3. Leave `STRIPE_WEBHOOK_SECRET` empty. Step 1.6 creates the webhook and its secret.
+
+- **Callbacks:** webhooks to a public HTTPS URL, signed. Stripe's CLI can also forward them without a tunnel.
+- **Limits:** only Stripe's test cards work, e.g. `4242 4242 4242 4242`.
+
+## Safaricom Daraja (Kenya)
+
+1. Sign up at <https://developer.safaricom.co.ke> and confirm the email. The docs need two-factor login (unconfirmed).
+2. In **My Apps**, create a sandbox app and tick every sandbox product, at least _Lipa na M-Pesa Sandbox_ (donations) and _M-Pesa Sandbox_ (payouts).
+3. Copy the app's keys to `DARAJA_CONSUMER_KEY` and `DARAJA_CONSUMER_SECRET`.
+4. From the portal's **test credentials** page, copy the shortcode, passkey, initiator name and initiator password to `DARAJA_SHORTCODE`, `DARAJA_PASSKEY`, `DARAJA_INITIATOR_NAME` and `DARAJA_INITIATOR_PASSWORD`. The check does not test these four; steps 1.7 and 2.7 do.
+
+- **Callbacks:** results arrive only by callback, at URLs sent with each request. Use HTTPS. Avoid the words "mpesa" and "safaricom" in the path; developers report these are rejected (unconfirmed).
+- **Limits:**
+  - Access tokens last one hour.
+  - The B2C payout URL is `/mpesa/b2c/v3/paymentrequest`. It takes our own `OriginatorConversationID`, which prevents double payment and works for status queries (§8.3).
+  - The response table gives that ID as under 20 characters, but the docs' own examples are longer. Our UUIDs are 36, so step 2.7 must test this.
+  - The sandbox almost always reports success and sometimes drops connections (unconfirmed). Failure cases therefore need the simulator.
+  - Commonly used test values are shortcode `174379` for donations and phone `254708374149` (unconfirmed).
+
+## MTN MoMo (Uganda)
+
+1. Sign up at <https://momodeveloper.mtn.com/signup>. The activation link expires after 24 hours; after that you need a new account.
+2. On **Products**, subscribe to **Disbursements** and **Collection**.
+3. From your profile, copy each product's **primary key** to `MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY` and `MTN_MOMO_COLLECTION_SUBSCRIPTION_KEY`. Both are free. Payouts use only the first.
+
+There is no API user or key to copy: in the sandbox they are created through the API (step 2.8).
+
+- **Callbacks:**
+  - The callback host is fixed when the API user is created, and must match exactly: subdomains are not accepted. Each new tunnel address therefore needs a new API user.
+  - A callback is sent **once, with no retry**. MTN says to poll the status as well. Accept both `PUT` and `POST`.
+  - MTN's callback page says the sandbox accepts only HTTPS; its FAQ says HTTP. Try HTTPS first.
+- **Limits:**
+  - The only sandbox currency is **EUR**, so UGX payouts must be mapped in step 2.8. The target environment is `sandbox`.
+  - `X-Reference-Id` must be a **version 4** UUID. Our event IDs are version 7, so payout attempt IDs need `randomUUID()`.
+  - Payouts to these numbers give fixed outcomes; any other number succeeds:
+
+| Number        | Payout outcome      | Number        | Payout outcome            |
+| ------------- | ------------------- | ------------- | ------------------------- |
+| `46733123450` | Failed              | `46733123457` | Payee not found           |
+| `46733123451` | Rejected            | `46733123458` | Not allowed               |
+| `46733123452` | Expired             | `46733123459` | Wrong target environment  |
+| `46733123453` | Ongoing             | `46733123460` | Invalid callback host     |
+| `46733123454` | Delayed             | `46733123461` | Invalid currency          |
+| `46733123455` | Not enough funds    | `46733123462` | Internal processing error |
+| `46733123456` | Payer limit reached | `46733123463` | Service unavailable       |
+
+## Airtel Africa (Kenya, Uganda, Tanzania, Malawi)
+
+1. Sign up at <https://developers.airtel.africa> and create an application.
+2. Request the **Disbursement** product for Kenya, Uganda, Tanzania and Malawi. Add **Collection** if one product is not accepted alone.
+3. Copy the client ID and secret to `AIRTEL_CLIENT_ID` and `AIRTEL_CLIENT_SECRET`.
+4. Note which countries you were given; this page needs updating with the answer.
+
+- **Callbacks:** one public HTTPS URL, set on the application in the portal, so it must be changed there for every new tunnel address (unconfirmed).
+- **Limits:**
+  - Tokens last one hour, and each call needs `X-Country` and `X-Currency` headers (unconfirmed).
+  - Disbursements also need a PIN encrypted with a public key, both from the portal (unconfirmed). Step 4.2 adds the variables.
+
+## Vodacom M-Pesa Open API (Tanzania)
+
+1. Sign up at <https://openapiportal.m-pesa.com/sign-up>.
+2. Create an application for **Tanzania** with the B2C and transaction-status products. Set the longest session lifetime offered.
+3. Copy the **sandbox** API key to `VODACOM_MPESA_API_KEY`, and the **sandbox** public key to `VODACOM_MPESA_PUBLIC_KEY`, on one line without the `BEGIN` and `END` lines.
+
+- **Callbacks:** not confirmed for the sandbox; check the portal in step 4.2.
+- **Limits:**
+  - Calls need a session key, obtained with the API key encrypted by the public key (RSA, PKCS#1 v1.5).
+  - Client libraries use service provider code `000000` and customer number `000000000001` in the sandbox (unconfirmed).
+
+## Africa's Talking (SMS and USSD)
+
+1. Sign up at <https://account.africastalking.com> and choose **Go to Sandbox App**.
+2. Under **Settings → API key**, create a key and copy it to `AFRICASTALKING_API_KEY`.
+3. Leave `AFRICASTALKING_USERNAME` as `sandbox`. It is the same for everyone.
+
+- **Callbacks:** the USSD URL and the SMS delivery-report URL are set in the dashboard, so they must be changed there for every new tunnel address.
+- **Limits:** messages reach the simulator in the dashboard, not real phones.
+
+## Callbacks: the tunnel
+
+```sh
+npm run tunnel            # public address for the api-gateway (port 4000)
+npm run tunnel -- 4005    # or for another port
+```
+
+It prints an `https://....trycloudflare.com` address and saves it as `PUBLIC_CALLBACK_BASE_URL` in `.env`. Press Ctrl+C to stop; the address is then removed again. It needs Docker, but no Cloudflare account.
+
+- **The address is new each time.** Anything registered with a provider (Stripe, MTN, Airtel, Africa's Talking) has to be updated. If that becomes a nuisance, a Cloudflare account with a domain gives a fixed one.
+- **The whole port is public while it runs.** Stop it when you are done.
+- Cloudflare offers it for testing only, with no uptime promise. A missed callback must never matter anyway: that is what status queries are for (§8.3).
+
+## Sources
+
+- MTN, from its own portal: [sandbox test numbers](https://momodeveloper.mtn.com/api-documentation/testing), [callbacks](https://momodeveloper.mtn.com/api-documentation/callback), [FAQ](https://momodeveloper.mtn.com/faqs), [getting started](https://momodeveloper.mtn.com/api-documentation/getting-started)
+- Daraja: a [copy of Safaricom's docs](https://github.com/JacksCodeVault/mpesa-daraja-mcp/tree/e875f3b350a0119c928c623c4e0cdd8999a5d329/daraja_docs_v3/docs); third-party [set-up guide](https://mctaba.com/learn/mpesa/daraja-sandbox-setup) and [notes on Daraja 3.0](https://dev.to/ronnyabuto/what-daraja-30-actually-changed-for-developers-and-what-it-did-not-3ek4)
+- Airtel, third-party: [Kenya guide](https://mctaba.com/learn/mpesa/airtel-money-integration-kenya), [Tanzania guide](https://mctaba.com/learn/tanzania/airtel-money-api-integration-tanzania)
+- Vodacom, third-party: [Go client](https://github.com/Golang-Tanzania/mpesa), [Tanzania guide](https://mctaba.com/learn/tanzania/integrate-mpesa-vodacom-tanzania)
+- Africa's Talking: [its Node.js SDK](https://unpkg.com/africastalking@0.8.0/README.md)
+- Cloudflare: [quick tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+- The address and refusal format of every login endpoint: tested directly with invalid keys.

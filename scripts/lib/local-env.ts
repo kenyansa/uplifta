@@ -72,3 +72,15 @@ export function fillMissingSecrets(
 
   return { text: lines.join("\n"), filled };
 }
+
+/** Returns the .env text with one variable set; adds it at the end if missing. */
+export function setEnvValue(envText: string, name: string, value: string): string {
+  const lines = envText.split("\n");
+  const index = lines.findIndex((line) => new RegExp(`^\\s*${name}\\s*=`).test(line));
+  if (index === -1) {
+    lines.splice(lines.at(-1) === "" ? lines.length - 1 : lines.length, 0, `${name}=${value}`);
+  } else {
+    lines[index] = `${name}=${value}`;
+  }
+  return lines.join("\n");
+}

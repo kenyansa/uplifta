@@ -24,6 +24,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "new:service": "node scripts/new-service.ts",
+    "sandbox:check": "node scripts/sandboxes.ts",
+    "tunnel": "node scripts/tunnel.ts",
     "ui-kit": "npm run ui-kit -w @uplifta/ui",
     "infra:up": "node --conditions=@uplifta/source scripts/infra.ts up",
     "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",
