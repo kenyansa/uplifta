@@ -39,19 +39,63 @@ export async function startRedpanda(): Promise<Running & { brokers: string[] }> 
   };
 }
 
-/** Creates an empty database and returns its URL. `prefix` makes logs readable. */
-export async function createTestDatabase(adminUrl: string, prefix = "test"): Promise<string> {
-  const name = `${prefix.replace(/[^a-z0-9_]/gi, "_").toLowerCase()}_${randomBytes(4).toString("hex")}`;
-  const client = new pg.Client({ connectionString: adminUrl });
+async function asAdmin(url: string, fn: (client: pg.Client) => Promise<unknown>): Promise<void> {
+  const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
-    await client.query(`CREATE DATABASE ${name}`);
+    await fn(client);
   } finally {
     await client.end();
   }
+}
+
+/** Creates an empty database and returns its URL. `prefix` makes logs readable. */
+export async function createTestDatabase(adminUrl: string, prefix = "test"): Promise<string> {
+  const name = `${prefix.replace(/[^a-z0-9_]/gi, "_").toLowerCase()}_${randomBytes(4).toString("hex")}`;
+  await asAdmin(adminUrl, (admin) => admin.query(`CREATE DATABASE ${name}`));
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
   return url.toString();
+}
+
+/**
+ * Creates an empty database owned by `<role>_owner`, with `role` limited as
+ * infra/postgres/init limits it, so tests run with the privileges the service
+ * really has. Migrate with `ownerUrl`; connect the service with `url`.
+ */
+export async function createOwnedTestDatabase(
+  adminUrl: string,
+  role: string,
+): Promise<{ url: string; ownerUrl: string }> {
+  if (!/^[a-z][a-z0-9_]*$/.test(role)) throw new Error(`Not a role name: ${role}`);
+  const owner = `${role}_owner`;
+  // Roles belong to the whole server, so test files running together share
+  // them. Advisory locks belong to one database: take it in the shared one.
+  await asAdmin(adminUrl, async (admin) => {
+    await admin.query("SELECT pg_advisory_lock(hashtext('test-utils.roles'))");
+    for (const login of [role, owner]) {
+      const { rowCount } = await admin.query("SELECT FROM pg_roles WHERE rolname = $1", [login]);
+      if (rowCount === 0) await admin.query(`CREATE ROLE ${login} LOGIN PASSWORD 'test'`);
+    }
+  });
+  const databaseUrl = await createTestDatabase(adminUrl, role);
+  const name = new URL(databaseUrl).pathname.slice(1);
+  await asAdmin(databaseUrl, (admin) =>
+    admin.query(`
+      ALTER DATABASE ${name} OWNER TO ${owner};
+      REVOKE ALL ON DATABASE ${name} FROM PUBLIC;
+      GRANT CONNECT ON DATABASE ${name} TO ${role};
+      ALTER SCHEMA public OWNER TO ${owner};
+      REVOKE ALL ON SCHEMA public FROM PUBLIC;
+      GRANT USAGE ON SCHEMA public TO ${role};`),
+  );
+  const urlFor = (login: string) => {
+    const url = new URL(databaseUrl);
+    url.username = login;
+    url.password = "test";
+    return url.toString();
+  };
+  return { url: urlFor(role), ownerUrl: urlFor(owner) };
 }
 
 /** A unique topic name, so test files never read each other's messages. */

@@ -1,5 +1,6 @@
 export { POSTGRES_IMAGE, REDPANDA_IMAGE } from "./images.ts";
 export {
+  createOwnedTestDatabase,
   createTestDatabase,
   createTopics,
   readTopic,

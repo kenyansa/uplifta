@@ -11,6 +11,7 @@ describe("serviceConfig", () => {
       port: 4002,
       host: "127.0.0.1",
       databaseUrl: "postgres://ledger_svc:p%40ss%2F1@127.0.0.1:55432/ledger_svc",
+      migrationUrl: "postgres://ledger_svc:p%40ss%2F1@127.0.0.1:55432/ledger_svc",
       kafkaBrokers: ["127.0.0.1:19092"],
     });
   });
@@ -29,6 +30,7 @@ describe("serviceConfig", () => {
       port: 8080,
       host: "0.0.0.0",
       databaseUrl: "postgres://u:p@db/x",
+      migrationUrl: "postgres://u:p@db/x",
       kafkaBrokers: ["k1:9092", "k2:9092"],
     });
   });
@@ -37,6 +39,29 @@ describe("serviceConfig", () => {
     expect(() => serviceConfig({ ...base, env: { NODE_ENV: "production" } })).toThrow(
       /DATABASE_URL.*KAFKA_BROKERS/s,
     );
+  });
+
+  it("migrates as the owner role when the database has a separate owner", () => {
+    const options = { ...base, separateOwner: true };
+    const local = { PG_PASSWORD_LEDGER_SVC: "app", PG_PASSWORD_LEDGER_SVC_OWNER: "own" };
+    expect(serviceConfig({ ...options, env: local })).toMatchObject({
+      databaseUrl: "postgres://ledger_svc:app@127.0.0.1:55432/ledger_svc",
+      migrationUrl: "postgres://ledger_svc_owner:own@127.0.0.1:55432/ledger_svc",
+    });
+    const url = "postgres://u:p@db/x";
+    const ownerUrl = "postgres://o:p@db/x";
+    expect(
+      serviceConfig({ ...options, env: { DATABASE_URL: url, DATABASE_OWNER_URL: ownerUrl } }),
+    ).toMatchObject({ databaseUrl: url, migrationUrl: ownerUrl });
+  });
+
+  it("never quietly migrates as the service's role when the owner is missing", () => {
+    const options = { ...base, separateOwner: true };
+    expect(() => serviceConfig({ ...options, env: { PG_PASSWORD_LEDGER_SVC: "app" } })).toThrow(
+      /PG_PASSWORD_LEDGER_SVC_OWNER/,
+    );
+    const production = { NODE_ENV: "production", DATABASE_URL: "x", KAFKA_BROKERS: "k:1" };
+    expect(() => serviceConfig({ ...options, env: production })).toThrow(/DATABASE_OWNER_URL/);
   });
 
   it("names a missing or bad variable without printing its value", () => {
