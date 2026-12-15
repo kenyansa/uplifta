@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import "@uplifta/test-utils";
-import { POSTGRES_IMAGE, REDPANDA_IMAGE, createTestDatabase } from "@uplifta/test-utils";
+import {
+  POSTGRES_IMAGE,
+  REDIS_IMAGE,
+  REDPANDA_IMAGE,
+  createTestDatabase,
+} from "@uplifta/test-utils";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { DbError, createPool, migrate, withTransaction, type Pool } from "../src/index.ts";
 
@@ -221,6 +226,7 @@ describe("test images", () => {
       "utf8",
     );
     expect(compose).toContain(`image: ${POSTGRES_IMAGE}`);
+    expect(compose).toContain(`image: ${REDIS_IMAGE}`);
     expect(compose).toContain(`image: ${REDPANDA_IMAGE}`);
   });
 });

@@ -7,7 +7,8 @@ import { randomBytes } from "node:crypto";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedpandaContainer } from "@testcontainers/redpanda";
 import pg from "pg";
-import { POSTGRES_IMAGE, REDPANDA_IMAGE } from "./images.ts";
+import { GenericContainer, Wait } from "testcontainers";
+import { POSTGRES_IMAGE, REDIS_IMAGE, REDPANDA_IMAGE } from "./images.ts";
 
 export interface Running {
   stop(): Promise<void>;
@@ -22,6 +23,20 @@ export async function startPostgres(): Promise<Running & { url: string }> {
     .start();
   return {
     url: container.getConnectionUri(),
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/** Starts Redis, without a password. */
+export async function startRedis(): Promise<Running & { url: string }> {
+  const container = await new GenericContainer(REDIS_IMAGE)
+    .withExposedPorts(6379)
+    .withWaitStrategy(Wait.forLogMessage("Ready to accept connections"))
+    .start();
+  return {
+    url: `redis://${container.getHost()}:${String(container.getMappedPort(6379))}`,
     stop: async () => {
       await container.stop();
     },

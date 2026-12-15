@@ -2,6 +2,7 @@
 declare module "vitest" {
   export interface ProvidedContext {
     pgUrl: string;
+    redisUrl: string;
     kafkaBrokers: string[];
   }
 }

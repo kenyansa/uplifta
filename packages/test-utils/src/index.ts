@@ -1,10 +1,11 @@
-export { POSTGRES_IMAGE, REDPANDA_IMAGE } from "./images.ts";
+export { POSTGRES_IMAGE, REDIS_IMAGE, REDPANDA_IMAGE } from "./images.ts";
 export {
   createOwnedTestDatabase,
   createTestDatabase,
   createTopics,
   readTopic,
   startPostgres,
+  startRedis,
   startRedpanda,
   uniqueTopic,
   type ReadMessage,
