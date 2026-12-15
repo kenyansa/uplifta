@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4002"
+    ],
+    "labels": {
+      "job": "ledger-svc"
+    }
+  }
+]
