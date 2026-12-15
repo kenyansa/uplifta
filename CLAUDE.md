@@ -30,6 +30,7 @@ Uplifta is a **demo and portfolio platform** modelled on how a direct-cash chari
 | D14 | 2026-12-14 | **Node.js 24 LTS** (already installed in WSL) instead of 22. Pinned in `.nvmrc` and `engines`. |
 | D15 | 2026-12-14 | **npm** (npm workspaces + Turborepo), not pnpm. Commit `package-lock.json`. |
 | D16 | 2026-12-14 | Git: small **Conventional Commits** after every meaningful piece of progress, authored by the project owner only, pushed to `git@github.com:kenyansa/uplifta.git` (§18.1). |
+| D17 | 2026-12-15 | **PayPal sandbox** is the card gateway instead of Stripe, whose sign-up does not offer Kenya. It covers every donor currency except KES, so **KES gifts use M-Pesa only**. The sandbox business is a UK test account. Stripe or Adyen can be added later behind `PaymentGateway`. |
 
 ---
 
@@ -68,7 +69,7 @@ Three front-end apps, not ten: `connect-web`, `admin-web`, `field-app`.
 
 ### 2.1 The flow of one dollar
 
-1. Donor gives £50 in **Connect** → card captured by Stripe's hosted payment element (we never see the card number) → `donation.succeeded` via webhook.
+1. Donor gives £50 in **Connect** → card captured by PayPal's hosted card fields (we never see the card number) → `donation.succeeded` via webhook.
 2. Ledger books it: debit *Gateway Receivable (GBP)*, credit *Unallocated Donations (GBP)*. Fees booked separately.
 3. Allocation moves funds to a programme fund (e.g. *Kenya – Siaya 2027*) at a **locked FX rate**. USD is the reporting currency.
 4. **Registry** and **Verify** produce a list of verified, eligible, approved beneficiaries for a programme cycle.
@@ -83,7 +84,7 @@ Three front-end apps, not ten: `connect-web`, `admin-web`, `field-app`.
  ┌──────────────┐   ┌────────────┐   ┌──────────────┐   ┌──────────────────┐
  │ INGRESS      │──▶│  LEDGER    │◀──│ EGRESS       │──▶│ Rail adapters    │
  │ Connect +    │   │ double-    │   │ Uplifta Pay  │   │ sandboxes +      │
- │ Stripe       │   │ entry, FX  │   │ saga         │   │ simulator        │
+ │ PayPal       │   │ entry, FX  │   │ saga         │   │ simulator        │
  └──────────────┘   └────────────┘   └──────────────┘   └──────────────────┘
         │                 ▲                 ▲                    │ callbacks +
         ▼                 │                 │                    ▼ statements
@@ -198,7 +199,7 @@ Three front-end apps, not ten: `connect-web`, `admin-web`, `field-app`.
 
 ### 5.5 Tokenisation and data protection
 
-- **Card data never touches Uplifta.** Stripe hosted fields; we keep only the token, brand, last 4 and fingerprint.
+- **Card data never touches Uplifta.** PayPal hosted card fields; we keep only the token, brand, last 4 and fingerprint.
 - **Beneficiary PII is tokenised by `vault-svc`:**
   - Phone, national ID, full name, date of birth, GPS point, photos → encrypted (AES-256-GCM, envelope encryption with per-record data keys wrapped by a master key in Vault/KMS).
   - Other services hold only tokens (`tok_phone_…`).
@@ -231,7 +232,7 @@ Three front-end apps, not ten: `connect-web`, `admin-web`, `field-app`.
 
 - **ING-1** One-off and monthly recurring gifts.
 - **ING-2** Donor currencies per §5.1; amount shown and charged in the donor's currency.
-- **ING-3** Methods: Visa, Mastercard, Amex, Apple Pay / Google Pay via **Stripe (test mode)**; SEPA Debit and Bacs as stretch; **M-Pesa STK push (Daraja C2B sandbox)** for Kenyan donors.
+- **ING-3** Methods: Visa, Mastercard, Amex, Apple Pay / Google Pay via **PayPal (sandbox)**; SEPA Debit and Bacs as stretch (would need a second gateway); **M-Pesa STK push (Daraja C2B sandbox)** for Kenyan donors, the only method for KES (D17).
 - **ING-4** Unrestricted gifts or gifts restricted to a country or programme (e.g. "Malawi", "Emergency response").
 - **ING-5** Email receipt with a stable receipt number.
 - **ING-6** Donor dashboard: history, receipts, manage recurring gifts, and an impact view (aggregate, anonymised).
@@ -241,7 +242,7 @@ Three front-end apps, not ten: `connect-web`, `admin-web`, `field-app`.
 ### 6.2 Gateway integration
 
 - `PaymentGateway` interface: `createIntent`, `confirm`, `refund`, `parseWebhook`, `fetchStatus`.
-- Adapters: Stripe first; Daraja C2B second (proves the abstraction across a card gateway and mobile money).
+- Adapters: PayPal first; Daraja C2B second (proves the abstraction across a card gateway and mobile money).
 - Donation states: `created → requires_action → processing → succeeded | failed | canceled`; then `refunded | disputed`.
 - The webhook decides success, never the browser redirect.
 
@@ -524,7 +525,7 @@ Phases run in order. Each one ends when its "done when" check passes, not on a d
 | Phase | Content | Done when |
 |---|---|---|
 | 0 | Monorepo, Compose, shared packages (money, contracts, outbox/inbox, logger), brand tokens, sandbox sign-ups started | `docker compose up` runs the empty stack; money package tests pass |
-| 1 | Ledger, Connect + Stripe, gateway with idempotency, audit chain | A test donation is booked once, balanced, and visible in the audit chain |
+| 1 | Ledger, Connect + PayPal, gateway with idempotency, audit chain | A test donation is booked once, balanced, and visible in the audit chain |
 | 2 | Payout saga, RabbitMQ rails, simulator, Daraja + MTN sandboxes, Admin batch approval | A batch is approved by two people and paid, with no duplicates under chaos tests |
 | — | **Milestone: first demo** | **Give → allocate → approve → pay → trace works end to end** |
 | 3 | Registry, Verify, dedup, risk rules, Field PWA with sync | A beneficiary enrolled offline syncs, is deduplicated, verified and paid |
@@ -609,4 +610,6 @@ Real money movement; production HSM; real biometric matching; per-country tax re
 
 ## 20. Open questions
 
-None at present. New questions go here; answers move to the decisions log (§0).
+New questions go here; answers move to the decisions log (§0).
+
+- **Card fingerprint (§5.4, §5.5, §6.3).** Stripe supplied a fingerprint that identifies a card across donors. Check in step 1.6 whether PayPal does. If not, decide what the card-testing rules use instead.
