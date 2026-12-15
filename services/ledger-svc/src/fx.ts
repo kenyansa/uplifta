@@ -10,7 +10,7 @@ import {
   type CurrencyCode,
   type FxRate,
 } from "@uplifta/money";
-import { LEDGER_ACTOR } from "./audit.ts";
+import { LEDGER, auditedBy } from "./audit.ts";
 
 /** Rates are kept against the reporting currency; every conversion has it on one side. */
 const BASE: CurrencyCode = "USD";
@@ -127,7 +127,7 @@ export async function snapshotRates(pool: Pool, provider: FxRateProvider): Promi
     const added = new Set(rows.map((row) => row.id));
     for (const rate of rates.filter((r) => added.has(r.id))) {
       await recordAudit(client, {
-        ...LEDGER_ACTOR,
+        ...auditedBy(LEDGER),
         action: "fx_rate.recorded",
         target: { type: "fx_rate", id: rate.id },
         before: null,

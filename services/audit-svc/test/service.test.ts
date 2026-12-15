@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { recordAudit } from "@uplifta/audit-client";
+import { createTestAuth } from "@uplifta/auth/testing";
 import { createPool, migrate, withTransaction } from "@uplifta/db";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { createOwnedTestDatabase, createTestDatabase, createTopics } from "@uplifta/test-utils";
@@ -30,6 +31,9 @@ it("chains what another service recorded, and names the row someone edits", asyn
   const publisher = kafkaPublisher({ brokers, clientId: "producer" });
   const owner = createPool({ url: ownerUrl, applicationName: "tamperer" });
 
+  const auth = await createTestAuth();
+  const keys = await auth.serveKeys();
+
   const run = () =>
     spawn(
       process.execPath,
@@ -40,6 +44,7 @@ it("chains what another service recorded, and names the row someone edits", asyn
           PORT: "0",
           DATABASE_URL: url,
           DATABASE_OWNER_URL: ownerUrl,
+          ...keys.env,
           KAFKA_BROKERS: brokers.join(","),
           AUDIT_ANCHOR_DIR: anchorDir,
           // Nothing listens here: telemetry must not be needed to run.
@@ -67,8 +72,11 @@ it("chains what another service recorded, and names the row someone edits", asyn
     const [code] = (await once(child, "exit")) as [number | null];
     return code;
   };
-  const verify = async (address: string) =>
-    (await (await fetch(`${address}/audit/verify`)).json()) as Verification;
+  const verify = async (address: string) => {
+    const token = await auth.userToken({ roles: ["auditor"] });
+    const headers = { authorization: `Bearer ${token}` };
+    return (await (await fetch(`${address}/audit/verify`, { headers })).json()) as Verification;
+  };
 
   let service = run();
   try {
@@ -108,6 +116,7 @@ it("chains what another service recorded, and names the row someone edits", asyn
     expect(await stop(service)).toBe(0);
   } finally {
     service.kill("SIGKILL");
+    keys.close();
     await owner.end();
     await producer.end();
     await publisher.close();

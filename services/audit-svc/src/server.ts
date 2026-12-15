@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { AuditRecordedV1, createRegistry } from "@uplifta/contracts";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createKafkaConsumer, inboxMigrations } from "@uplifta/inbox";
-import { runService, serviceConfig, startDaily } from "@uplifta/service";
+import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { fileAnchorStore } from "./anchors.ts";
 import { buildApp } from "./app.ts";
@@ -28,6 +28,7 @@ function anchorDirectory(): string {
 
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "audit-svc", port: 4008, separateOwner: true });
+  const authenticate = authenticatorFor(config);
   const anchors = fileAnchorStore(anchorDirectory());
   await runService({
     ...config,
@@ -62,7 +63,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       onShutdown("kafka consumer", () => consumer.stop());
       await consumer.start();
 
-      const app = buildApp({ version: config.version, logger, pool, anchors });
+      const app = buildApp({ version: config.version, logger, pool, anchors, authenticate });
       const nightly = startDaily(
         NIGHTLY_HOUR_UTC,
         createNightly({ pool, logger, registry: app.metrics, anchors }),

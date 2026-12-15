@@ -1,3 +1,4 @@
+export { principalOf, requireScope } from "./access.ts";
 export {
   OPERATIONAL_PATHS,
   createApp,
@@ -5,7 +6,14 @@ export {
   type AppOptions,
   type ReadinessCheck,
 } from "./app.ts";
-export { serviceConfig, type ServiceConfig, type ServiceConfigOptions } from "./config.ts";
+export {
+  authenticatorFor,
+  serviceConfig,
+  serviceTokens,
+  type AuthSettings,
+  type ServiceConfig,
+  type ServiceConfigOptions,
+} from "./config.ts";
 export { startDaily, untilHour } from "./daily.ts";
 export { HttpProblem } from "./problem.ts";
 export { runService, type RunOptions, type StartContext } from "./run.ts";

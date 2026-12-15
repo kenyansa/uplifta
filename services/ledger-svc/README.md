@@ -24,7 +24,17 @@ npm test -- --project ledger-svc     # needs Docker
 | `GET /fx-rates/latest?from=&to=` | the newest rate, in the direction asked for                      |
 | `GET /fx-rates/:rate_id`         | one recorded rate                                                |
 
-The API is for other services. Until authentication arrives (PLAN 1.4) it has none, so it listens on localhost only.
+Who may call what (`src/routes.ts`, proven by `test/access.test.ts`):
+
+| Endpoints             | Services                  | Roles                                          |
+| --------------------- | ------------------------- | ---------------------------------------------- |
+| `/postings`           | `recon-svc`               | none                                           |
+| `/funds/*`            | `payout-svc`              | none                                           |
+| `PUT /programmes/...` | `registry-svc`            | none                                           |
+| `/accounts/*`         | `payout-svc`, `recon-svc` | `finance_maker`, `finance_approver`, `auditor` |
+| `/fx-rates/*`         | `payout-svc`              | `finance_maker`, `finance_approver`, `auditor` |
+
+The audit trail names the caller. What the ledger does by itself, such as saving rates, is recorded under its own name.
 
 ## How it behaves
 
@@ -32,7 +42,7 @@ The API is for other services. Until authentication arrives (PLAN 1.4) it has no
 - **An attempt ends once.** Settle and release share a key, so a transfer is paid or released, never both.
 - **Funds never go below zero.** Balances are locked while an entry is booked, always in the same order. A fund or float without enough answers 409 `insufficient_funds`.
 - **Conversions are checked.** The two amounts through `fx_clearing` must be worth the same at the named rate. A one-cent difference between a transfer's share of its batch and its own conversion goes to `fx_rounding`.
-- **Other code in this service** books through `postEntry(client, …)`, inside its own transaction.
+- **Other code in this service** books through `postEntry(client, …)`, inside its own transaction, and says who asked for it.
 
 Rates are snapshots against the US dollar that never change. The seeded demo rates are always there; `FX_PROVIDER=open-er-api` adds real daily ones.
 

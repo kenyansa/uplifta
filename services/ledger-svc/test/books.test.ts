@@ -5,6 +5,7 @@ import { convert, inverseRate, money, multiply } from "@uplifta/money";
 import fc from "fast-check";
 import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import { getAccount } from "../src/accounts.ts";
+import { LEDGER } from "../src/audit.ts";
 import { checkBalances } from "../src/balance-check.ts";
 import { openAccounts, payoutReserved, programmeAccounts, programmeFund } from "../src/chart.ts";
 import { LedgerError } from "../src/errors.ts";
@@ -49,7 +50,7 @@ it("any sequence of operations, one by one or at once, keeps the books balanced"
       fc.boolean(),
       async (commands, parallel) => {
         const programmeId = uuidV7();
-        await openAccounts(pool, programmeAccounts(programmeId));
+        await openAccounts(pool, programmeAccounts(programmeId), LEDGER);
         const ids = Array.from({ length: 6 }, () => uuidV7());
 
         const run = async (c: (typeof commands)[number]) => {
@@ -57,62 +58,86 @@ it("any sequence of operations, one by one or at once, keeps the books balanced"
           const key = { sourceId, postingKind: c.kind };
           switch (c.kind) {
             case "give":
-              return post(pool, {
-                ...posting([
-                  debit("gateway_receivable:GBP", c.pence, "GBP"),
-                  credit("unallocated_donations:GBP", c.pence, "GBP"),
-                ]),
-                ...key,
-              });
+              return post(
+                pool,
+                {
+                  ...posting([
+                    debit("gateway_receivable:GBP", c.pence, "GBP"),
+                    credit("unallocated_donations:GBP", c.pence, "GBP"),
+                  ]),
+                  ...key,
+                },
+                LEDGER,
+              );
             case "allocate": {
               const value = convert(money(c.pence, "GBP"), toUsd).converted.amount;
-              return post(pool, {
-                ...posting(
-                  [
-                    debit("unallocated_donations:GBP", c.pence, "GBP"),
-                    credit("fx_clearing", c.pence, "GBP"),
-                    debit("fx_clearing", value, "USD"),
-                    credit(programmeFund(programmeId), value, "USD"),
-                  ],
-                  toUsd.id,
-                ),
-                ...key,
-              });
+              return post(
+                pool,
+                {
+                  ...posting(
+                    [
+                      debit("unallocated_donations:GBP", c.pence, "GBP"),
+                      credit("fx_clearing", c.pence, "GBP"),
+                      debit("fx_clearing", value, "USD"),
+                      credit(programmeFund(programmeId), value, "USD"),
+                    ],
+                    toUsd.id,
+                  ),
+                  ...key,
+                },
+                LEDGER,
+              );
             }
             case "float": {
               const amount = multiply(money(c.shillings, "KES"), 100n).amount;
-              return post(pool, {
-                ...posting([
-                  debit("rail_float:mpesa-ke:KES", amount, "KES"),
-                  credit("unallocated_donations:KES", amount, "KES"),
-                ]),
-                ...key,
-              });
+              return post(
+                pool,
+                {
+                  ...posting([
+                    debit("rail_float:mpesa-ke:KES", amount, "KES"),
+                    credit("unallocated_donations:KES", amount, "KES"),
+                  ]),
+                  ...key,
+                },
+                LEDGER,
+              );
             }
             case "reserve":
-              return reserve(pool, {
-                reservationId: sourceId,
-                programmeId,
-                amount: money(c.cents, "USD"),
-              });
+              return reserve(
+                pool,
+                {
+                  reservationId: sourceId,
+                  programmeId,
+                  amount: money(c.cents, "USD"),
+                },
+                LEDGER,
+              );
             case "release":
-              return release(pool, {
-                attemptId: sourceId,
-                programmeId,
-                amount: money(c.cents, "USD"),
-              });
+              return release(
+                pool,
+                {
+                  attemptId: sourceId,
+                  programmeId,
+                  amount: money(c.cents, "USD"),
+                },
+                LEDGER,
+              );
             case "settle": {
               const paid = multiply(money(c.shillings, "KES"), 100n);
               const value = convert(paid, inverseRate(toKes)).converted.amount + c.off;
               if (value <= 0n) return undefined;
-              return settle(pool, {
-                attemptId: sourceId,
-                programmeId,
-                reserved: money(value, "USD"),
-                rail: "mpesa-ke",
-                paid,
-                fxRateId: toKes.id,
-              });
+              return settle(
+                pool,
+                {
+                  attemptId: sourceId,
+                  programmeId,
+                  reserved: money(value, "USD"),
+                  rail: "mpesa-ke",
+                  paid,
+                  fxRateId: toKes.id,
+                },
+                LEDGER,
+              );
             }
           }
         };

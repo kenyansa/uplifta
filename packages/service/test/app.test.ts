@@ -29,6 +29,7 @@ beforeEach(() => {
   app.post(
     "/gifts/:id",
     {
+      config: { access: "public" },
       schema: {
         params: z.object({ id: z.string().min(3) }),
         querystring: z.object({ limit: z.coerce.number().int().max(10).default(5) }),
@@ -49,7 +50,10 @@ beforeEach(() => {
       return reply.code(201).send(leaky);
     },
   );
-  const empty = { schema: { response: { 200: z.object({}) } } };
+  const empty = {
+    config: { access: "public" as const },
+    schema: { response: { 200: z.object({}) } },
+  };
   app.get("/boom", empty, () => {
     throw new Error("password=hunter2 for +254712345678");
   });
@@ -59,7 +63,10 @@ beforeEach(() => {
   app.get("/wrong", empty, () => ({ n: "not a number" }) as never);
   app.get(
     "/wrong-shape",
-    { schema: { response: { 200: z.object({ n: z.number() }) } } },
+    {
+      config: { access: "public" as const },
+      schema: { response: { 200: z.object({ n: z.number() }) } },
+    },
     () => ({ n: "secret-value" }) as never,
   );
 });
@@ -188,7 +195,7 @@ describe("framework warnings", () => {
   it("name the route pattern, not the URL, when a handler bypasses the reply", async () => {
     app.get(
       "/twice/:name",
-      { schema: { response: { 200: z.object({}) } } },
+      { config: { access: "public" as const }, schema: { response: { 200: z.object({}) } } },
       async (_req, reply) => {
         reply.raw.end("{}");
         await Promise.resolve();

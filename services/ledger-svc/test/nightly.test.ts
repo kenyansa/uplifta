@@ -1,6 +1,7 @@
 import { createLogger } from "@uplifta/logger";
 import { Registry } from "prom-client";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { LEDGER } from "../src/audit.ts";
 import { checkBalances } from "../src/balance-check.ts";
 import type { FxRateProvider } from "../src/fx.ts";
 import { createNightly } from "../src/nightly.ts";
@@ -16,6 +17,7 @@ beforeAll(async () => {
       debit("gateway_receivable:GBP", 5000n, "GBP"),
       credit("unallocated_donations:GBP", 5000n, "GBP"),
     ]),
+    LEDGER,
   );
 });
 afterAll(() => ledger.close());

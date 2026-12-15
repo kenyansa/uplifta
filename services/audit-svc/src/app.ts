@@ -1,3 +1,4 @@
+import type { Authenticate } from "@uplifta/auth";
 import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { createApp, type App } from "@uplifta/service";
@@ -10,6 +11,7 @@ export interface Dependencies {
   logger: Logger;
   pool: Pool;
   anchors: AnchorStore;
+  authenticate: Authenticate;
 }
 
 const verification = z.object({
@@ -26,32 +28,36 @@ const verification = z.object({
     .nullable(),
 });
 
-export function buildApp({ version, logger, pool, anchors }: Dependencies): App {
+export function buildApp({ version, logger, pool, anchors, authenticate }: Dependencies): App {
   const app = createApp({
     service: "audit-svc",
     version,
     logger,
+    authenticate,
     checks: { postgres: () => pool.query("SELECT 1") },
   });
 
-  // For auditors, once callers are authenticated (PLAN 1.4).
-  app.get("/audit/verify", { schema: { response: { 200: verification } } }, async () => {
-    const { intact, checkedRows, checkedAnchors, head, firstBreak } = await verifyChain(
-      pool,
-      anchors,
-    );
-    return {
-      status: intact ? ("intact" as const) : ("broken" as const),
-      checked_rows: checkedRows.toString(),
-      checked_anchors: checkedAnchors,
-      head: head && { seq: head.seq.toString(), hash: head.hash },
-      first_break: firstBreak && {
-        seq: firstBreak.seq.toString(),
-        event_id: firstBreak.eventId,
-        reason: firstBreak.reason,
-      },
-    };
-  });
+  app.get(
+    "/audit/verify",
+    { config: { access: { users: ["auditor"] } }, schema: { response: { 200: verification } } },
+    async () => {
+      const { intact, checkedRows, checkedAnchors, head, firstBreak } = await verifyChain(
+        pool,
+        anchors,
+      );
+      return {
+        status: intact ? ("intact" as const) : ("broken" as const),
+        checked_rows: checkedRows.toString(),
+        checked_anchors: checkedAnchors,
+        head: head && { seq: head.seq.toString(), hash: head.hash },
+        first_break: firstBreak && {
+          seq: firstBreak.seq.toString(),
+          event_id: firstBreak.eventId,
+          reason: firstBreak.reason,
+        },
+      };
+    },
+  );
 
   return app;
 }

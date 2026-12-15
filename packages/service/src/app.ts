@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { trace } from "@opentelemetry/api";
+import type { Access, Authenticate } from "@uplifta/auth";
 import { uuidV7 } from "@uplifta/contracts";
 import type { Logger } from "@uplifta/logger";
 import {
@@ -11,6 +12,7 @@ import {
 } from "fastify";
 import type { Registry } from "prom-client";
 import { z } from "zod";
+import { checkAccess } from "./access.ts";
 import { registerMetrics } from "./metrics.ts";
 import { handleError, routeOf, sendProblem } from "./problem.ts";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "./zod.ts";
@@ -27,6 +29,8 @@ export type App = FastifyInstance<
 > & {
   /** The Prometheus registry behind /metrics. */
   metrics: Registry;
+  /** Who may call what, as declared: `POST /funds/reserve` and its rule. */
+  access: ReadonlyMap<string, Access>;
 };
 
 export interface AppOptions {
@@ -35,12 +39,17 @@ export interface AppOptions {
   logger: Logger;
   /** What /ready verifies, by name: `{ postgres: () => pool.query("SELECT 1") }`. */
   checks: Record<string, ReadinessCheck>;
+  /** Says who sent a token (`authenticatorFor`). Without it, every route must be public. */
+  authenticate?: Authenticate;
   /** A check slower than this counts as failed. Default 2 s. */
   checkTimeoutMs?: number;
 }
 
 /** Probes and scrapes: left out of logs and traces. */
 export const OPERATIONAL_PATHS: ReadonlySet<string> = new Set(["/health", "/ready", "/metrics"]);
+
+/** Probes send no token. The gateway does not pass these paths on. */
+const OPERATIONAL: { access: Access } = { access: "public" };
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 
@@ -79,9 +88,10 @@ async function passes(check: ReadinessCheck, timeoutMs: number): Promise<void> {
 
 /**
  * A Fastify app with what every service needs: Zod validation both ways,
- * problem+json errors, request ids, logs and metrics by route pattern, and
- * /health, /ready and /metrics. Every route must declare its responses, so a
- * field the schema does not name is never sent by accident.
+ * problem+json errors, authentication, request ids, logs and metrics by route
+ * pattern, and /health, /ready and /metrics. Every route must declare its
+ * responses, so a field the schema does not name is never sent by accident,
+ * and who may call it (`config.access`), so none is left open by accident.
  */
 export function createApp(options: AppOptions): App {
   const { service, version, logger, checks } = options;
@@ -107,10 +117,22 @@ export function createApp(options: AppOptions): App {
     sendProblem(request, reply, { status: 404, code: "not_found" }),
   );
 
+  const rules = new Map<string, Access>();
+  base.decorate("access", rules);
   base.addHook("onRoute", (route) => {
     const methods = [route.method].flat().filter((m) => m !== "HEAD" && m !== "OPTIONS");
     if (methods.length > 0 && route.schema?.response === undefined) {
       throw new Error(`${methods.join(",")} ${route.url} must declare a response schema`);
+    }
+    const access = route.config?.access;
+    if (methods.length > 0 && access === undefined) {
+      throw new Error(`${methods.join(",")} ${route.url} must declare who may call it`);
+    }
+    if (access !== undefined && access !== "public" && options.authenticate === undefined) {
+      throw new Error(`${methods.join(",")} ${route.url} needs createApp's authenticate`);
+    }
+    if (access !== undefined) {
+      for (const method of methods) rules.set(`${method} ${route.url}`, access);
     }
   });
   base.addHook("onRequest", (request, reply, done) => {
@@ -121,6 +143,9 @@ export function createApp(options: AppOptions): App {
       .setAttributes({ "http.route": routeOf(request), "uplifta.request_id": request.id });
     done();
   });
+  // Before the body is read: a caller who is refused learns nothing else.
+  base.decorateRequest("principal", null);
+  base.addHook("onRequest", (request, reply) => checkAccess(request, reply, options.authenticate));
   base.addHook("onResponse", (request, reply, done) => {
     const route = routeOf(request);
     if (!OPERATIONAL_PATHS.has(route)) {
@@ -130,6 +155,7 @@ export function createApp(options: AppOptions): App {
           route,
           status: reply.statusCode,
           duration_ms: Math.round(reply.elapsedTime),
+          ...(request.principal === null ? {} : { principal_id: request.principal.id }),
         },
         "request completed",
       );
@@ -156,6 +182,7 @@ export function createApp(options: AppOptions): App {
   base.get(
     "/health",
     {
+      config: OPERATIONAL,
       schema: {
         response: {
           200: z.object({ status: z.literal("ok"), service: z.string(), version: z.string() }),
@@ -171,7 +198,7 @@ export function createApp(options: AppOptions): App {
   });
   base.get(
     "/ready",
-    { schema: { response: { 200: readiness, 503: readiness } } },
+    { config: OPERATIONAL, schema: { response: { 200: readiness, 503: readiness } } },
     async (request, reply) => {
       const results = await Promise.all(
         Object.entries(checks).map(async ([name, check]) => {
@@ -191,10 +218,14 @@ export function createApp(options: AppOptions): App {
     },
   );
 
-  base.get("/metrics", { schema: { response: { 200: z.string() } } }, async (_request, reply) => {
-    const text = await metrics.metrics();
-    return reply.type(metrics.contentType).send(text);
-  });
+  base.get(
+    "/metrics",
+    { config: OPERATIONAL, schema: { response: { 200: z.string() } } },
+    async (_request, reply) => {
+      const text = await metrics.metrics();
+      return reply.type(metrics.contentType).send(text);
+    },
+  );
 
   return base as unknown as App;
 }

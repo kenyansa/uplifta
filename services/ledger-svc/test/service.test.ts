@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
+import { createTestAuth } from "@uplifta/auth/testing";
 import { events, uuidV7 } from "@uplifta/contracts";
 import { createOwnedTestDatabase, createTopics, readTopic } from "@uplifta/test-utils";
 import { expect, inject, it } from "vitest";
@@ -11,6 +12,8 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
   const brokers = inject("kafkaBrokers");
   await createTopics(brokers, ["ledger.entries", "audit.events"]);
   const { url, ownerUrl } = await createOwnedTestDatabase(inject("pgUrl"), "ledger_svc");
+  const auth = await createTestAuth();
+  const keys = await auth.serveKeys();
   const service = spawn(
     process.execPath,
     ["--conditions=@uplifta/source", fileURLToPath(new URL("../src/main.ts", import.meta.url))],
@@ -20,6 +23,7 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
         PORT: "0",
         DATABASE_URL: url,
         DATABASE_OWNER_URL: ownerUrl,
+        ...keys.env,
         KAFKA_BROKERS: brokers.join(","),
         // Nothing listens here: telemetry must not be needed to run.
         OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1",
@@ -45,7 +49,10 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
     const sourceId = uuidV7();
     const response = await fetch(`${address}/postings`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${await auth.serviceToken("recon-svc", "ledger-svc")}`,
+      },
       body: JSON.stringify({
         source_type: "donation",
         source_id: sourceId,
@@ -74,5 +81,6 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
     expect(code, output).toBe(0);
   } finally {
     service.kill("SIGKILL");
+    keys.close();
   }
 });

@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
-import { runService, serviceConfig, startDaily } from "@uplifta/service";
+import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
+import { LEDGER } from "./audit.ts";
 import { CHART, openAccounts } from "./chart.ts";
 import { openErApi, seededRates, snapshotRates, type FxRateProvider } from "./fx.ts";
 import { createNightly } from "./nightly.ts";
@@ -24,6 +25,7 @@ export function fxProvider(name: string | undefined): FxRateProvider | undefined
 
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "ledger-svc", port: 4002, separateOwner: true });
+  const authenticate = authenticatorFor(config);
   const rates = fxProvider(process.env["FX_PROVIDER"]);
   await runService({
     ...config,
@@ -38,7 +40,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         },
       });
       onShutdown("postgres", () => pool.end());
-      await openAccounts(pool, CHART);
+      await openAccounts(pool, CHART, LEDGER);
       await snapshotRates(pool, seededRates);
 
       const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
@@ -47,7 +49,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
-      const app = buildApp({ version: config.version, logger, pool });
+      const app = buildApp({ version: config.version, logger, pool, authenticate });
       const nightly = startDaily(
         NIGHTLY_HOUR_UTC,
         createNightly({ pool, logger, registry: app.metrics, rates }),

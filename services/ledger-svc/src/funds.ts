@@ -13,6 +13,7 @@ import {
   subtract,
   type Money,
 } from "@uplifta/money";
+import type { Actor } from "./audit.ts";
 import { FX_CLEARING, FX_ROUNDING, payoutReserved, programmeFund, railFloat } from "./chart.ts";
 import { LedgerError } from "./errors.ts";
 import { rateById } from "./fx.ts";
@@ -32,17 +33,25 @@ export interface Reserve {
 }
 
 /** programme_fund → payout_reserved. Refused if the fund does not hold enough. */
-export const reserve = (pool: Pool, { reservationId, programmeId, amount }: Reserve) =>
-  post(pool, {
-    sourceType: "payout_reservation",
-    sourceId: reservationId,
-    postingKind: "funds_reserved",
-    fxRateId: null,
-    lines: [
-      { account: programmeFund(programmeId), side: "debit", amount },
-      { account: payoutReserved(programmeId), side: "credit", amount },
-    ],
-  });
+export const reserve = (
+  pool: Pool,
+  { reservationId, programmeId, amount }: Reserve,
+  actor: Actor,
+) =>
+  post(
+    pool,
+    {
+      sourceType: "payout_reservation",
+      sourceId: reservationId,
+      postingKind: "funds_reserved",
+      fxRateId: null,
+      lines: [
+        { account: programmeFund(programmeId), side: "debit", amount },
+        { account: payoutReserved(programmeId), side: "credit", amount },
+      ],
+    },
+    actor,
+  );
 
 export interface Release {
   attemptId: string;
@@ -51,16 +60,20 @@ export interface Release {
 }
 
 /** payout_reserved → programme_fund, for an attempt that definitely failed (§8.3). */
-export const release = (pool: Pool, { attemptId, programmeId, amount }: Release) =>
-  post(pool, {
-    ...CLOSED,
-    sourceId: attemptId,
-    fxRateId: null,
-    lines: [
-      { account: payoutReserved(programmeId), side: "debit", amount },
-      { account: programmeFund(programmeId), side: "credit", amount },
-    ],
-  });
+export const release = (pool: Pool, { attemptId, programmeId, amount }: Release, actor: Actor) =>
+  post(
+    pool,
+    {
+      ...CLOSED,
+      sourceId: attemptId,
+      fxRateId: null,
+      lines: [
+        { account: payoutReserved(programmeId), side: "debit", amount },
+        { account: programmeFund(programmeId), side: "credit", amount },
+      ],
+    },
+    actor,
+  );
 
 export interface Settle {
   attemptId: string;
@@ -79,7 +92,7 @@ export interface Settle {
  * of its batch can differ from its own conversion by one minor unit, which
  * goes to fx_rounding (§5.1). More than that is a mistake, and is refused.
  */
-export const settle = (pool: Pool, input: Settle): Promise<Posted> =>
+export const settle = (pool: Pool, input: Settle, actor: Actor): Promise<Posted> =>
   withTransaction(pool, async (client) => {
     const { attemptId, programmeId, reserved, rail, paid, fxRateId } = input;
     const rate = await rateById(client, fxRateId);
@@ -105,16 +118,20 @@ export const settle = (pool: Pool, input: Settle): Promise<Posted> =>
     const rounding: Line[] = isZero(size)
       ? []
       : [{ account: FX_ROUNDING, side: isPositive(difference) ? "credit" : "debit", amount: size }];
-    return postEntry(client, {
-      ...CLOSED,
-      sourceId: attemptId,
-      fxRateId,
-      lines: [
-        { account: payoutReserved(programmeId), side: "debit", amount: reserved },
-        { account: FX_CLEARING, side: "credit", amount: converted },
-        ...rounding,
-        { account: FX_CLEARING, side: "debit", amount: paid },
-        { account: railFloat(rail, paid.currency), side: "credit", amount: paid },
-      ],
-    });
+    return postEntry(
+      client,
+      {
+        ...CLOSED,
+        sourceId: attemptId,
+        fxRateId,
+        lines: [
+          { account: payoutReserved(programmeId), side: "debit", amount: reserved },
+          { account: FX_CLEARING, side: "credit", amount: converted },
+          ...rounding,
+          { account: FX_CLEARING, side: "debit", amount: paid },
+          { account: railFloat(rail, paid.currency), side: "credit", amount: paid },
+        ],
+      },
+      actor,
+    );
   });

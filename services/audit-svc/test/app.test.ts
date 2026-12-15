@@ -1,3 +1,4 @@
+import { createTestAuth, whoMayCall } from "@uplifta/auth/testing";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import type { App } from "@uplifta/service";
@@ -7,6 +8,8 @@ import { buildApp } from "../src/app.ts";
 import { fileAnchorStore } from "../src/anchors.ts";
 import { migrationSets } from "../src/server.ts";
 
+const auth = await createTestAuth();
+const authenticate = auth.authenticatorOf("audit-svc");
 let pool: Pool;
 let app: App;
 const anchors = fileAnchorStore("/nonexistent");
@@ -16,7 +19,7 @@ beforeAll(async () => {
   await migrate({ url: ownerUrl, sets: migrationSets });
   pool = createPool({ url, applicationName: "audit-svc-test" });
   const logger = createLogger({ service: "audit-svc", level: "silent" });
-  app = buildApp({ version: "test", logger, pool, anchors });
+  app = buildApp({ version: "test", logger, pool, anchors, authenticate });
 });
 afterAll(async () => {
   await app.close();
@@ -37,9 +40,18 @@ describe("audit-svc", () => {
   it("is not ready when its database is gone", async () => {
     const gone = createPool({ url: "postgres://x:x@127.0.0.1:1/x", applicationName: "gone" });
     const logger = createLogger({ service: "audit-svc", level: "silent" });
-    const broken = buildApp({ version: "test", logger, pool: gone, anchors });
+    const broken = buildApp({ version: "test", logger, pool: gone, anchors, authenticate });
     expect((await broken.inject("/ready")).statusCode).toBe(503);
     await broken.close();
     await gone.end();
+  });
+
+  it("lets only auditors verify the trail", async () => {
+    const guarded = [...app.access].filter(([, access]) => access !== "public");
+    expect(guarded.map(([route]) => route)).toEqual(["GET /audit/verify"]);
+    const allowed = await whoMayCall(auth, "audit-svc", async (headers) => {
+      return (await app.inject({ url: "/audit/verify", headers })).statusCode;
+    });
+    expect(allowed).toEqual({ users: ["auditor"], services: [], anonymous: false });
   });
 });

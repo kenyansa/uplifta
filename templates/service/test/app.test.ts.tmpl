@@ -1,3 +1,4 @@
+import { createTestAuth } from "@uplifta/auth/testing";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import type { App } from "@uplifta/service";
@@ -6,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { migrations } from "../src/server.ts";
 
+const auth = await createTestAuth();
+const authenticate = auth.authenticatorOf("{{service}}");
 let pool: Pool;
 let app: App;
 
@@ -14,7 +17,7 @@ beforeAll(async () => {
   await migrate({ url, sets: [migrations] });
   pool = createPool({ url, applicationName: "{{service}}-test" });
   const logger = createLogger({ service: "{{service}}", level: "silent" });
-  app = buildApp({ version: "test", logger, pool });
+  app = buildApp({ version: "test", logger, pool, authenticate });
 });
 afterAll(async () => {
   await app.close();
@@ -35,7 +38,7 @@ describe("{{service}}", () => {
   it("is not ready when its database is gone", async () => {
     const gone = createPool({ url: "postgres://x:x@127.0.0.1:1/x", applicationName: "gone" });
     const logger = createLogger({ service: "{{service}}", level: "silent" });
-    const broken = buildApp({ version: "test", logger, pool: gone });
+    const broken = buildApp({ version: "test", logger, pool: gone, authenticate });
     expect((await broken.inject("/ready")).statusCode).toBe(503);
     await broken.close();
     await gone.end();

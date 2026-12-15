@@ -1,6 +1,8 @@
+import type { ServiceName } from "@uplifta/auth";
 import { LedgerEntryPostedV1, events, uuidV7 } from "@uplifta/contracts";
 import { withTransaction } from "@uplifta/db";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { LEDGER } from "../src/audit.ts";
 import { programmeAccounts, openAccounts, payoutReserved, programmeFund } from "../src/chart.ts";
 import { post, postEntry } from "../src/posting.ts";
 import { credit, debit, posting, startLedger, wire, type TestLedger } from "./helpers.ts";
@@ -14,11 +16,30 @@ afterAll(() => ledger.close());
 const USD_KES = "seed:USD-KES:2026-12-01T00:00:00.000Z"; // 130.25
 const USD_GBP = "seed:USD-GBP:2026-12-01T00:00:00.000Z"; // 0.78
 
+/** Calls the ledger as the service that may: see access.test.ts for who may what. */
+const call = async (
+  caller: ServiceName,
+  method: "GET" | "POST" | "PUT",
+  url: string,
+  payload?: object,
+) =>
+  ledger.app.inject({
+    method,
+    url,
+    headers: { authorization: `Bearer ${await ledger.auth.serviceToken(caller, "ledger-svc")}` },
+    ...(payload === undefined ? {} : { payload }),
+  });
+const CALLERS: Record<string, ServiceName> = {
+  postings: "recon-svc",
+  funds: "payout-svc",
+  programmes: "registry-svc",
+};
 const send = (method: "POST" | "PUT", url: string, payload?: object) =>
-  ledger.app.inject({ method, url, ...(payload === undefined ? {} : { payload }) });
+  call(CALLERS[url.split("/")[1] ?? ""] ?? "api-gateway", method, url, payload);
+const read = (url: string) => call("payout-svc", "GET", url);
 
 async function balance(account: string, currency = "USD"): Promise<bigint> {
-  const response = await ledger.app.inject(`/accounts/${account}`);
+  const response = await read(`/accounts/${account}`);
   const { balances } = response.json<{ balances: { amount_minor: string; currency: string }[] }>();
   const found = balances.find((b) => b.currency === currency);
   if (found === undefined) throw new Error(`${account} is not open in ${currency}`);
@@ -28,11 +49,12 @@ async function balance(account: string, currency = "USD"): Promise<bigint> {
 /** A programme whose fund holds this many cents. */
 async function programme(cents: bigint): Promise<string> {
   const id = uuidV7();
-  await openAccounts(ledger.pool, programmeAccounts(id));
+  await openAccounts(ledger.pool, programmeAccounts(id), LEDGER);
   if (cents > 0n) {
     await post(
       ledger.pool,
       posting([debit("bank_cash:USD", cents, "USD"), credit(programmeFund(id), cents, "USD")]),
+      LEDGER,
     );
   }
   return id;
@@ -158,11 +180,11 @@ describe("POST /postings", () => {
       credit("unallocated_donations:EUR", 1n, "EUR"),
     ]);
     const attempt = withTransaction(ledger.pool, async (client) => {
-      await postEntry(client, entry);
+      await postEntry(client, entry, LEDGER);
       throw new Error("the consumer failed");
     });
     await expect(attempt).rejects.toThrow("the consumer failed");
-    expect((await post(ledger.pool, entry)).created).toBe(true);
+    expect((await post(ledger.pool, entry, LEDGER)).created).toBe(true);
   });
 });
 
@@ -180,6 +202,7 @@ describe("conversions (LED-4)", () => {
         ],
         rate,
       ),
+      LEDGER,
     );
 
   beforeAll(async () => {
@@ -189,6 +212,7 @@ describe("conversions (LED-4)", () => {
         debit("gateway_receivable:GBP", 100_000n, "GBP"),
         credit("unallocated_donations:GBP", 100_000n, "GBP"),
       ]),
+      LEDGER,
     );
   });
 
@@ -220,11 +244,13 @@ describe("conversions (LED-4)", () => {
       post(
         ledger.pool,
         posting([debit("fx_clearing", 100n, "USD"), credit(programmeFund(id), 100n, "USD")]),
+        LEDGER,
       ),
     ).rejects.toMatchObject({ code: "invalid_conversion" });
     await post(
       ledger.pool,
       posting([debit("fx_clearing", 100n, "USD"), credit("fx_gain_loss", 100n, "USD")]),
+      LEDGER,
     );
   });
 });
@@ -259,6 +285,7 @@ describe("reserve, settle, release (LED-5)", () => {
         debit("rail_float:mpesa-ke:KES", 100_000_000n, "KES"),
         credit("unallocated_donations:KES", 100_000_000n, "KES"),
       ]),
+      LEDGER,
     );
   });
 
@@ -352,7 +379,7 @@ describe("accounts", () => {
   });
 
   it("answers 404 for an account that is not open", async () => {
-    const response = await ledger.app.inject("/accounts/bank_cash:XYZ");
+    const response = await read("/accounts/bank_cash:XYZ");
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ code: "account_not_found" });
   });
@@ -376,7 +403,7 @@ describe("accounts", () => {
       next_cursor: string | null;
     }
     const get = async (query: string) =>
-      (await ledger.app.inject(`/accounts/${fund}/statement?currency=USD&${query}`)).json<Page>();
+      (await read(`/accounts/${fund}/statement?currency=USD&${query}`)).json<Page>();
 
     const all = await get("");
     expect(all).toMatchObject({
@@ -407,23 +434,23 @@ describe("accounts", () => {
 
   it("refuses a malformed cursor, and a currency the account is not open in", async () => {
     const url = "/accounts/bank_cash:GBP/statement";
-    expect((await ledger.app.inject(`${url}?currency=GBP&cursor=x`)).statusCode).toBe(400);
-    expect((await ledger.app.inject(`${url}?currency=USD`)).statusCode).toBe(404);
+    expect((await read(`${url}?currency=GBP&cursor=x`)).statusCode).toBe(400);
+    expect((await read(`${url}?currency=USD`)).statusCode).toBe(404);
   });
 });
 
 describe("fx rates", () => {
   it("gives the latest rate in either direction, under one id", async () => {
-    const there = (await ledger.app.inject("/fx-rates/latest?from=USD&to=KES")).json<object>();
-    const back = (await ledger.app.inject("/fx-rates/latest?from=KES&to=USD")).json<object>();
+    const there = (await read("/fx-rates/latest?from=USD&to=KES")).json<object>();
+    const back = (await read("/fx-rates/latest?from=KES&to=USD")).json<object>();
     expect(there).toMatchObject({ rate_id: USD_KES, numerator: "521", denominator: "4" });
     expect(back).toMatchObject({ rate_id: USD_KES, numerator: "4", denominator: "521" });
-    const byId = await ledger.app.inject(`/fx-rates/${encodeURIComponent(USD_KES)}`);
+    const byId = await read(`/fx-rates/${encodeURIComponent(USD_KES)}`);
     expect(byId.json()).toEqual(there);
   });
 
   it("answers 404 when there is none", async () => {
-    expect((await ledger.app.inject("/fx-rates/latest?from=GBP&to=KES")).statusCode).toBe(404);
-    expect((await ledger.app.inject("/fx-rates/nope")).statusCode).toBe(404);
+    expect((await read("/fx-rates/latest?from=GBP&to=KES")).statusCode).toBe(404);
+    expect((await read("/fx-rates/nope")).statusCode).toBe(404);
   });
 });

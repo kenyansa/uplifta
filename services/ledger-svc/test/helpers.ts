@@ -1,3 +1,4 @@
+import { createTestAuth, type TestAuth } from "@uplifta/auth/testing";
 import { uuidV7 } from "@uplifta/contracts";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
@@ -5,6 +6,7 @@ import { money, type CurrencyCode } from "@uplifta/money";
 import type { App } from "@uplifta/service";
 import { createOwnedTestDatabase } from "@uplifta/test-utils";
 import { buildApp } from "../src/app.ts";
+import { LEDGER } from "../src/audit.ts";
 import { CHART, openAccounts } from "../src/chart.ts";
 import { seededRates, snapshotRates } from "../src/fx.ts";
 import type { Line } from "../src/posting.ts";
@@ -15,6 +17,7 @@ export interface TestLedger {
   pool: Pool;
   owner: Pool;
   app: App;
+  auth: TestAuth;
   close(): Promise<void>;
 }
 
@@ -24,14 +27,17 @@ export async function startLedger(adminUrl: string, max = 10): Promise<TestLedge
   await migrate({ url: ownerUrl, sets: migrationSets });
   const pool = createPool({ url, applicationName: "ledger-test", max });
   const owner = createPool({ url: ownerUrl, applicationName: "ledger-test-owner", max: 2 });
-  await openAccounts(pool, CHART);
+  await openAccounts(pool, CHART, LEDGER);
   await snapshotRates(pool, seededRates);
   const logger = createLogger({ service: "ledger-svc", level: "silent" });
-  const app = buildApp({ version: "test", logger, pool });
+  const auth = await createTestAuth();
+  const authenticate = auth.authenticatorOf("ledger-svc");
+  const app = buildApp({ version: "test", logger, pool, authenticate });
   return {
     pool,
     owner,
     app,
+    auth,
     close: async () => {
       await app.close();
       await pool.end();

@@ -3,7 +3,7 @@
 import { recordAudit } from "@uplifta/audit-client";
 import { withTransaction, type Pool } from "@uplifta/db";
 import { CURRENCY_CODES, DONOR_CURRENCIES, type CurrencyCode } from "@uplifta/money";
-import { LEDGER_ACTOR } from "./audit.ts";
+import { auditedBy, type Actor } from "./audit.ts";
 
 /** Programme funds are held in the reporting currency (§2.1). */
 export const FUND_CURRENCY: CurrencyCode = "USD";
@@ -77,7 +77,11 @@ export const programmeAccounts = (programmeId: string): AccountSpec[] =>
   }));
 
 /** Opens accounts that are not open yet. Safe to repeat, and for replicas starting together. */
-export async function openAccounts(pool: Pool, specs: readonly AccountSpec[]): Promise<void> {
+export async function openAccounts(
+  pool: Pool,
+  specs: readonly AccountSpec[],
+  actor: Actor,
+): Promise<void> {
   const open = specs.flatMap((s) =>
     s.currencies.map((currency) => ({ code: s.code, currency, mayOverdraw: s.mayOverdraw })),
   );
@@ -98,7 +102,7 @@ export async function openAccounts(pool: Pool, specs: readonly AccountSpec[]): P
     const opened = new Set(rows.map((row) => row.code));
     for (const spec of specs.filter((s) => opened.has(s.code))) {
       await recordAudit(client, {
-        ...LEDGER_ACTOR,
+        ...auditedBy(actor),
         action: "ledger_account.opened",
         target: { type: "ledger_account", id: spec.code },
         before: null,

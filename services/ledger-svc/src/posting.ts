@@ -20,7 +20,7 @@ import {
 } from "@uplifta/money";
 import { enqueue } from "@uplifta/outbox";
 import { FX_CLEARING, FX_GAIN_LOSS } from "./chart.ts";
-import { LEDGER_ACTOR } from "./audit.ts";
+import { auditedBy, type Actor } from "./audit.ts";
 import { LedgerError } from "./errors.ts";
 import { rateById } from "./fx.ts";
 
@@ -246,8 +246,9 @@ async function applyToBalances(db: Queryable, lines: readonly Line[]): Promise<v
  * Books one entry inside the caller's transaction: the entry, its lines, the
  * cached balances and the events, all or nothing. Repeating a posting returns
  * the entry already booked; a different one under the same key is refused.
+ * `actor` is who asked for it, for the audit trail.
  */
-export async function postEntry(db: Queryable, posting: Posting): Promise<Posted> {
+export async function postEntry(db: Queryable, posting: Posting, actor: Actor): Promise<Posted> {
   try {
     checkBalanced(posting.lines);
     await checkConversion(db, posting);
@@ -300,7 +301,7 @@ export async function postEntry(db: Queryable, posting: Posting): Promise<Posted
     );
     const entry = { ...posting, id, postedAt: row.posted_at };
     await recordAudit(db, {
-      ...LEDGER_ACTOR,
+      ...auditedBy(actor),
       action: "ledger_entry.posted",
       target: { type: "ledger_entry", id },
       before: null,
@@ -316,5 +317,5 @@ export async function postEntry(db: Queryable, posting: Posting): Promise<Posted
 }
 
 /** Books one entry in a transaction of its own. */
-export const post = (pool: Pool, posting: Posting): Promise<Posted> =>
-  withTransaction(pool, (client) => postEntry(client, posting));
+export const post = (pool: Pool, posting: Posting, actor: Actor): Promise<Posted> =>
+  withTransaction(pool, (client) => postEntry(client, posting, actor));

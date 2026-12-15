@@ -1,9 +1,10 @@
-// The ledger's HTTP API, for other services only. Who may call what is
-// enforced from step 1.4 (packages/auth); until then it listens on localhost.
+// The ledger's HTTP API. Only services change the books, each through its own
+// endpoints; finance and auditors read them.
+import type { Access } from "@uplifta/auth";
 import { accountCode, ledgerLines, moneyWire, uuidV7String } from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
 import { CURRENCY_CODES, isPositive, type CurrencyCode } from "@uplifta/money";
-import type { App } from "@uplifta/service";
+import { principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import { getAccount, getStatement } from "./accounts.ts";
 import { openAccounts, programmeAccounts } from "./chart.ts";
@@ -84,6 +85,19 @@ const cursor = z
     return { entryId, lineNo: Number(lineNo) };
   });
 
+/** Corrections and bank movements. Gifts arrive as events, payouts through /funds. */
+const POST_ENTRIES: Access = { services: ["recon-svc"] };
+const MOVE_PAYOUT_FUNDS: Access = { services: ["payout-svc"] };
+const OPEN_PROGRAMMES: Access = { services: ["registry-svc"] };
+const READ_BOOKS: Access = {
+  users: ["finance_maker", "finance_approver", "auditor"],
+  services: ["payout-svc", "recon-svc"],
+};
+const READ_RATES: Access = {
+  users: ["finance_maker", "finance_approver", "auditor"],
+  services: ["payout-svc"],
+};
+
 /** 201 for a new entry, 200 when the posting had been booked before. */
 const posted = { 200: entry, 201: entry };
 const answer = ({ entry: e, created }: Posted) => ({
@@ -110,27 +124,36 @@ const rateBody = (snapshot: RateSnapshot) => ({
 });
 
 export function registerRoutes(app: App, pool: Pool): void {
-  app.post("/postings", { schema: { body: posting, response: posted } }, async (request, reply) => {
-    const { body } = request;
-    // Reserved money moves only through /funds, which ends each attempt once.
-    if (body.lines.some((line) => line.account.startsWith("payout_reserved:"))) {
-      throw new LedgerError("reserved_account", "Use /funds to move reserved payout money.");
-    }
-    const { status, body: result } = answer(
-      await post(pool, {
-        sourceType: body.source_type,
-        sourceId: body.source_id,
-        postingKind: body.posting_kind,
-        fxRateId: body.fx_rate_id,
-        lines: body.lines,
-      }),
-    );
-    return reply.code(status).send(result);
-  });
+  app.post(
+    "/postings",
+    { config: { access: POST_ENTRIES }, schema: { body: posting, response: posted } },
+    async (request, reply) => {
+      const { body } = request;
+      // Reserved money moves only through /funds, which ends each attempt once.
+      if (body.lines.some((line) => line.account.startsWith("payout_reserved:"))) {
+        throw new LedgerError("reserved_account", "Use /funds to move reserved payout money.");
+      }
+      const { status, body: result } = answer(
+        await post(
+          pool,
+          {
+            sourceType: body.source_type,
+            sourceId: body.source_id,
+            postingKind: body.posting_kind,
+            fxRateId: body.fx_rate_id,
+            lines: body.lines,
+          },
+          principalOf(request),
+        ),
+      );
+      return reply.code(status).send(result);
+    },
+  );
 
   app.post(
     "/funds/reserve",
     {
+      config: { access: MOVE_PAYOUT_FUNDS },
       schema: {
         body: z.strictObject({
           reservation_id: uuidV7String,
@@ -140,13 +163,18 @@ export function registerRoutes(app: App, pool: Pool): void {
         response: posted,
       },
     },
-    async ({ body }, reply) => {
+    async (request, reply) => {
+      const { body } = request;
       const { status, body: result } = answer(
-        await reserve(pool, {
-          reservationId: body.reservation_id,
-          programmeId: body.programme_id,
-          amount: body.amount,
-        }),
+        await reserve(
+          pool,
+          {
+            reservationId: body.reservation_id,
+            programmeId: body.programme_id,
+            amount: body.amount,
+          },
+          principalOf(request),
+        ),
       );
       return reply.code(status).send(result);
     },
@@ -155,6 +183,7 @@ export function registerRoutes(app: App, pool: Pool): void {
   app.post(
     "/funds/release",
     {
+      config: { access: MOVE_PAYOUT_FUNDS },
       schema: {
         body: z.strictObject({
           attempt_id: uuidV7String,
@@ -164,13 +193,18 @@ export function registerRoutes(app: App, pool: Pool): void {
         response: posted,
       },
     },
-    async ({ body }, reply) => {
+    async (request, reply) => {
+      const { body } = request;
       const { status, body: result } = answer(
-        await release(pool, {
-          attemptId: body.attempt_id,
-          programmeId: body.programme_id,
-          amount: body.amount,
-        }),
+        await release(
+          pool,
+          {
+            attemptId: body.attempt_id,
+            programmeId: body.programme_id,
+            amount: body.amount,
+          },
+          principalOf(request),
+        ),
       );
       return reply.code(status).send(result);
     },
@@ -179,6 +213,7 @@ export function registerRoutes(app: App, pool: Pool): void {
   app.post(
     "/funds/settle",
     {
+      config: { access: MOVE_PAYOUT_FUNDS },
       schema: {
         body: z.strictObject({
           attempt_id: uuidV7String,
@@ -191,16 +226,21 @@ export function registerRoutes(app: App, pool: Pool): void {
         response: posted,
       },
     },
-    async ({ body }, reply) => {
+    async (request, reply) => {
+      const { body } = request;
       const { status, body: result } = answer(
-        await settle(pool, {
-          attemptId: body.attempt_id,
-          programmeId: body.programme_id,
-          reserved: body.reserved,
-          rail: body.rail,
-          paid: body.paid,
-          fxRateId: body.fx_rate_id,
-        }),
+        await settle(
+          pool,
+          {
+            attemptId: body.attempt_id,
+            programmeId: body.programme_id,
+            reserved: body.reserved,
+            rail: body.rail,
+            paid: body.paid,
+            fxRateId: body.fx_rate_id,
+          },
+          principalOf(request),
+        ),
       );
       return reply.code(status).send(result);
     },
@@ -210,14 +250,15 @@ export function registerRoutes(app: App, pool: Pool): void {
   app.put(
     "/programmes/:programme_id/accounts",
     {
+      config: { access: OPEN_PROGRAMMES },
       schema: {
         params: z.object({ programme_id: uuidV7String }),
         response: { 200: z.object({ accounts: z.array(account) }) },
       },
     },
-    async ({ params }) => {
-      const specs = programmeAccounts(params.programme_id);
-      await openAccounts(pool, specs);
+    async (request) => {
+      const specs = programmeAccounts(request.params.programme_id);
+      await openAccounts(pool, specs, principalOf(request));
       const accounts = await Promise.all(specs.map((spec) => getAccount(pool, spec.code)));
       return {
         accounts: accounts.map(({ normalSide, ...rest }) => ({ ...rest, normal_side: normalSide })),
@@ -229,7 +270,7 @@ export function registerRoutes(app: App, pool: Pool): void {
 
   app.get(
     "/accounts/:code",
-    { schema: { params: byCode, response: { 200: account } } },
+    { config: { access: READ_BOOKS }, schema: { params: byCode, response: { 200: account } } },
     async ({ params }) => {
       const { normalSide, ...rest } = await getAccount(pool, params.code);
       return { ...rest, normal_side: normalSide };
@@ -239,6 +280,7 @@ export function registerRoutes(app: App, pool: Pool): void {
   app.get(
     "/accounts/:code/statement",
     {
+      config: { access: READ_BOOKS },
       schema: {
         params: byCode,
         querystring: z.strictObject({
@@ -284,6 +326,7 @@ export function registerRoutes(app: App, pool: Pool): void {
   app.get(
     "/fx-rates/latest",
     {
+      config: { access: READ_RATES },
       schema: {
         querystring: z.strictObject({ from: currencyCode, to: currencyCode }),
         response: { 200: rate },
@@ -300,7 +343,10 @@ export function registerRoutes(app: App, pool: Pool): void {
 
   app.get(
     "/fx-rates/:rate_id",
-    { schema: { params: z.object({ rate_id: rateId }), response: { 200: rate } } },
+    {
+      config: { access: READ_RATES },
+      schema: { params: z.object({ rate_id: rateId }), response: { 200: rate } },
+    },
     async ({ params }) => {
       const found = await rateById(pool, params.rate_id);
       if (found === undefined) throw new LedgerError("fx_rate_not_found", "There is no such rate.");

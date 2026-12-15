@@ -20,16 +20,17 @@ export async function start(telemetry: Telemetry): Promise<void> {
       if (MODE === "fail-start") throw new Error("migration failed");
       await pool.query("SELECT 1"); // outside any request: must not create a trace
       const app = createApp({ service: "fixture-svc", version: "1", logger, checks: {} });
+      const config = { access: "public" } as const;
       const response = { 200: z.object({ n: z.number() }) };
-      app.get("/query/:id", { schema: { response } }, async () => {
+      app.get("/query/:id", { config, schema: { response } }, async () => {
         const { rows } = await pool.query<{ n: number }>("SELECT 41 + $1::int AS n", [1]);
         return { n: rows[0]?.n ?? 0 };
       });
-      app.get("/slow", { schema: { response } }, async () => {
+      app.get("/slow", { config, schema: { response } }, async () => {
         await sleep(600);
         return { n: 1 };
       });
-      app.get("/crash", { schema: { response } }, () => {
+      app.get("/crash", { config, schema: { response } }, () => {
         setImmediate(() => {
           throw new Error("bug outside a request");
         });
