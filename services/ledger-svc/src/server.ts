@@ -1,12 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
-import { runService, serviceConfig } from "@uplifta/service";
+import { runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { CHART, openAccounts } from "./chart.ts";
 import { openErApi, seededRates, snapshotRates, type FxRateProvider } from "./fx.ts";
-import { createNightly, startDaily } from "./nightly.ts";
+import { createNightly } from "./nightly.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
   outboxMigrations,

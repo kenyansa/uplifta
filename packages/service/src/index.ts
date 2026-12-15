@@ -6,6 +6,7 @@ export {
   type ReadinessCheck,
 } from "./app.ts";
 export { serviceConfig, type ServiceConfig, type ServiceConfigOptions } from "./config.ts";
+export { startDaily, untilHour } from "./daily.ts";
 export { HttpProblem } from "./problem.ts";
 export { runService, type RunOptions, type StartContext } from "./run.ts";
 export type { FieldError, ZodTypeProvider } from "./zod.ts";

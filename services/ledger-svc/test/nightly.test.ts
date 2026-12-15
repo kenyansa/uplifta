@@ -1,9 +1,9 @@
 import { createLogger } from "@uplifta/logger";
 import { Registry } from "prom-client";
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { checkBalances } from "../src/balance-check.ts";
 import type { FxRateProvider } from "../src/fx.ts";
-import { createNightly, startDaily, untilHour } from "../src/nightly.ts";
+import { createNightly } from "../src/nightly.ts";
 import { post } from "../src/posting.ts";
 import { credit, debit, posting, startLedger, type TestLedger } from "./helpers.ts";
 
@@ -98,32 +98,5 @@ describe("the nightly check", () => {
       expect.objectContaining({ level: "error", job: "fx rates", msg: "nightly job failed" }),
     );
     expect(metrics).toContain('ledger_balance_check_problems{kind="balance_mismatch"} 0');
-  });
-});
-
-describe("the daily schedule", () => {
-  it("counts to the next time it is that hour in UTC", () => {
-    const hours = (time: string) => untilHour(1, new Date(time)) / 3_600_000;
-    expect(hours("2026-12-15T00:00:00Z")).toBe(1);
-    expect(hours("2026-12-15T01:00:00Z")).toBe(24);
-    expect(hours("2026-12-31T23:30:00Z")).toBe(1.5);
-  });
-
-  it("runs at once and then every day, until stopped", async () => {
-    vi.useFakeTimers({ now: new Date("2026-12-15T13:00:00Z") });
-    try {
-      const task = vi.fn(() => Promise.resolve());
-      const daily = startDaily(1, task);
-      expect(task).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(12 * 3_600_000);
-      expect(task).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(24 * 3_600_000);
-      expect(task).toHaveBeenCalledTimes(3);
-      await daily.stop();
-      await vi.advanceTimersByTimeAsync(48 * 3_600_000);
-      expect(task).toHaveBeenCalledTimes(3);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
