@@ -422,7 +422,7 @@ Logo variants in use: **Primary** (`uplifta-logo-full.svg`) and **Symbol** (`upl
 | `amber` | `#F0A65A` | Attention indicators, selected impact highlights |
 | `danger` | `#B42318` | Errors, failed payments and destructive buttons (delete, reject, reverse). Not part of the brand board; added because an app needs an error colour and amber already means "attention" (D13) |
 
-**Contrast rules (WCAG 2.1 AA):** lime is a background, never a text colour on ivory/white; text on lime is `forest`. Lime and sage text are fine on `forest`. Never rely on colour alone for status (pair with icon + label).
+**Contrast rules (WCAG 2.1 AA):** lime is a background, never a text colour on ivory/white; text on lime is `forest`. Lime text is fine on `forest` (9.8:1); sage is not (2.5:1). Never rely on colour alone for status (pair with icon + label).
 
 ### 11.3 Typography
 
