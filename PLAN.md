@@ -1,6 +1,6 @@
 # Uplifta — Build Plan
 
-This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps. The spec says **what** and **why**; this file says **in what order** and **how we know a step is done**.
+This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) into ordered, checkable steps. The spec says **what** and **why**; this file says **in what order** and **how we know a step is done**.
 
 ## How to use this plan
 
@@ -9,7 +9,7 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 - Steps marked **[YOU]** need the project owner (sign-ups, keys, decisions). Claude prepares everything around them and says exactly what is needed.
 - If a step reveals that the spec is wrong or incomplete: stop, propose the change, and update CLAUDE.md (decisions log) only after agreement.
 - If time runs short, cut from the **latest phase first**. Never cut the money-safety rules (CLAUDE.md §5).
-- §-references (e.g. §5.2) point to sections of CLAUDE.md.
+- §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
 **Next step:** 1.1 (0.10 still waits for Airtel and Africa's Talking)
@@ -84,42 +84,52 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 **Done when:** a test donation is booked once, balanced, and visible in the audit chain.
 
 ### ☐ 1.1 Ledger schema
+- **Read:** `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** `ledger-svc` migrations: `accounts`, `journal_entries`, `journal_lines`, `account_balances`, `fx_rates`; unique `(source_type, source_id, posting_kind)`; **deferred constraint trigger** that rejects an entry whose lines don't balance per currency; trigger rejecting `UPDATE`/`DELETE` on entries and lines; DB role with only the needed grants.
 - **Prove:** SQL-level tests: an unbalanced entry fails to commit; an update or delete fails; a duplicate posting key is rejected.
 
 ### ☐ 1.2 Ledger service API
+- **Read:** `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** internal endpoints: create posting (idempotent), reserve / release / settle funds, get balances, account statement; chart of accounts seed (§7 LED-2); FX module: rate snapshots with `rate_id` (seeded rates plus an optional provider adapter); nightly balance check job.
 - **Prove:** property test: any random sequence of valid postings keeps the books balanced; concurrency test: 50 parallel reservations against one fund never overdraw it; the nightly check finds a deliberately corrupted cached balance.
 
 ### ☐ 1.3 Audit service (Uplifta Trace backend)
+- **Read:** `docs/spec/05-cross-cutting.md`, `docs/spec/12-events.md`
 - **Build:** `audit-svc` consumes `audit.events`; writes hash-chained rows (§5.6); `GET /audit/verify` walks the chain; daily anchor job (local file now, S3 Object Lock later); `packages/audit-client` so every service emits audit events through the outbox.
 - **Prove:** editing any row directly in the DB makes verify report the exact row; replaying the same event twice adds one row.
 
 ### ☐ 1.4 Auth
+- **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** Keycloak realm (roles from §5.4, MFA for staff, test user per role); `packages/auth` with JWT verification, role + attribute checks, service-to-service tokens.
 - **Prove:** tests: each role can call only its allowed endpoints; a service token can't be used as a user; expired tokens fail.
 
 ### ☐ 1.5 API gateway
+- **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** routing to services; authN; rate limits in Redis (per IP, per principal); **Idempotency-Key store** (§5.2); trace ID creation; CORS, CSP and security headers.
 - **Prove:** same key + same body returns the stored response without hitting the service; same key + different body returns 422; two simultaneous requests with one key → one executes, the other waits or gets 409.
 
 ### ☐ 1.6 Donations with PayPal
+- **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`, `docs/spec/12-events.md`
 - **Build:** `donation-svc`: `PaymentGateway` interface; PayPal adapter (Orders API, hosted card fields, webhooks with signature check); donation state machine (§6.2); monthly gifts by charging a saved card; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
 - **Prove:** with PayPal's sandbox test cards: success, decline, 3-D Secure, refund and dispute all end in the right state and the right ledger entries; replaying a webhook 5 times books once; a real sandbox webhook arrives through `npm run tunnel`.
 
 ### ☐ 1.7 M-Pesa donations (Daraja C2B STK push)
+- **Read:** `docs/spec/06-donations.md`, `docs/spec/08-payouts.md`
 - **Build:** Daraja adapter for STK push behind the same `PaymentGateway` interface; callback handling and status query.
 - **Prove:** a sandbox STK push for KES ends as `succeeded` and is booked once; a missing callback is resolved by status query.
 
 ### ☐ 1.8 Allocation to programmes
+- **Read:** `docs/spec/07-ledger.md`, `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** programme fund accounts; allocation of unallocated donations to programmes at a locked FX rate; restricted gifts auto-allocate to their programme; admin endpoint for manual allocation (finance roles only, audited).
 - **Prove:** a GBP gift restricted to Malawi lands in the Malawi programme fund in USD reporting terms with the rate ID recorded; rounding goes to `fx_rounding`; totals reconcile.
 
 ### ☐ 1.9 Uplifta Connect (donor web)
+- **Read:** `docs/spec/06-donations.md`, `docs/spec/02-product.md`, `docs/spec/11-brand.md`
 - **Build:** `connect-web`: landing (styled per CLAUDE.md §11), give flow (amount, currency picker, one-off/monthly, restriction), PayPal card fields, M-Pesa for KES, thank-you + receipt, donor sign-in by magic link, giving history, manage monthly gift. `notify-svc` v1: receipt emails (Mailpit locally).
 - **Prove:** Playwright: full give flow with a test card; double-clicking "Donate" charges once; receipt email arrives; pages pass an axe accessibility scan; mobile layout checked at 375 px.
 
 ### ☐ 1.10 Donor risk rules v1
+- **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** `risk-svc` with a rules engine; donor rules: velocity by IP / card fingerprint / email, card-testing pattern, large-gift sanctions check against a mock list.
 - **Prove:** a simulated card-testing burst is blocked; normal donors pass; risk decisions are audited.
 
@@ -130,46 +140,57 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 **Done when:** a batch is approved by two people and paid, with no duplicates under chaos tests.
 
 ### ☐ 2.1 Vault service
+- **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** `vault-svc`: tokenise / detokenise; AES-256-GCM envelope encryption with keys wrapped by Vault transit; keyed HMAC blind index for lookups; allow-list of callers per field (§5.5); every detokenisation audited.
 - **Prove:** stored rows contain no readable PII; a caller not on the allow-list is refused; blind-index lookup finds a match without decrypting; key rotation re-wraps data keys.
 
 ### ☐ 2.2 Registry, minimal
+- **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** `registry-svc` with programmes, cycles, beneficiaries (tokens only) and payout instruments, plus a seed script, so payouts can be built before full KYB in Phase 3.
 - **Prove:** seed creates two programmes (Kenya, Malawi) with approved beneficiaries.
 
 ### ☐ 2.3 Payout batches with maker-checker
+- **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`
 - **Build:** `payout-svc`: create batch from a programme cycle; risk screen; approvals with separation of duties (maker ≠ checker; two approvers above a threshold; admins can't approve); funding by ledger reservation; batch state machine (§8.1).
 - **Prove:** tests for every SoD rule; approving twice is harmless; a batch larger than the fund balance can't be funded.
 
 ### ☐ 2.4 Rails package and simulator
+- **Read:** `docs/spec/08-payouts.md`
 - **Build:** `packages/rails` with the `PayoutRail` interface (§8.4); `rail-simulator` service imitating each rail's API shape, with chaos settings: latency, timeout after acceptance, duplicate callbacks, out-of-order callbacks, insufficient float, wrong account name, statement generation.
 - **Prove:** contract tests run the same suite against each simulated rail.
 
 ### ☐ 2.5 Payout saga
+- **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** transfer + `transfer_attempts` tables; saga state machine (§8.2) persisted; RabbitMQ topology: one queue per rail, delayed-retry queues, DLQs; per-rail rate limiter in Redis; dispatcher workers using `SKIP LOCKED`; kill switches per programme / country / rail.
 - **Prove:** unique `(beneficiary_id, programme_cycle_id)` blocks a second payout; flipping a kill switch stops new dispatches within seconds while in-flight sagas finish.
 
 ### ☐ 2.6 Unknown-outcome handling
+- **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** timeout sweeper; `UNKNOWN` state; status query before any retry; retry reuses the business reference; `MANUAL_REVIEW` queue after the window.
 - **Prove:** simulator "timeout after acceptance" → no second payment, transfer ends `CONFIRMED` after the status query; "really failed" → exactly one retry succeeds.
 
 ### ☐ 2.7 M-Pesa B2C adapter (Daraja sandbox)
+- **Read:** `docs/spec/08-payouts.md`
 - **Build:** OAuth token caching; security credential from the sandbox certificate; B2C request with result and queue-timeout URLs; result callback parsing; Transaction Status query (also asynchronous, via callback); account name from the result where available.
 - **Prove:** sandbox payout to a Daraja test number ends `CONFIRMED`; a duplicated callback books once.
 
 ### ☐ 2.8 MTN MoMo Disbursements adapter (sandbox)
+- **Read:** `docs/spec/08-payouts.md`
 - **Build:** API user/key provisioning script; token caching; transfer with our `X-Reference-Id`; status polling (`GET transfer/{referenceId}`); account-holder check; sandbox currency mapping if the sandbox only accepts a test currency (record in `docs/sandboxes.md`).
 - **Prove:** sandbox transfers using MTN's test numbers reach success, failure and pending outcomes, and each is handled correctly.
 
 ### ☐ 2.9 Booking outcomes and notifying beneficiaries
+- **Read:** `docs/spec/08-payouts.md`, `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** ledger postings for settle / release; `notify-svc` SMS through the Africa's Talking sandbox (detokenises phone at send time only); message templates in English and Swahili.
 - **Prove:** a paid transfer moves funds `payout_reserved → rail_float` once; the SMS appears in the Africa's Talking simulator; logs contain no phone numbers.
 
 ### ☐ 2.10 Uplifta Admin shell: Pay and Trace
+- **Read:** `docs/spec/02-product.md`, `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/11-brand.md`
 - **Build:** `admin-web` with sign-in, role-based navigation for all modules (§2), and the first modules: **Programmes** (list/detail), **Pay** (batches, create, approve, transfer tracker with attempt history, manual review queue, kill switches), **Trace** (audit log viewer, chain verify button, ledger explorer).
 - **Prove:** Playwright: maker creates, checker approves, transfers progress live; a maker can't see the approve button for their own batch, and the API refuses it anyway.
 
 ### ☐ 2.11 Chaos suite
+- **Read:** `docs/spec/08-payouts.md`, `docs/spec/13-targets.md`
 - **Build:** `npm run test:chaos`: runs batches against the simulator with every chaos setting on, and kills services (payout, ledger, relay, RabbitMQ consumer) mid-batch.
 - **Prove:** after every scenario: **zero double payments**, ledger balanced, every transfer in a final state or `MANUAL_REVIEW`, audit chain verifies. A 100,000-transfer batch completes within rail limits (§8.1 EGR-7).
 
@@ -183,34 +204,42 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 **Done when:** a beneficiary enrolled offline syncs, is deduplicated, verified and paid.
 
 ### ☐ 3.1 Registry, full
+- **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** census (target areas as H3 cells, households); beneficiary lifecycle state machine (§9.1); consent records; payout instrument registered via an **independent agent** (agent ID required; no staff entry path); optimistic locking; programme templates for emergency mode.
 - **Prove:** tests: a non-censused enrollment is flagged for review; staff can't set a payout number; illegal state transitions are refused.
 
 ### ☐ 3.2 Verification (Uplifta Verify)
+- **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** mock national ID registries per country in the simulator; verification queue; enroller ≠ verifier; wallet name match (fuzzy) where the rail supports lookup; back-check tasks: random sample + all flagged.
 - **Prove:** an enroller can't verify their own record; a name mismatch below threshold holds the beneficiary; sample rate is configurable per programme.
 
 ### ☐ 3.3 Deduplication
+- **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** exact match via blind index (national ID, phone); fuzzy candidates with `pg_trgm`, scored with Jaro-Winkler/Levenshtein on normalised names, date-of-birth window and neighbouring H3 cells; thresholds → auto-flag / human review; shared phone or agent counts.
 - **Prove:** a test set with known duplicates (name order swapped, spelling variants, same phone) is caught; a precision/recall report is printed.
 
 ### ☐ 3.4 Eligibility rules
+- **Read:** `docs/spec/09-beneficiaries.md`
 - **Build:** versioned JSON rule sets per programme; evaluator that stores which rules passed and the version.
 - **Prove:** changing the rule set creates a new version and doesn't change past decisions; explanations show in the API.
 
 ### ☐ 3.5 Fraud and insider-risk signals
+- **Read:** `docs/spec/09-beneficiaries.md`
 - **Build:** `risk-svc` beneficiary and officer rules (§9.4); fraud case workflow (open, investigate, confirm, close); fraud-loss-rate metric.
 - **Prove:** the planted insider pattern in test data (one officer, identical GPS points, shared agent) raises a case; confirmed fraud updates the metric.
 
 ### ☐ 3.6 Uplifta Field app (offline)
+- **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/11-brand.md`
 - **Build:** `field-app` PWA: install, service worker, IndexedDB with WebCrypto encryption unlocked by PIN, wipe after failed attempts; assignments download; census and enrollment forms; consent capture; photo capture (compressed); sync status always visible; brand styling; English + Swahili.
 - **Prove:** with the network off, an officer completes census and enrollment for several households; data survives an app restart; initial JS is under 300 KB gzipped; works in a low-end Android emulator profile.
 
 ### ☐ 3.7 Two-way sync
+- **Read:** `docs/spec/09-beneficiaries.md`
 - **Build:** device registration and keys; signed, batched, resumable uploads with client UUIDs; chunked photo uploads; down-sync by per-device cursor (assignments, config, status of the officer's records); conflicts become review tasks; device revocation and quarantine.
 - **Prove:** 200 households enrolled offline sync with no loss or duplicates; a sync cut halfway resumes cleanly; the same record edited on two devices creates a conflict task; a revoked device's records are quarantined.
 
 ### ☐ 3.8 Admin modules: Registry and Verify
+- **Read:** `docs/spec/02-product.md`, `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/11-brand.md`
 - **Build:** Beneficiary Registry (search, profile with masked PII, reveal-with-reason, history), Verify (queues, dedup review side by side, back-check outcomes, fraud cases), Programmes (templates, target areas on a map, eligibility rules).
 - **Prove:** Playwright through the KYB flow; every reveal is in the audit log.
 
@@ -221,22 +250,27 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 **Done when:** recon matches a day's statements and dashboards show live figures.
 
 ### ☐ 4.1 Reconciliation
+- **Read:** `docs/spec/08-payouts.md`, `docs/spec/07-ledger.md`
 - **Build:** `recon-svc`: statement ingest per rail (simulator-generated, plus statements built from sandbox callbacks); 3-way match (§8.5); exception cases with owner, SLA and audited resolution (ledger adjustment through approval); Pay → Reconciliation screen.
 - **Prove:** seeded mismatches of each type are found; a clean day matches 100%; resolving an exception with an adjustment keeps the ledger balanced.
 
 ### ☐ 4.2 More rails
+- **Read:** `docs/spec/08-payouts.md`
 - **Build:** Airtel Africa adapter (Kenya, Uganda, Tanzania, Malawi); Vodacom M-Pesa Tanzania adapter; simulator-backed rails: TNM Mpamba (Malawi), Orange Money (Botswana), bank transfers (Kenya, Botswana).
 - **Prove:** the shared contract test suite passes for every rail; each sandbox-backed rail completes one real sandbox payout.
 
 ### ☐ 4.3 Beneficiary channel: USSD and SMS
+- **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/02-product.md`
 - **Build:** Africa's Talking USSD menu: check status, last payment, raise a grievance; grievance workflow (can freeze payouts; staff-misconduct reports go to a restricted queue); Admin grievance screens.
 - **Prove:** in the Africa's Talking simulator, a beneficiary checks their last payment and files a grievance that appears in Admin and freezes their next payout.
 
 ### ☐ 4.4 Uplifta Insights
+- **Read:** `docs/spec/10-insights.md`, `docs/spec/12-events.md`, `docs/spec/11-brand.md`
 - **Build:** `insights-svc` read models from Kafka (rebuildable by replay); staff dashboards (§10); public impact page in Connect with small counts suppressed; donor "where my gift went" view.
 - **Prove:** dashboards match ledger totals; dropping and replaying the read models gives the same numbers.
 
 ### ☐ 4.5 Operations dashboards
+- **Read:** `docs/spec/13-targets.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** Grafana: payout success by rail, queue depth, DLQ size, saga state counts, recon match rate, error rates; alert rules.
 - **Prove:** a chaos run shows up clearly on the dashboards and fires the right alerts.
 
@@ -247,27 +281,33 @@ This plan turns [CLAUDE.md](CLAUDE.md) (the spec) into ordered, checkable steps.
 **Done when:** `npm run aws:up` serves the demo and the demo script runs start to finish.
 
 ### ☐ 5.1 Demo seed
+- **Read:** `docs/spec/15-demo.md`
 - **Build:** `npm run seed:demo`: programmes "Kenya – Siaya pilot" and "Malawi – Emergency response", ~500 censused households, donors in several currencies, planted duplicates and one insider-fraud pattern.
 - **Prove:** a fresh environment seeds in under 2 minutes and the demo script works on it.
 
 ### ☐ 5.2 AWS `demo` profile
+- **Read:** `docs/spec/14-deployment.md`
 - **Build:** Terraform for §14.2 demo profile: S3 + CloudFront for the three apps, one EC2 instance running the Compose stack behind Caddy, SSM parameters, one KMS key, S3 Object Lock bucket for audit anchors, AWS Budgets alerts at $5 and $10, auto-stop Lambda after 4 hours, "demo is asleep" page; `npm run aws:up` / `aws:down`.
 - **Prove:** `aws:up` brings the demo online from stopped; `aws:down` stops it; the budget alerts exist; no NAT gateway, load balancer or unattached Elastic IP in the account.
 - **[YOU]:** AWS account and credentials; approve the first `terraform apply`.
 
 ### ☐ 5.3 AWS `production-shape` profile
+- **Read:** `docs/spec/14-deployment.md`
 - **Build:** Terraform for ECS Fargate, RDS, MSK Serverless, Amazon MQ, ElastiCache, Cognito, Secrets Manager.
 - **Prove:** `terraform validate` and `terraform plan` succeed. Apply only if the owner chooses, briefly, then destroy.
 
 ### ☐ 5.4 Deploy pipeline
+- **Read:** `docs/spec/14-deployment.md`
 - **Build:** GitHub Actions with OIDC to AWS: build images, push to ECR, upload web apps, update the EC2 stack.
 - **Prove:** merging to `main` deploys to the demo profile.
 
 ### ☐ 5.5 Security pass
+- **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** `docs/threat-model.md` (STRIDE per service); ASVS L2 checklist with status; dependency and secret scans; review of all separation-of-duties tests; check that logs and events contain no PII.
 - **Prove:** no high-severity findings left open without a written reason.
 
 ### ☐ 5.6 Docs and recording
+- **Read:** `docs/spec/15-demo.md`, `docs/spec/14-deployment.md`
 - **Build:** README with screenshots and a one-command start; `docs/architecture.md` with diagrams; ADRs up to date; runbooks (stuck batch, DLQ growth, recon exception, rotating keys); final `docs/demo-script.md`; a 5–10 minute recording.
 - **Prove:** someone new can run the demo locally from the README alone.
 
