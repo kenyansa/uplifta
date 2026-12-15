@@ -11,14 +11,7 @@ import {
   type KeycloakAdmin,
   type Tokens,
 } from "../../../../scripts/lib/keycloak.ts";
-import {
-  ROLES,
-  STAFF_ROLES,
-  createAuthenticator,
-  parsePublicKeys,
-  type Role,
-} from "../../src/index.ts";
-import { createTestAuth } from "../../src/testing.ts";
+import { ROLES, STAFF_ROLES, createEdgeAuthenticator, type Role } from "../../src/index.ts";
 
 const infra = join(import.meta.dirname, "../../../../infra");
 const realmFile = readFileSync(join(infra, "keycloak/uplifta-realm.json"), "utf8");
@@ -80,15 +73,12 @@ const enter = (client: AppName, username: string, otpSecret: string | null = sec
     waitForNextCode: otpSecret === secrets.otpSecret,
   });
 const userOf = (role: Role) => role.replaceAll("_", "-");
-const check = async (token: string) => {
-  const { publicKeys } = await createTestAuth();
-  return createAuthenticator({
-    service: "ledger-svc",
+/** The gateway's own check. */
+const check = (token: string) =>
+  createEdgeAuthenticator({
     issuer,
     userKeys: new URL(`${issuer}/protocol/openid-connect/certs`),
-    serviceKeys: parsePublicKeys(publicKeys),
   })(token);
-};
 const claims = (token: string) =>
   JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as Record<
     string,
@@ -143,7 +133,7 @@ describe("signing in", () => {
 describe("the apps", () => {
   it("carry only the roles their users need there", async () => {
     const rolesAt = async (app: AppName, user: string) =>
-      check((await enter(app, user)).access_token).then((p) => (p.type === "user" ? p.roles : []));
+      check((await enter(app, user)).access_token).then((user) => user.roles);
     expect(await rolesAt("connect-web", "finance-approver")).toEqual([]);
     expect(await rolesAt("field-app", "programme-manager")).toEqual([]);
     expect(await rolesAt("field-app", "field-officer")).toEqual(["field_officer"]);

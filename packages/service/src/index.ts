@@ -9,8 +9,8 @@ export {
 export {
   authenticatorFor,
   serviceConfig,
+  servicePrivateKey,
   serviceTokens,
-  type AuthSettings,
   type ServiceConfig,
   type ServiceConfigOptions,
 } from "./config.ts";

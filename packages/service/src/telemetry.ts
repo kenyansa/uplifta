@@ -11,13 +11,29 @@ export type { Telemetry } from "@uplifta/logger/telemetry";
 const UNTRACED = new Set(["/health", "/ready", "/metrics"]);
 
 /** Traces incoming HTTP, outgoing HTTP and fetch, and Postgres; ships logs. */
-export function startServiceTelemetry(options: { service: string; version?: string }): Telemetry {
+export function startServiceTelemetry(options: {
+  service: string;
+  version?: string;
+  /**
+   * For the gateway: every request starts a trace of its own. Outsiders could
+   * otherwise choose its id, which the audit trail records.
+   */
+  startsTraces?: boolean;
+}): Telemetry {
+  const { startsTraces = false, ...rest } = options;
   return startTelemetry({
-    ...options,
+    ...rest,
     instrumentations: [
       new HttpInstrumentation({
-        ignoreIncomingRequestHook: (request) =>
-          UNTRACED.has((request.url ?? "").replace(/\?.*$/s, "")),
+        // Called before the trace headers are read.
+        ignoreIncomingRequestHook: (request) => {
+          if (startsTraces) {
+            for (const name of ["traceparent", "tracestate", "baggage"]) {
+              Reflect.deleteProperty(request.headers, name);
+            }
+          }
+          return UNTRACED.has((request.url ?? "").replace(/\?.*$/s, ""));
+        },
       }),
       new UndiciInstrumentation(),
       // Only inside a trace: the outbox relay polls several times a second,

@@ -20,13 +20,17 @@ export {
   type StaffRole,
   type UserPrincipal,
 } from "./principal.ts";
-export { createServiceTokens } from "./service-token.ts";
+export { createServiceTokens, createUserContexts } from "./service-token.ts";
 export {
-  MAX_SERVICE_TOKEN_SECONDS,
+  EDGE,
+  MAX_INTERNAL_TOKEN_SECONDS,
   SERVICE_TOKEN_TYPE,
   USER_AUDIENCE,
+  USER_CONTEXT_TYPE,
   USER_TOKEN_TYPE,
   createAuthenticator,
+  createEdgeAuthenticator,
   type Authenticate,
   type AuthenticatorOptions,
+  type EdgeAuthenticatorOptions,
 } from "./verify.ts";

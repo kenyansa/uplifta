@@ -13,7 +13,6 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
   await createTopics(brokers, ["ledger.entries", "audit.events"]);
   const { url, ownerUrl } = await createOwnedTestDatabase(inject("pgUrl"), "ledger_svc");
   const auth = await createTestAuth();
-  const keys = await auth.serveKeys();
   const service = spawn(
     process.execPath,
     ["--conditions=@uplifta/source", fileURLToPath(new URL("../src/main.ts", import.meta.url))],
@@ -23,7 +22,7 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
         PORT: "0",
         DATABASE_URL: url,
         DATABASE_OWNER_URL: ownerUrl,
-        ...keys.env,
+        SERVICE_PUBLIC_KEYS: auth.publicKeys,
         KAFKA_BROKERS: brokers.join(","),
         // Nothing listens here: telemetry must not be needed to run.
         OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1",
@@ -81,6 +80,5 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
     expect(code, output).toBe(0);
   } finally {
     service.kill("SIGKILL");
-    keys.close();
   }
 });

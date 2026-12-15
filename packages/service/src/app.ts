@@ -41,6 +41,14 @@ export interface AppOptions {
   checks: Record<string, ReadinessCheck>;
   /** Says who sent a token (`authenticatorFor`). Without it, every route must be public. */
   authenticate?: Authenticate;
+  /**
+   * Runs before a caller is checked, on every request but probes: for the
+   * gateway's limits and headers. To answer the request itself, it sends the
+   * reply and returns it.
+   */
+  beforeAccess?: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+  /** Addresses of proxies whose X-Forwarded-For is believed. Default none. */
+  trustedProxies?: readonly string[];
   /** A check slower than this counts as failed. Default 2 s. */
   checkTimeoutMs?: number;
 }
@@ -100,6 +108,7 @@ export function createApp(options: AppOptions): App {
 
   const base = fastify({
     loggerInstance: logger,
+    trustProxy: options.trustedProxies === undefined ? false : [...options.trustedProxies],
     // Requests are logged below, by route pattern instead of raw URL.
     logController: new ServiceLogController({
       disableRequestLogging: true,
@@ -143,6 +152,12 @@ export function createApp(options: AppOptions): App {
       .setAttributes({ "http.route": routeOf(request), "uplifta.request_id": request.id });
     done();
   });
+  const { beforeAccess } = options;
+  if (beforeAccess !== undefined) {
+    base.addHook("onRequest", async (request, reply) =>
+      OPERATIONAL_PATHS.has(routeOf(request)) ? undefined : beforeAccess(request, reply),
+    );
+  }
   // Before the body is read: a caller who is refused learns nothing else.
   base.decorateRequest("principal", null);
   base.addHook("onRequest", (request, reply) => checkAccess(request, reply, options.authenticate));

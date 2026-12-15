@@ -6,8 +6,14 @@ import type { AddressInfo } from "node:net";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JSONWebKeySet } from "jose";
 import { formatPublicKeys, generateServiceKey, parsePrivateKey, parsePublicKeys } from "./keys.ts";
 import { ROLES, SERVICE_NAMES, isStaffRole, type Role, type ServiceName } from "./principal.ts";
-import { createServiceTokens } from "./service-token.ts";
-import { USER_AUDIENCE, USER_TOKEN_TYPE, createAuthenticator } from "./verify.ts";
+import { createServiceTokens, createUserContexts } from "./service-token.ts";
+import {
+  EDGE,
+  USER_AUDIENCE,
+  USER_TOKEN_TYPE,
+  createAuthenticator,
+  createEdgeAuthenticator,
+} from "./verify.ts";
 
 export interface TestUser {
   id?: string;
@@ -32,13 +38,20 @@ export async function createTestAuth(issuer = "https://id.uplifta.test/realms/up
     publicKeys,
     /** The real check, as `service` would run it. */
     authenticatorOf: (service: ServiceName) =>
-      createAuthenticator({
-        service,
-        issuer,
-        userKeys: createLocalJWKSet(jwks),
-        serviceKeys: parsePublicKeys(publicKeys),
-      }),
-    /** A user's access token, like the ones the Keycloak realm gives. */
+      createAuthenticator({ service, serviceKeys: parsePublicKeys(publicKeys) }),
+    /** The gateway's check of users' own tokens. */
+    edge: createEdgeAuthenticator({ issuer, userKeys: createLocalJWKSet(jwks) }),
+    privateKeyOf: (service: ServiceName) => serviceKeys.get(service) ?? "",
+    /** A user as the gateway passes them on to `to`. */
+    userContext: (
+      { id = "test-user", roles, countries = [], programmes = [] }: Omit<TestUser, "claims">,
+      to: ServiceName,
+    ) =>
+      createUserContexts({ privateKey: parsePrivateKey(serviceKeys.get(EDGE) ?? "") }).for(
+        { type: "user", id, roles, countries, programmes },
+        to,
+      ),
+    /** A user's access token, like the ones the Keycloak realm gives. Only the gateway takes it. */
     userToken: ({ id = "test-user", roles, countries = [], programmes = [], claims }: TestUser) => {
       const now = Math.floor(Date.now() / 1000);
       return new SignJWT({
@@ -96,7 +109,8 @@ export async function whoMayCall(
   };
   const users: Role[] = [];
   for (const role of ROLES) {
-    const token = await auth.userToken({ roles: [role], countries: ["*"], programmes: ["*"] });
+    const user = { roles: [role], countries: ["*"], programmes: ["*"] };
+    const token = await auth.userContext(user, service);
     if (await passes(token)) users.push(role);
   }
   const services: ServiceName[] = [];

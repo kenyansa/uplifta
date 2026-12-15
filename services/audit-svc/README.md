@@ -16,7 +16,7 @@ npm test -- --project audit-svc     # needs Docker
 | `/metrics`          | Prometheus metrics                                              |
 | `GET /audit/verify` | walks the whole chain and names the first break                 |
 
-Only the `auditor` role may call `/audit/verify`; `npm run -s token -- auditor` prints a token for trying it.
+Only the `auditor` role may call `/audit/verify`; from outside it is `GET /api/audit/verify` on the gateway.
 
 ## How it works
 

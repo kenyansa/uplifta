@@ -1,4 +1,4 @@
-import { AuthError } from "@uplifta/auth";
+import { AuthError, type ServiceName } from "@uplifta/auth";
 import { createTestAuth } from "@uplifta/auth/testing";
 import { createLogger } from "@uplifta/logger";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -58,8 +58,12 @@ const send = (
     payload,
     headers: authorization === undefined ? {} : { authorization },
   });
-const verifier = (claims = {}) =>
-  auth.userToken({ id: "v-1", roles: ["verifier"], countries: ["KE"], claims });
+const guarded = {
+  config: { access: { users: ["auditor"] as const } },
+  schema: { response: { 200: z.object({}) } },
+};
+const verifier = (to: ServiceName = "registry-svc") =>
+  auth.userContext({ id: "v-1", roles: ["verifier"], countries: ["KE"] }, to);
 
 describe("a protected route", () => {
   it("answers callers it names, and knows who they are", async () => {
@@ -82,13 +86,16 @@ describe("a protected route", () => {
   });
 
   it("says when a token has expired, so the app can refresh it", async () => {
-    const response = await send(`Bearer ${await verifier({ exp: 1_700_000_000, iat: 1 })}`);
+    const expired = build(() => Promise.reject(new AuthError("token_expired", "old")));
+    expired.get("/x", guarded, () => ({}));
+    const response = await expired.inject({ url: "/x", headers: { authorization: "Bearer x" } });
     expect(response.statusCode).toBe(401);
     expect(response.json()).toMatchObject({ code: "token_expired" });
+    await expired.close();
   });
 
   it("answers 403 to a caller it does not name", async () => {
-    const admin = await auth.userToken({ roles: ["admin"], countries: ["*"] });
+    const admin = await auth.userContext({ roles: ["admin"], countries: ["*"] }, "registry-svc");
     const recon = await auth.serviceToken("recon-svc", "registry-svc");
     for (const token of [admin, recon]) {
       const response = await send(`Bearer ${token}`);
@@ -107,11 +114,7 @@ describe("a protected route", () => {
 
   it("fails closed with 503 when tokens cannot be checked", async () => {
     const down = build(() => Promise.reject(new AuthError("auth_unavailable", "keys are down")));
-    down.get(
-      "/x",
-      { config: { access: { users: ["auditor"] } }, schema: { response: { 200: z.object({}) } } },
-      () => ({}),
-    );
+    down.get("/x", guarded, () => ({}));
     const response = await down.inject({ url: "/x", headers: { authorization: "Bearer x" } });
     expect(response.statusCode).toBe(503);
     expect(response.body).not.toContain("keys are down");
@@ -120,7 +123,7 @@ describe("a protected route", () => {
 
   it("never logs a token", async () => {
     const good = await verifier();
-    const bad = await verifier({ aud: "other" });
+    const bad = await verifier("vault-svc");
     await send(`Bearer ${good}`);
     await send(`Bearer ${bad}`);
     expect(lines.join()).toContain("token refused");

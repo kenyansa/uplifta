@@ -8,14 +8,6 @@ import {
 } from "@uplifta/auth";
 import { z } from "zod";
 
-/** What a service needs to check its callers' tokens. Nothing here is secret. */
-export interface AuthSettings {
-  /** The identity provider, as in its tokens' `iss`. */
-  issuer: string;
-  jwksUrl: string;
-  servicePublicKeys: string;
-}
-
 export interface ServiceConfig {
   service: ServiceName;
   version: string;
@@ -25,7 +17,8 @@ export interface ServiceConfig {
   /** Use only for migrations. The same as databaseUrl unless `separateOwner` is set. */
   migrationUrl: string;
   kafkaBrokers: string[];
-  auth: AuthSettings;
+  /** Every service's public key, to check callers with. */
+  servicePublicKeys: string;
 }
 
 export interface ServiceConfigOptions {
@@ -39,8 +32,6 @@ export interface ServiceConfigOptions {
   separateOwner?: boolean;
   env?: NodeJS.ProcessEnv;
 }
-
-const LOCAL_ISSUER = "http://localhost:8180/realms/uplifta";
 
 const optional = z
   .string()
@@ -70,8 +61,6 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
       DATABASE_URL: optional,
       DATABASE_OWNER_URL: optional,
       KAFKA_BROKERS: optional,
-      AUTH_ISSUER: optional,
-      AUTH_JWKS_URL: optional,
       SERVICE_PUBLIC_KEYS: optional,
     })
     .safeParse(env);
@@ -97,7 +86,6 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
     );
   }
   if (values.KAFKA_BROKERS === undefined && production) missing.push("KAFKA_BROKERS");
-  if (values.AUTH_ISSUER === undefined && production) missing.push("AUTH_ISSUER");
   const servicePublicKeys = values.SERVICE_PUBLIC_KEYS;
   if (servicePublicKeys === undefined) missing.push("SERVICE_PUBLIC_KEYS");
   if (missing.length > 0 || servicePublicKeys === undefined) {
@@ -107,7 +95,6 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
 
   const localUrl = (user: string, secret: string) =>
     `postgres://${user}:${encodeURIComponent(secret)}@127.0.0.1:55432/${role}`;
-  const issuer = values.AUTH_ISSUER ?? LOCAL_ISSUER;
   const databaseUrl = values.DATABASE_URL ?? localUrl(role, password);
 
   return {
@@ -121,37 +108,26 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
       ? (values.DATABASE_OWNER_URL ?? localUrl(`${role}_owner`, ownerPassword))
       : databaseUrl,
     kafkaBrokers: (values.KAFKA_BROKERS ?? "127.0.0.1:19092").split(",").map((b) => b.trim()),
-    auth: {
-      issuer,
-      // Set it where the service reaches the provider at another address.
-      jwksUrl: values.AUTH_JWKS_URL ?? `${issuer}/protocol/openid-connect/certs`,
-      servicePublicKeys,
-    },
+    servicePublicKeys,
   };
 }
 
-/** Checks tokens sent to this service: pass it to `createApp`. */
-export function authenticatorFor({ service, auth }: ServiceConfig): Authenticate {
-  return createAuthenticator({
-    service,
-    issuer: auth.issuer,
-    userKeys: new URL(auth.jwksUrl),
-    serviceKeys: parsePublicKeys(auth.servicePublicKeys),
-  });
-}
+/** Checks the tokens sent to this service: pass it to `createApp`. */
+export const authenticatorFor = ({ service, servicePublicKeys }: ServiceConfig): Authenticate =>
+  createAuthenticator({ service, serviceKeys: parsePublicKeys(servicePublicKeys) });
 
-/**
- * Makes the tokens this service calls others with, from its private key:
- * SERVICE_PRIVATE_KEY, or locally its own entry in .env. Only services that
- * call others need one.
- */
-export function serviceTokens(
+/** A service's private key: SERVICE_PRIVATE_KEY, or locally its own entry in .env. */
+export function servicePrivateKey(
   service: ServiceName,
   env: NodeJS.ProcessEnv = process.env,
-): ReturnType<typeof createServiceTokens> {
+): ReturnType<typeof parsePrivateKey> {
   const local = `SERVICE_PRIVATE_KEY_${service.replaceAll("-", "_").toUpperCase()}`;
   const name = env["NODE_ENV"] === "production" ? "SERVICE_PRIVATE_KEY" : local;
   const text = env[name]?.trim() ?? "";
   if (text === "") throw new Error(`Missing environment for ${service}: ${name}`);
-  return createServiceTokens({ service, privateKey: parsePrivateKey(text) });
+  return parsePrivateKey(text);
 }
+
+/** Makes the tokens this service calls others with. Only services that do need a key. */
+export const serviceTokens = (service: ServiceName, env: NodeJS.ProcessEnv = process.env) =>
+  createServiceTokens({ service, privateKey: servicePrivateKey(service, env) });

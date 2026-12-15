@@ -32,18 +32,20 @@ app.post(
 | 403    | `out_of_scope`     | another country or programme                           |
 | 503    | `auth_unavailable` | Keycloak's keys cannot be fetched, so nobody is let in |
 
-## The two kinds of token
+## The three kinds of token
 
-|          | A user's                                | A service's                        |
-| -------- | --------------------------------------- | ---------------------------------- |
-| Made by  | Keycloak, at sign-in                    | the calling service, for each call |
-| Signed   | RS256, Keycloak's key                   | Ed25519, the service's own key     |
-| `typ`    | `at+jwt`                                | `uplifta-service+jwt`              |
-| Audience | `uplifta-api`: every service            | the one service being called       |
-| Lives    | 5 minutes                               | 1 minute, whatever it says         |
-| Carries  | id, roles, countries, programmes, `amr` | its name                           |
+Users are checked once, at the gateway, which passes them on in a context of its own ([ADR-0006](../../docs/adr/0006-users-are-checked-at-the-edge.md)).
 
-The type decides which rules apply, and each kind fails the other's, so a service token cannot be used as a user. A service's public key is looked up by its name, so it can sign only as itself.
+|             | A user's access token                   | A user context                   | A service token                |
+| ----------- | --------------------------------------- | -------------------------------- | ------------------------------ |
+| Made by     | Keycloak, at sign-in                    | the gateway, for each call       | the calling service, each call |
+| Accepted by | the gateway only                        | the one service it is for        | the one service it is for      |
+| Signed      | RS256, Keycloak's key                   | Ed25519, the gateway's key       | Ed25519, the service's own key |
+| `typ`       | `at+jwt`                                | `uplifta-user-context+jwt`       | `uplifta-service+jwt`          |
+| Lives       | 5 minutes                               | 1 minute, whatever it says       | 1 minute, whatever it says     |
+| Carries     | id, roles, countries, programmes, `amr` | id, roles, countries, programmes | the service's name             |
+
+The type decides which rules apply, and each kind fails the others'. A service token cannot be used as a user, and only the gateway's key can sign a context. A service's public key is looked up by its name, so it can sign only as itself.
 
 To call another service:
 
@@ -56,8 +58,8 @@ headers.authorization = `Bearer ${await tokens.for("ledger-svc")}`;
 
 | Variable                             | What                                                                                 |
 | ------------------------------------ | ------------------------------------------------------------------------------------ |
-| `AUTH_ISSUER`                        | the realm, exactly as in `iss`; defaults to the local one outside production         |
-| `AUTH_JWKS_URL`                      | its keys, when the service reaches it at another address than users do               |
+| `AUTH_ISSUER` (gateway)              | the realm, exactly as in `iss`; defaults to the local one outside production         |
+| `AUTH_JWKS_URL` (gateway)            | its keys, when the gateway reaches it at another address than users do               |
 | `SERVICE_PUBLIC_KEYS`                | every service's public key; not secret                                               |
 | `SERVICE_PRIVATE_KEY` (production)   | this service's own key, and no other's                                               |
 | `SERVICE_PRIVATE_KEY_<NAME>` (local) | the same, in the shared `.env`. Locally every process can therefore read all of them |

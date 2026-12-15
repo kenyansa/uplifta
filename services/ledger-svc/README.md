@@ -34,7 +34,7 @@ Who may call what (`src/routes.ts`, proven by `test/access.test.ts`):
 | `/accounts/*`         | `payout-svc`, `recon-svc` | `finance_maker`, `finance_approver`, `auditor` |
 | `/fx-rates/*`         | `payout-svc`              | `finance_maker`, `finance_approver`, `auditor` |
 
-The audit trail names the caller. What the ledger does by itself, such as saving rates, is recorded under its own name.
+The `GET` endpoints are also reachable through the gateway, under `/api/ledger`. The audit trail names the caller. What the ledger does by itself, such as saving rates, is recorded under its own name.
 
 ## How it behaves
 

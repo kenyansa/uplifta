@@ -32,7 +32,6 @@ it("chains what another service recorded, and names the row someone edits", asyn
   const owner = createPool({ url: ownerUrl, applicationName: "tamperer" });
 
   const auth = await createTestAuth();
-  const keys = await auth.serveKeys();
 
   const run = () =>
     spawn(
@@ -44,7 +43,7 @@ it("chains what another service recorded, and names the row someone edits", asyn
           PORT: "0",
           DATABASE_URL: url,
           DATABASE_OWNER_URL: ownerUrl,
-          ...keys.env,
+          SERVICE_PUBLIC_KEYS: auth.publicKeys,
           KAFKA_BROKERS: brokers.join(","),
           AUDIT_ANCHOR_DIR: anchorDir,
           // Nothing listens here: telemetry must not be needed to run.
@@ -73,7 +72,7 @@ it("chains what another service recorded, and names the row someone edits", asyn
     return code;
   };
   const verify = async (address: string) => {
-    const token = await auth.userToken({ roles: ["auditor"] });
+    const token = await auth.userContext({ roles: ["auditor"] }, "audit-svc");
     const headers = { authorization: `Bearer ${token}` };
     return (await (await fetch(`${address}/audit/verify`, { headers })).json()) as Verification;
   };
@@ -116,7 +115,6 @@ it("chains what another service recorded, and names the row someone edits", asyn
     expect(await stop(service)).toBe(0);
   } finally {
     service.kill("SIGKILL");
-    keys.close();
     await owner.end();
     await producer.end();
     await publisher.close();

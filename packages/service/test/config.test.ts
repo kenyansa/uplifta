@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { formatPublicKeys, generateServiceKey } from "@uplifta/auth";
-import { createTestAuth } from "@uplifta/auth/testing";
 import { authenticatorFor, serviceConfig, serviceTokens } from "../src/index.ts";
 
 const base = { service: "ledger-svc", port: 4002 } as const;
@@ -16,11 +15,7 @@ describe("serviceConfig", () => {
       databaseUrl: "postgres://ledger_svc:p%40ss%2F1@127.0.0.1:55432/ledger_svc",
       migrationUrl: "postgres://ledger_svc:p%40ss%2F1@127.0.0.1:55432/ledger_svc",
       kafkaBrokers: ["127.0.0.1:19092"],
-      auth: {
-        issuer: "http://localhost:8180/realms/uplifta",
-        jwksUrl: "http://localhost:8180/realms/uplifta/protocol/openid-connect/certs",
-        servicePublicKeys: "payout-svc:abc",
-      },
+      servicePublicKeys: "payout-svc:abc",
     });
   });
 
@@ -31,8 +26,6 @@ describe("serviceConfig", () => {
       SERVICE_VERSION: "abc123",
       DATABASE_URL: "postgres://u:p@db/x",
       KAFKA_BROKERS: "k1:9092, k2:9092",
-      AUTH_ISSUER: "https://id.example.org/realms/uplifta",
-      AUTH_JWKS_URL: "http://keycloak:8080/certs",
       ...KEYS,
     };
     expect(serviceConfig({ ...base, env })).toEqual({
@@ -43,17 +36,13 @@ describe("serviceConfig", () => {
       databaseUrl: "postgres://u:p@db/x",
       migrationUrl: "postgres://u:p@db/x",
       kafkaBrokers: ["k1:9092", "k2:9092"],
-      auth: {
-        issuer: "https://id.example.org/realms/uplifta",
-        jwksUrl: "http://keycloak:8080/certs",
-        servicePublicKeys: "payout-svc:abc",
-      },
+      servicePublicKeys: "payout-svc:abc",
     });
   });
 
   it("in production refuses to fall back to local defaults", () => {
     expect(() => serviceConfig({ ...base, env: { NODE_ENV: "production" } })).toThrow(
-      /DATABASE_URL.*KAFKA_BROKERS.*AUTH_ISSUER.*SERVICE_PUBLIC_KEYS/s,
+      /DATABASE_URL.*KAFKA_BROKERS.*SERVICE_PUBLIC_KEYS/s,
     );
   });
 
@@ -94,13 +83,11 @@ describe("serviceConfig", () => {
 describe("service tokens from the environment", () => {
   it("are made with the service's own key, and accepted by the one they are for", async () => {
     const key = generateServiceKey();
-    const { issuer } = await createTestAuth();
     const authenticate = authenticatorFor(
       serviceConfig({
         ...base,
         env: {
           PG_PASSWORD_LEDGER_SVC: "x",
-          AUTH_ISSUER: issuer,
           SERVICE_PUBLIC_KEYS: formatPublicKeys([["payout-svc", key]]),
         },
       }),

@@ -7,6 +7,7 @@ import {
   SERVICE_NAMES,
   STAFF_ROLES,
   createAuthenticator,
+  createEdgeAuthenticator,
   generateServiceKey,
   parsePrivateKey,
   parsePublicKeys,
@@ -16,8 +17,11 @@ import { createTestAuth, type TestAuth } from "../src/testing.ts";
 
 let auth: TestAuth;
 let ledger: Authenticate;
+/** The gateway's check of users' own tokens. */
+let edge: TestAuth["edge"];
 beforeAll(async () => {
   auth = await createTestAuth();
+  edge = auth.edge;
   ledger = auth.authenticatorOf("ledger-svc");
 });
 
@@ -49,8 +53,6 @@ beforeAll(async () => {
   const other = generateServiceKey();
   payoutOnly = createAuthenticator({
     service: "ledger-svc",
-    issuer: auth.issuer,
-    userKeys: () => Promise.reject(new Error("not used")),
     serviceKeys: parsePublicKeys(
       formatPublicKeys([
         ["payout-svc", payoutKey],
@@ -69,7 +71,7 @@ describe("user tokens", () => {
       programmes: ["p1"],
       claims: { email: "someone@example.org" },
     });
-    expect(await ledger(token)).toEqual({
+    expect(await edge(token)).toEqual({
       type: "user",
       id: "u1",
       roles: ["verifier"],
@@ -80,7 +82,7 @@ describe("user tokens", () => {
 
   it("without countries or programmes reach none", async () => {
     const claims = { countries: undefined, programmes: undefined };
-    expect(await ledger(await auth.userToken({ roles: ["auditor"], claims }))).toMatchObject({
+    expect(await edge(await auth.userToken({ roles: ["auditor"], claims }))).toMatchObject({
       countries: [],
       programmes: [],
     });
@@ -88,14 +90,14 @@ describe("user tokens", () => {
 
   it("ignore roles that are not ours", async () => {
     const claims = { roles: ["donor", "staff", "offline_access", "superuser"] };
-    expect(await ledger(await auth.userToken({ roles: [], claims }))).toMatchObject({
+    expect(await edge(await auth.userToken({ roles: [], claims }))).toMatchObject({
       roles: ["donor"],
     });
   });
 
   it("are refused once expired", async () => {
     const claims = { iat: now() - 400, exp: now() - 100 };
-    await expect(ledger(await auth.userToken({ roles: ["donor"], claims }))).rejects.toMatchObject(
+    await expect(edge(await auth.userToken({ roles: ["donor"], claims }))).rejects.toMatchObject(
       code("token_expired"),
     );
   });
@@ -108,7 +110,7 @@ describe("user tokens", () => {
     ["not valid yet", { nbf: 99_999_999_999 }],
     ["malformed roles", { roles: "auditor" }],
   ])("are refused with %s", async (_name, claims) => {
-    await expect(ledger(await auth.userToken({ roles: ["donor"], claims }))).rejects.toMatchObject(
+    await expect(edge(await auth.userToken({ roles: ["donor"], claims }))).rejects.toMatchObject(
       code("invalid_token"),
     );
   });
@@ -116,7 +118,7 @@ describe("user tokens", () => {
   it.each(STAFF_ROLES)("of a %s are refused without a second factor", async (role) => {
     for (const amr of [["pwd"], [], undefined]) {
       await expect(
-        ledger(await auth.userToken({ roles: ["donor", role], claims: { amr } })),
+        edge(await auth.userToken({ roles: ["donor", role], claims: { amr } })),
       ).rejects.toMatchObject(code("mfa_required"));
     }
   });
@@ -126,32 +128,75 @@ describe("user tokens", () => {
     const { privateKey } = await generateKeyPair("RS256");
     const header = { alg: "RS256", typ: "at+jwt", kid: "test" };
     const stolen = await new SignJWT(claims).setProtectedHeader(header).sign(privateKey);
-    await expect(ledger(stolen)).rejects.toMatchObject(code("invalid_token"));
-    await expect(ledger(new UnsecuredJWT(claims).encode())).rejects.toMatchObject(
+    await expect(edge(stolen)).rejects.toMatchObject(code("invalid_token"));
+    await expect(edge(new UnsecuredJWT(claims).encode())).rejects.toMatchObject(
       code("invalid_token"),
     );
     const [, body = "", signature = ""] = (await auth.userToken({ roles: ["donor"] })).split(".");
     const none = Buffer.from(JSON.stringify({ alg: "none", typ: "at+jwt" })).toString("base64url");
     for (const token of [`${none}.${body}.`, `${none}.${body}.${signature}`]) {
-      await expect(ledger(token)).rejects.toMatchObject(code("invalid_token"));
+      await expect(edge(token)).rejects.toMatchObject(code("invalid_token"));
     }
   });
 
   it("cannot be checked while the provider is down: refused, and told apart", async () => {
-    const check = createAuthenticator({
-      service: "ledger-svc",
+    const check = createEdgeAuthenticator({
       issuer: auth.issuer,
       userKeys: new URL("http://127.0.0.1:1/certs"),
-      serviceKeys: parsePublicKeys(auth.publicKeys),
     });
     await expect(check(await auth.userToken({ roles: ["donor"] }))).rejects.toMatchObject(
       code("auth_unavailable"),
     );
-    // Services do not need the provider to trust each other.
-    expect(await check(await auth.serviceToken("payout-svc", "ledger-svc"))).toEqual({
-      type: "service",
-      id: "payout-svc",
+  });
+
+  it("work only at the gateway, which takes nothing else", async () => {
+    await expect(ledger(await auth.userToken({ roles: ["auditor"] }))).rejects.toMatchObject(
+      code("invalid_token"),
+    );
+    for (const token of [
+      await auth.serviceToken("payout-svc", "api-gateway"),
+      await auth.userContext({ roles: ["auditor"] }, "api-gateway"),
+    ]) {
+      await expect(edge(token)).rejects.toMatchObject(code("invalid_token"));
+    }
+  });
+});
+
+describe("user contexts", () => {
+  const user = { id: "u1", roles: ["verifier"], countries: ["KE"], programmes: ["p1"] } as const;
+
+  it("carry the user to one service", async () => {
+    expect(await ledger(await auth.userContext(user, "ledger-svc"))).toEqual({
+      type: "user",
+      ...user,
     });
+    await expect(ledger(await auth.userContext(user, "vault-svc"))).rejects.toMatchObject(
+      code("invalid_token"),
+    );
+  });
+
+  it("can be signed only by the gateway: no other service can speak for a user", async () => {
+    const claims = { sub: "u1", roles: ["finance_approver"], countries: ["*"] };
+    const typ = "uplifta-user-context+jwt";
+    for (const changes of [
+      { claims, header: { typ } },
+      { claims: { ...claims, iss: "api-gateway" }, header: { typ } },
+      { claims: { ...claims, iss: "api-gateway" }, header: { typ, kid: "api-gateway" } },
+    ]) {
+      const token = await forged({ ...changes, key: auth.privateKeyOf("payout-svc") });
+      await expect(ledger(token)).rejects.toMatchObject(code("invalid_token"));
+    }
+    // The same token is accepted from the gateway, so it was the key that failed.
+    const genuine = { claims: { ...claims, iss: "api-gateway" }, header: { typ } };
+    const token = await forged({ ...genuine, key: auth.privateKeyOf("api-gateway") });
+    expect(await ledger(token)).toMatchObject({ id: "u1", roles: ["finance_approver"] });
+  });
+
+  it("last a minute, whatever they say", async () => {
+    const claims = { iss: "api-gateway", sub: "u1", iat: now() - 70, exp: now() + 86_400 };
+    const header = { typ: "uplifta-user-context+jwt" };
+    const token = await forged({ claims, header, key: auth.privateKeyOf("api-gateway") });
+    await expect(ledger(token)).rejects.toMatchObject(code("token_expired"));
   });
 });
 
@@ -214,6 +259,7 @@ describe("service tokens", () => {
     for (const kid of ["test", "payout-svc"]) {
       const token = await forged({ claims, header: { typ: "at+jwt", kid } });
       await expect(ledger(token)).rejects.toMatchObject(code("invalid_token"));
+      await expect(edge(token)).rejects.toMatchObject(code("invalid_token"));
     }
     // A true service token with roles in it is still only the service.
     const roles = { roles: ["finance_approver"], amr: ["pwd", "otp"], countries: ["*"] };
@@ -242,6 +288,7 @@ describe("what is not a token", () => {
   it.each(["", "x", "a.b.c", "....", "eyJhbGciOiJSUzI1NiJ9.e30.AA"])(
     "%j is refused",
     async (text) => {
+      await expect(edge(text)).rejects.toMatchObject(code("invalid_token"));
       await expect(ledger(text)).rejects.toMatchObject(code("invalid_token"));
     },
   );
