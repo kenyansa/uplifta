@@ -43,7 +43,11 @@ export interface KafkaConsumerOptions<D extends EventDefinition> {
   registry: EventRegistry<D>;
   handler: Handler<D>;
   ordering?: Ordering;
-  /** Handler failures are retried this many times in all (default 5), then dead-lettered. */
+  /**
+   * Handler failures are retried this many times in all (default 5), then
+   * dead-lettered. Infinity: never give up, for a consumer that must not
+   * lose an event; the ones behind it wait.
+   */
   retry?: { attempts?: number; baseDelayMs?: number; maxDelayMs?: number };
   /**
    * How long the group waits for a silent member before giving its
@@ -56,6 +60,11 @@ export interface KafkaConsumerOptions<D extends EventDefinition> {
   logger?: ConsumerLogger;
   /** Called after each message is settled and its offset committed. */
   onResult?: (result: ConsumerResult) => void;
+  /**
+   * Called if consuming ends on an error, which leaves the service up but
+   * deaf. Throw here to bring the process down, so that it is restarted.
+   */
+  onCrash?: (error: unknown) => void;
   /** Fault injection for tests: after the handler's commit, before the offset commit. */
   faults?: { afterProcess?: () => void | Promise<void> };
 }
@@ -109,6 +118,9 @@ export function createKafkaConsumer<D extends EventDefinition>(
   let loop: Promise<void> | undefined;
   let inFlight: Promise<void> = Promise.resolve();
   let stopping = false;
+  const stopSignal = new AbortController();
+  // A function, because it can change during any await.
+  const isStopping = () => stopping;
 
   async function deadLetter(
     incoming: IncomingMessage,
@@ -179,6 +191,8 @@ export function createKafkaConsumer<D extends EventDefinition>(
           await deadLetter(incoming, key, "invalid_message", error, attempt);
           return { ...base, status: "dead_lettered", attempts: attempt };
         }
+        // Shutting down: leave it uncommitted, so it is delivered again.
+        if (isStopping()) throw error;
         if (attempt >= attempts) {
           logger?.error(
             { err: error, ...base, attempts: attempt },
@@ -190,7 +204,10 @@ export function createKafkaConsumer<D extends EventDefinition>(
         logger?.warn({ err: error, ...base, attempt }, "handler failed; will retry");
         await sleep(
           Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2),
-        );
+          undefined,
+          { signal: stopSignal.signal },
+        ).catch(() => undefined);
+        if (isStopping()) throw error;
       }
     }
   }
@@ -267,11 +284,15 @@ export function createKafkaConsumer<D extends EventDefinition>(
           await inFlight;
         }
       })().catch((error: unknown) => {
-        if (!stopping) logger?.error({ err: error }, "consumer stopped on an error");
+        if (stopping) return;
+        logger?.error({ err: error }, "consumer stopped on an error");
+        // Outside this promise, so that what it throws is an uncaught error.
+        setImmediate(() => options.onCrash?.(error));
       });
     },
     async stop() {
       stopping = true;
+      stopSignal.abort();
       await inFlight.catch(() => undefined);
       await stream?.close();
       await loop;

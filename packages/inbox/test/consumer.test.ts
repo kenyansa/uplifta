@@ -114,6 +114,36 @@ describe("Kafka consumer", () => {
     expect(results.map((r) => r.eventId)).toEqual([second.event_id]);
   });
 
+  it("stops at once while a handler keeps failing, and loses nothing", async () => {
+    const { topic, consumer } = await setup();
+    const event = makeEvent("k-stop");
+    await publisher.current?.publish([message(topic, event)]);
+
+    let failed!: () => void;
+    const failing = new Promise<void>((resolve) => (failed = resolve));
+    const kafka = createKafkaConsumer({
+      consumer,
+      brokers,
+      topics: [topic],
+      pool,
+      registry: auditEvents,
+      handler: () => {
+        failed();
+        return Promise.reject(new Error("the database is down"));
+      },
+      retry: { attempts: Infinity, baseDelayMs: 60_000, maxDelayMs: 60_000 },
+      sessionTimeoutMs: 6000,
+    });
+    await kafka.start();
+    await failing;
+    const started = Date.now();
+    await kafka.stop();
+    expect(Date.now() - started).toBeLessThan(20_000);
+
+    const results = await consumeUntil({ topic, consumer }, (r) => r.length >= 1);
+    expect(results.map((r) => [r.eventId, r.status])).toEqual([[event.event_id, "processed"]]);
+  });
+
   // The group gives the dead consumer's partition away only after its session times out (6 s here).
   it(
     "a consumer killed after its commit, before the offset commit: redelivered, effect once",
