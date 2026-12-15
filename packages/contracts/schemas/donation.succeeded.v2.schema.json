@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uplifta:event:donation.succeeded:v2",
+  "title": "donation.succeeded v2",
+  "x-topic": "donation.events",
+  "type": "object",
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "type": {
+      "type": "string",
+      "const": "donation.succeeded"
+    },
+    "version": {
+      "type": "number",
+      "const": 2
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "producer": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,62}$"
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "aggregate_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "aggregate_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "donation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "donor_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "amount": {
+          "type": "object",
+          "properties": {
+            "amount_minor": {
+              "type": "string",
+              "pattern": "^(?:0|-?[1-9][0-9]*)$"
+            },
+            "currency": {
+              "type": "string",
+              "enum": [
+                "USD",
+                "GBP",
+                "EUR",
+                "JPY",
+                "CAD",
+                "AUD",
+                "CHF",
+                "KES"
+              ]
+            }
+          },
+          "required": [
+            "amount_minor",
+            "currency"
+          ],
+          "additionalProperties": false
+        },
+        "gateway_reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "card",
+            "wallet",
+            "mpesa",
+            "sepa_debit",
+            "bacs_debit"
+          ]
+        },
+        "schedule": {
+          "type": "string",
+          "enum": [
+            "one_off",
+            "monthly"
+          ]
+        },
+        "restriction": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "unrestricted"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "country"
+                },
+                "country": {
+                  "type": "string",
+                  "enum": [
+                    "KE",
+                    "UG",
+                    "TZ",
+                    "MW",
+                    "BW"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "country"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "programme"
+                },
+                "programme_id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                }
+              },
+              "required": [
+                "kind",
+                "programme_id"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "receipt_number": {
+          "type": "string",
+          "pattern": "^UPL-\\d{4}-\\d{6,}$"
+        },
+        "gateway": {
+          "type": "string",
+          "enum": [
+            "paypal",
+            "daraja"
+          ]
+        }
+      },
+      "required": [
+        "donation_id",
+        "donor_id",
+        "amount",
+        "gateway_reference",
+        "method",
+        "schedule",
+        "restriction",
+        "receipt_number",
+        "gateway"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "event_id",
+    "type",
+    "version",
+    "occurred_at",
+    "producer",
+    "trace_id",
+    "aggregate_id",
+    "aggregate_version",
+    "payload"
+  ],
+  "additionalProperties": false
+}

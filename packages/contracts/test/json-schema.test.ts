@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   ContractError,
-  DonationSucceededV1,
+  DonationSucceededV2,
   createEvent,
   createRegistry,
   defineEvent,
@@ -120,8 +120,8 @@ describe("the published schemas validate real events (checked with Ajv, not Zod)
 
   const wire = () =>
     encodeEvent(
-      DonationSucceededV1,
-      createEvent(DonationSucceededV1, {
+      DonationSucceededV2,
+      createEvent(DonationSucceededV2, {
         producer: "donation-svc",
         trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
         aggregate_id: "agg-1",
@@ -130,8 +130,8 @@ describe("the published schemas validate real events (checked with Ajv, not Zod)
           donation_id: uuidV7(),
           donor_id: uuidV7(),
           amount: money(5000n, "GBP"),
-          gateway: "stripe",
-          gateway_reference: "pi_3QxYz123",
+          gateway: "paypal",
+          gateway_reference: "2FB04508RA686960W",
           method: "card",
           schedule: "one_off",
           restriction: { kind: "unrestricted" },
@@ -142,7 +142,7 @@ describe("the published schemas validate real events (checked with Ajv, not Zod)
 
   const validate = newAjv().compile(
     JSON.parse(
-      readFileSync(new URL(schemaFileName(DonationSucceededV1), PUBLISHED), "utf8"),
+      readFileSync(new URL(schemaFileName(DonationSucceededV2), PUBLISHED), "utf8"),
     ) as object,
   );
 

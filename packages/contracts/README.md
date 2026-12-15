@@ -7,17 +7,17 @@ TypeScript.
 ## Using it
 
 ```ts
-import { DonationSucceededV1, createEvent, encodeEvent, events } from "@uplifta/contracts";
+import { DonationSucceededV2, createEvent, encodeEvent, events } from "@uplifta/contracts";
 
 // Producing: fills in a UUIDv7 event_id and occurred_at, validates, returns Money values.
-const event = createEvent(DonationSucceededV1, {
+const event = createEvent(DonationSucceededV2, {
   producer,
   trace_id,
   aggregate_id,
   aggregate_version,
   payload,
 });
-const wire = encodeEvent(DonationSucceededV1, event); // JSON-safe: money as strings; goes in the outbox
+const wire = encodeEvent(DonationSucceededV2, event); // JSON-safe: money as strings; goes in the outbox
 
 // Consuming: validates and decodes by type and version; throws ContractError.
 const incoming = events.parse(JSON.parse(message));

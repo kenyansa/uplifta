@@ -30,6 +30,7 @@ export {
 export {
   AuditRecordedV1,
   DonationSucceededV1,
+  DonationSucceededV2,
   LedgerEntryPostedV1,
   events,
   giftRestriction,

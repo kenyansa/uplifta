@@ -4,6 +4,7 @@ import {
   AuditRecordedV1,
   ContractError,
   DonationSucceededV1,
+  DonationSucceededV2,
   LedgerEntryPostedV1,
   createEvent,
   encodeEvent,
@@ -20,15 +21,15 @@ const common = {
   aggregate_version: 1,
 };
 
-const donation: NewEventFields<typeof DonationSucceededV1> = {
+const donation: NewEventFields<typeof DonationSucceededV2> = {
   ...common,
   producer: "donation-svc",
   payload: {
     donation_id: uuidV7(),
     donor_id: uuidV7(),
     amount: money(5000n, "GBP"),
-    gateway: "stripe",
-    gateway_reference: "pi_3QxYz123",
+    gateway: "paypal",
+    gateway_reference: "2FB04508RA686960W",
     method: "card",
     schedule: "one_off",
     restriction: { kind: "country", country: "MW" },
@@ -89,13 +90,14 @@ describe("the event registry", () => {
   it("holds exactly the events defined so far, each on its spec 12 topic", () => {
     expect(events.definitions.map((d) => [d.type, d.version, d.topic])).toEqual([
       ["donation.succeeded", 1, "donation.events"],
+      ["donation.succeeded", 2, "donation.events"],
       ["ledger.entry.posted", 1, "ledger.entries"],
       ["audit.recorded", 1, "audit.events"],
     ]);
   });
 
   it.each([
-    ["donation.succeeded", DonationSucceededV1, donation],
+    ["donation.succeeded", DonationSucceededV2, donation],
     ["ledger.entry.posted", LedgerEntryPostedV1, entry],
     ["audit.recorded", AuditRecordedV1, audit],
   ] as const)("%s round-trips through JSON exactly", (_, definition, fields) => {
@@ -105,7 +107,7 @@ describe("the event registry", () => {
   });
 });
 
-describe("donation.succeeded v1", () => {
+describe("donation.succeeded v2", () => {
   it("accepts a gift in any donor currency, with each kind of restriction", () => {
     for (const restriction of [
       { kind: "unrestricted" },
@@ -113,44 +115,51 @@ describe("donation.succeeded v1", () => {
       { kind: "programme", programme_id: uuidV7() },
     ] as const) {
       expect(() =>
-        createEvent(DonationSucceededV1, withPayload(donation, { restriction })),
+        createEvent(DonationSucceededV2, withPayload(donation, { restriction })),
       ).not.toThrow();
     }
     expect(() =>
-      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(5000n, "JPY") })),
+      createEvent(DonationSucceededV2, withPayload(donation, { amount: money(5000n, "JPY") })),
     ).not.toThrow();
   });
 
   it("rejects a payout-only currency as a gift", () => {
     rejects(() =>
-      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(5000n, "UGX") })),
+      createEvent(DonationSucceededV2, withPayload(donation, { amount: money(5000n, "UGX") })),
     );
   });
 
   it("rejects a zero or negative gift", () => {
     rejects(() =>
-      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(0n, "GBP") })),
+      createEvent(DonationSucceededV2, withPayload(donation, { amount: money(0n, "GBP") })),
     );
     rejects(() =>
-      createEvent(DonationSucceededV1, withPayload(donation, { amount: money(-1n, "GBP") })),
+      createEvent(DonationSucceededV2, withPayload(donation, { amount: money(-1n, "GBP") })),
     );
   });
 
   it("rejects a restriction to a country we do not pay out in", () => {
     rejects(() =>
       createEvent(
-        DonationSucceededV1,
+        DonationSucceededV2,
         withPayload(donation, { restriction: { kind: "country", country: "NG" } }),
       ),
     );
   });
 
   it("rejects an unknown gateway or method, and a malformed receipt number", () => {
-    rejects(() => createEvent(DonationSucceededV1, withPayload(donation, { gateway: "paypal" })));
-    rejects(() => createEvent(DonationSucceededV1, withPayload(donation, { method: "cash" })));
+    rejects(() => createEvent(DonationSucceededV2, withPayload(donation, { gateway: "stripe" })));
+    rejects(() => createEvent(DonationSucceededV2, withPayload(donation, { method: "cash" })));
     rejects(() =>
-      createEvent(DonationSucceededV1, withPayload(donation, { receipt_number: "123" })),
+      createEvent(DonationSucceededV2, withPayload(donation, { receipt_number: "123" })),
     );
+  });
+
+  it("differs from version 1 only in the gateways it allows", () => {
+    const v1 = { ...donation, payload: { ...donation.payload, gateway: "stripe" as const } };
+    expect(createEvent(DonationSucceededV1, v1).version).toBe(1);
+    expect(createEvent(DonationSucceededV2, donation).version).toBe(2);
+    rejects(() => createEvent(DonationSucceededV1, donation as never));
   });
 });
 
