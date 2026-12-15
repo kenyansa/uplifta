@@ -4,7 +4,7 @@ Everything Uplifta's services need, in one Docker Compose stack (CLAUDE.md §14.
 
 ```sh
 npm run infra:up      # generate local secrets into .env if missing, start, wait until healthy
-npm run infra:check   # prove every container is healthy and each DB role is isolated
+npm run infra:check   # prove containers are healthy, DB roles isolated, topics present
 npm run infra:down    # stop, keep data
 npm run infra:reset   # stop, DELETE all data volumes, start fresh
 ```
@@ -31,6 +31,12 @@ All ports are bound to `127.0.0.1` only. Host ports avoid the usual defaults so 
 | Loki                    | 3100                            |                                                                |
 | Tempo                   | 3200                            |                                                                |
 | Grafana                 | [3300](http://localhost:3300)   | admin `admin` / `GRAFANA_ADMIN_PASSWORD`                       |
+
+Uplifta's own services run on the host, on ports from 4000 up, in the order of `postgres/databases.txt` (`api-gateway` 4000, `donation-svc` 4001, `ledger-svc` 4002, ...).
+
+## Kafka topics
+
+`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A consumer's dead-letter topic (`dlq.<consumer>`) is added with the consumer.
 
 ## Databases
 

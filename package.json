@@ -23,10 +23,10 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "infra:up": "node scripts/infra.ts up",
-    "infra:down": "node scripts/infra.ts down",
-    "infra:reset": "node scripts/infra.ts reset",
-    "infra:check": "node scripts/infra.ts check"
+    "infra:up": "node --conditions=@uplifta/source scripts/infra.ts up",
+    "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",
+    "infra:reset": "node --conditions=@uplifta/source scripts/infra.ts reset",
+    "infra:check": "node --conditions=@uplifta/source scripts/infra.ts check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

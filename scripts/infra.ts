@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { styleText } from "node:util";
+import { TOPICS } from "@uplifta/contracts";
 import pg from "pg";
 import {
   databaseName,
@@ -72,9 +73,44 @@ function compose(args: string[], options: { capture?: boolean } = {}): string {
   return result.stdout;
 }
 
+const TOPIC_PARTITIONS = 3;
+
+function existingTopics(): Set<string> {
+  const list = compose(["exec", "-T", "redpanda", "rpk", "topic", "list", "--format", "json"], {
+    capture: true,
+  });
+  return new Set((JSON.parse(list) as { name: string }[]).map((topic) => topic.name));
+}
+
+/**
+ * Creates the event topics (CLAUDE.md §12). Nothing creates topics on the
+ * fly: the outbox relay fails on an unknown one, so a typo cannot go unseen.
+ */
+function createTopics(): void {
+  const existing = existingTopics();
+  const missing = TOPICS.filter((topic) => !existing.has(topic));
+  if (missing.length === 0) return;
+  compose(
+    [
+      "exec",
+      "-T",
+      "redpanda",
+      "rpk",
+      "topic",
+      "create",
+      "-p",
+      String(TOPIC_PARTITIONS),
+      ...missing,
+    ],
+    { capture: true },
+  );
+  print(`Created ${String(missing.length)} Kafka topics.`);
+}
+
 function up(): void {
   ensureLocalSecrets();
   compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
+  createTopics();
   print("Infrastructure is up. Run `npm run infra:check` to verify it.");
 }
 
@@ -230,7 +266,15 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
     ? (JSON.parse(grafana.body) as { type: string }[]).map((d) => d.type).sort()
     : [];
 
+  const topics = existingTopics();
+  const missing = TOPICS.filter((topic) => !topics.has(topic));
+
   return [
+    {
+      name: "kafka topics",
+      ok: missing.length === 0,
+      detail: missing.length === 0 ? `${String(TOPICS.length)} event topics` : missing.join(", "),
+    },
     {
       name: "rabbitmq delayed-message exchange",
       ok: delayed,

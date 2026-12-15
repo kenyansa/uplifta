@@ -16,4 +16,8 @@ scrape_configs:
     metrics_path: /public_metrics
     static_configs:
       - targets: ["redpanda:9644"]
-  # Uplifta services are added here as they are built (PLAN 0.8).
+  # Uplifta services running on the host. `npm run new:service` writes one
+  # file per service; Prometheus picks up changes without a restart.
+  - job_name: services
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/*.json]
