@@ -69,6 +69,7 @@ export interface GivingOptions {
     currency: CurrencyCode;
     min_minor: string;
     max_minor: string;
+    name_from_minor: string;
     method: "card" | "mpesa";
     monthly: boolean;
   }[];
@@ -170,6 +171,8 @@ export interface NewGift {
   schedule: Schedule;
   restriction: Restriction;
   email: string;
+  /** Asked for large gifts only; empty otherwise. */
+  name: string;
 }
 
 const gift = (id: string) => `/donations/${encodeURIComponent(id)}`;
@@ -179,7 +182,7 @@ export const api = {
   requestLink: (email: string, next: string) =>
     call<{ sent: true }>("POST", "/sign-in/links", { email, next }),
   /** `key` belongs to this gift: sent twice, it is still one gift. */
-  give: ({ amount, schedule, restriction, email }: NewGift, key: string) =>
+  give: ({ amount, schedule, restriction, email, name }: NewGift, key: string) =>
     call<Donation>(
       "POST",
       "/donations",
@@ -188,6 +191,7 @@ export const api = {
         schedule,
         restriction,
         ...(email === "" ? {} : { receipt_email: email }),
+        ...(name === "" ? {} : { donor_name: name }),
       },
       key,
     ),

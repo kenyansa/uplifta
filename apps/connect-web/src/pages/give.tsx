@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { format, parse, type CurrencyCode } from "@uplifta/money";
+import { compare, format, fromMinor, parse, type CurrencyCode } from "@uplifta/money";
 import { Button, Input, Select, buttonClass } from "@uplifta/ui";
 import { useRef, useState, type SyntheticEvent } from "react";
 import { Link, useNavigate } from "react-router";
@@ -17,6 +17,7 @@ import { COUNTRY_NAMES, text } from "../text.ts";
 
 const words = text.give;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NAME = /\p{L}.*\p{L}/u;
 
 export function GivePage() {
   const options = useGivingOptions();
@@ -24,6 +25,7 @@ export function GivePage() {
   const session = useSession();
   const navigate = useNavigate();
   const [typedEmail, setTypedEmail] = useState<string>();
+  const [typedName, setTypedName] = useState("");
   const [checked, setChecked] = useState(false);
   /** One key for one gift: pressing the button twice makes it once (ING-8). */
   const request = useRef({ gift: "", key: "" });
@@ -34,6 +36,12 @@ export function GivePage() {
   const amountProblem = "problem" in result ? result.problem : undefined;
   const emailProblem = email !== "" && !EMAIL.test(email) ? words.emailWrong : undefined;
   const offer = options.data?.currencies.find((entry) => entry.currency === currency);
+  const needsName =
+    offer !== undefined &&
+    "amount" in result &&
+    compare(result.amount, fromMinor(offer.name_from_minor, currency)) >= 0;
+  const name = needsName ? typedName.trim() : "";
+  const nameProblem = needsName && !NAME.test(name) ? words.nameMissing : undefined;
   const noMonthly = schedule === "monthly" && offer?.monthly === false;
   const mustSignIn = schedule === "monthly" && !noMonthly && session.state === "guest";
 
@@ -48,15 +56,17 @@ export function GivePage() {
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     setChecked(true);
-    if (!("amount" in result) || emailProblem !== undefined || noMonthly || mustSignIn) return;
+    if (!("amount" in result) || emailProblem !== undefined || nameProblem !== undefined) return;
+    if (noMonthly || mustSignIn) return;
     if (giving.isPending || giving.isSuccess) return;
     const gift: NewGift = {
       amount: result.amount,
       schedule,
       restriction: country === null ? { kind: "unrestricted" } : { kind: "country", country },
       email,
+      name,
     };
-    const same = JSON.stringify([toParams(choices).toString(), email]);
+    const same = JSON.stringify([toParams(choices).toString(), email, name]);
     if (request.current.gift !== same) request.current = { gift: same, key: crypto.randomUUID() };
     giving.mutate({ gift, key: request.current.key });
   };
@@ -155,6 +165,19 @@ export function GivePage() {
           }}
           error={checked ? emailProblem : undefined}
         />
+        {needsName && (
+          <Input
+            label={words.name}
+            hint={words.nameHint}
+            autoComplete="name"
+            maxLength={200}
+            value={typedName}
+            onChange={(event) => {
+              setTypedName(event.currentTarget.value);
+            }}
+            error={checked ? nameProblem : undefined}
+          />
+        )}
         {noMonthly && <Notice>{words.monthlyCard}</Notice>}
         {giving.isError && <Failure error={giving.error} />}
         {mustSignIn ? (

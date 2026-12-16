@@ -48,6 +48,7 @@ export function messageFor(error: unknown): string {
   if (error.status === 404) return errors.notFound;
   if (error.code === "payment_provider_unavailable") return errors.provider;
   if (error.code === "email_unavailable") return errors.email;
+  if (error.code === "try_again_later") return errors.later;
   return errors.other;
 }
 

@@ -241,6 +241,8 @@ export function PayPage() {
   const queries = useQueryClient();
   const from = location.state as { choices?: string; emailed?: boolean } | null;
   const key = ["donation", id];
+  /** Each answer that asks for another try gets a fresh form, also the same answer twice. */
+  const [tries, setTries] = useState(0);
   const donation = useQuery({
     queryKey: key,
     queryFn: () => api.donation(id),
@@ -268,6 +270,7 @@ export function PayPage() {
   const phone = gift.gateway === "daraja";
   const onSent = (after: Donation) => {
     queries.setQueryData(key, after);
+    if (after.status === "requires_action") setTries((before) => before + 1);
   };
   const open = gift.status === "requires_action";
   const over = gift.status === "failed" || gift.status === "canceled";
@@ -295,9 +298,9 @@ export function PayPage() {
       )}
       {open &&
         (phone ? (
-          <PhonePayment gift={gift} onSent={onSent} />
+          <PhonePayment key={tries} gift={gift} onSent={onSent} />
         ) : (
-          <CardPayment key={gift.failure_code} gift={gift} onSent={onSent} />
+          <CardPayment key={tries} gift={gift} onSent={onSent} />
         ))}
       {gift.status === "processing" && <Waiting phone={phone} />}
       {over && (

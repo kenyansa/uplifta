@@ -29,6 +29,8 @@ export const text = {
     busy: "Too many tries at once. Wait a minute and try again.",
     provider: "The payment service is not answering. You have not been charged. Try again soon.",
     email: "We could not send the email. Try again in a few minutes.",
+    later:
+      "We cannot check a gift of this size right now. You have not been charged. Try again soon.",
     signedOut: "You have been signed out. Sign in again to go on.",
     other: "Something went wrong on our side. Try again in a moment.",
     notFound: "We could not find this gift. If it is yours, sign in to see it.",
@@ -91,6 +93,10 @@ export const text = {
     anywhere: "Where it is needed most",
     email: "Email for your receipt",
     emailHint: "Optional. We use it for receipts only.",
+    name: "Your full name",
+    nameHint:
+      "We look up the names of people who give large amounts in a sanctions list. We do not keep it.",
+    nameMissing: "Enter your full name, as on your passport or ID card.",
     emailWrong: "Enter an address such as name@example.org.",
     monthlyCard: "Monthly gifts need a card. Choose another currency to give every month.",
     monthlySignIn: "Sign in to give every month, so that you can stop it at any time.",
@@ -254,6 +260,10 @@ export function whyItFailed(code: string | null): string {
       return "There was no answer on the phone. You have not been charged.";
     case "test_phone_only":
       return text.pay.phoneTest;
+    case "not_accepted":
+      return "We could not accept this gift. You have not been charged. If you tried several times, wait a day and try again.";
+    case "try_later":
+      return text.errors.later;
     case "prompt_not_sent":
     case "provider_unavailable":
       return "M-Pesa could not send the request. You have not been charged. Try again.";

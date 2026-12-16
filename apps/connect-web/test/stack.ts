@@ -80,6 +80,7 @@ export async function startStack(at: {
     "ledger-svc",
     "signin-svc",
     "notify-svc",
+    "risk-svc",
   ];
   const [auth, paypal, safaricom, mailpit] = await Promise.all([
     createTestAuth(),
@@ -92,6 +93,8 @@ export async function startStack(at: {
       "audit.events",
       "dlq.ledger-svc",
       "dlq.notify-svc",
+      "risk.decisions",
+      "dlq.risk-svc",
     ]),
   ]);
   const ports = new Map<ServiceName, number>();

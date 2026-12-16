@@ -81,7 +81,9 @@ async function visit(options: { viewport?: { width: number; height: number } } =
   await context.exposeFunction("fakePayPalApprove", (order: string, name: string) => {
     const found = stack.paypal.orders.get(order);
     if (found === undefined) throw new Error("PayPal has no such order");
-    found.card = { name, last_digits: "0004" };
+    // Another card for every donor, as in life: one card has a limit of its own.
+    const last_digits = String(stack.paypal.orders.size).padStart(4, "0");
+    found.card = { name, last_digits };
   });
   await context.route("https://www.paypal.com/sdk/js*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: FAKE_SDK }),
@@ -223,6 +225,44 @@ describe("a guest", () => {
     await checkAccess(page, "failed");
     await page.getByRole("link", { name: "Start again" }).click();
     await expect.poll(() => page.getByLabel("Amount in EUR").inputValue()).toBe("12.50");
+  });
+
+  it("can try another card each time the bank refuses one", async () => {
+    const page = await visit();
+    await page.goto(`${stack.site}/give?currency=GBP&amount=13`);
+    await page.getByRole("button", { name: "Continue to payment" }).click();
+    const button = page.getByRole("button", { name: "Give GBP 13.00" });
+    stack.paypal.faults.push({ match: /\/capture$/, when: "before", how: "refuse", times: 2 });
+    for (let refused = 0; refused < 2; refused++) {
+      await enterCard(page);
+      const answered = page.waitForResponse(/\/confirm$/);
+      await button.click();
+      await answered;
+      await page.getByText("Another card may work").waitFor();
+      await expect.poll(() => page.getByLabel("Number (PayPal)").inputValue()).toBe("");
+    }
+    await enterCard(page);
+    await button.click();
+    await page.getByRole("heading", { name: "Thank you" }).waitFor({ timeout: 40_000 });
+  });
+
+  it("is asked their name for a large gift, and is told plainly when we will not take it", async () => {
+    const page = await visit({ viewport: PHONE });
+    await page.goto(`${stack.site}/give?currency=GBP&amount=799`);
+    await page.getByRole("button", { name: "Continue to payment" }).waitFor();
+    expect(await page.getByLabel("Your full name").count()).toBe(0);
+    await page.getByLabel("Amount in GBP").fill("900");
+    const next = page.getByRole("button", { name: "Continue to payment" });
+    await next.click();
+    await page.getByText("Enter your full name, as on").waitFor();
+    await checkAccess(page, "give-large");
+    // From the mock list in risk-svc.
+    await page.getByLabel("Your full name").fill("Viktor Dragomirek");
+    const orders = stack.paypal.orders.size;
+    await next.click();
+    await page.getByText("We could not accept this gift").waitFor();
+    await checkAccess(page, "not-accepted");
+    expect(stack.paypal.orders.size).toBe(orders);
   });
 
   it("is told what is wrong with an amount before anything is sent", async () => {
@@ -390,8 +430,42 @@ it("runs no script that is not ours or PayPal's, and tells other sites nothing",
   expect(complaints.splice(0).join()).toContain("Content Security Policy");
 });
 
-it("leaves no address, link or token in any service's log", () => {
+it("stops someone who tests stolen cards, and still takes M-Pesa from their network", async () => {
+  const send = async (path: string, body: object) => {
+    const response = await fetch(`${stack.gateway}/api${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBeLessThan(300);
+    return (await response.json()) as { donation_id: string; status: string };
+  };
+  const { captures } = stack.paypal.moved;
+  const tries = await Promise.all(
+    Array.from({ length: 20 }, async (_, n) => {
+      const gift = await send("/donations", { amount: { amount_minor: "100", currency: "USD" } });
+      stack.paypal.enterCard(gift.donation_id, {
+        name: "CCREJECT-REFUSED",
+        last_digits: String(9000 + n),
+      });
+      return (await send(`/donations/${gift.donation_id}/confirm`, {})).status;
+    }),
+  );
+  const tried = tries.filter((status) => status === "processing").length;
+  expect(tried).toBeLessThan(8);
+  expect(tries.filter((status) => status === "failed")).toHaveLength(20 - tried);
+  expect(stack.paypal.moved.captures).toBe(captures);
+
+  const shillings = { amount: { amount_minor: "100000", currency: "KES" } };
+  const { donation_id } = await send("/donations", shillings);
+  const { status } = await send(`/donations/${donation_id}/confirm`, { phone: "254708374149" });
+  expect(status).toBe("processing");
+});
+
+it("leaves no address, link, name or token in any service's log", () => {
   const logs = stack.logs();
   expect(logs).toContain("email settled");
-  expect(logs).not.toMatch(/@example\.org|#link=|eyJ|uplifta-donor=/);
+  expect(logs).not.toMatch(/@example\.org|#link=|eyJ|uplifta-donor=|Dragomirek/);
+  // Every gift was screened in time: risk-svc was really there.
+  expect(logs).not.toContain("to be screened later");
 });

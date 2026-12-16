@@ -1,6 +1,4 @@
 // The same journeys with PayPal's own card fields, in PayPal's real sandbox.
-import { readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
@@ -9,31 +7,6 @@ const MAILPIT = "http://127.0.0.1:18025";
 /** PayPal's published test cards. They belong to nobody. */
 const CARD = "4005519200000004";
 const CARD_3DS = "4868719166101368";
-
-const env = parseEnv(readFileSync(new URL("../../../../.env", import.meta.url), "utf8"));
-async function alwaysAsk(): Promise<string> {
-  const paypal = "https://api-m.sandbox.paypal.com";
-  const login = `${env["PAYPAL_CLIENT_ID"] ?? ""}:${env["PAYPAL_CLIENT_SECRET"] ?? ""}`;
-  const entered = await fetch(`${paypal}/v1/oauth2/token`, {
-    method: "POST",
-    headers: {
-      authorization: `Basic ${Buffer.from(login).toString("base64")}`,
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    body: "grant_type=client_credentials",
-  });
-  const { access_token } = (await entered.json()) as { access_token: string };
-  const made = await fetch(`${paypal}/v2/checkout/orders`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${access_token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "EUR", value: "30.00" } }],
-      payment_source: { card: { attributes: { verification: { method: "SCA_ALWAYS" } } } },
-    }),
-  });
-  return ((await made.json()) as { id: string }).id;
-}
 
 let browser: Browser;
 let page: Page;
@@ -106,17 +79,9 @@ it("says so when the bank refuses the card", async () => {
 });
 
 it("lets the donor's bank ask them first", async () => {
-  // PayPal asks only where the law requires it, which its test cards never
-  // trigger. So this order always asks; it belongs to no gift, and is not paid.
-  const order = await alwaysAsk();
-  await page.route(/\/api\/donations\/[^/]+$/, async (route) => {
-    const response = await route.fetch();
-    const gift = (await response.json()) as object;
-    await route.fulfill({ response, json: { ...gift, gateway_order: order } });
-  });
-  const confirmed = page.waitForRequest(/\/confirm$/, { timeout: 60_000 });
-  await page.route(/\/confirm$/, (route) => route.abort());
-  await pay("currency=EUR&amount=30", CARD_3DS);
+  // Large enough for risk-svc to want it. PayPal itself asks only where the law
+  // requires it, which its test cards never trigger.
+  await pay("currency=EUR&amount=550", CARD_3DS);
   const bank = await vi.waitFor(
     () => {
       const frame = page.frames().find((candidate) => candidate.url().includes("getOtp"));
@@ -133,7 +98,7 @@ it("lets the donor's bank ask them first", async () => {
   }
   await bank.locator("#otp").pressSequentially("1234", { delay: 80 });
   await bank.locator("#submit-button").click();
-  await confirmed;
+  await thanked();
 });
 
 it("gives every month, stops, and returns the first gift", async () => {
