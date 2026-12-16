@@ -146,10 +146,10 @@ describe("donation events in the books", () => {
   });
 
   it("an entry the books refuse is not retried for ever, and leaves nothing behind", async () => {
-    // Money that is not there, as when a gift has already been spent.
+    // A gift the books never saw. Spent ones: allocations.test.ts.
     await expect(deliver(gift(1n, 0n, "AUD").refunded(1n))).rejects.toMatchObject({
       name: "PoisonMessageError",
-      message: expect.stringContaining("insufficient_funds") as string,
+      message: expect.stringContaining("gift_not_found") as string,
     });
     expect(await balances("AUD")).toEqual({ receivable: 0n, unallocated: 0n, fees: 0n });
   });

@@ -1,11 +1,13 @@
 // Books gifts from donation-svc's events: what came in, what the gateway
-// keeps, and what goes back.
+// keeps, and what goes back. Beside the accounts, it keeps what is left of
+// each gift (gifts.ts).
 import type { EventOf, donationEvents } from "@uplifta/contracts";
 import { PoisonMessageError, type Handler } from "@uplifta/inbox";
-import { isZero, type CurrencyCode, type Money } from "@uplifta/money";
+import { isZero, negate, type CurrencyCode, type Money } from "@uplifta/money";
 import { LEDGER } from "./audit.ts";
 import { LedgerError } from "./errors.ts";
-import { postEntry, type Line, type Posting } from "./posting.ts";
+import { checkDisputed, checkLeft, lockGift, moveGift, recordGift } from "./gifts.ts";
+import { isBooked, postEntry, type Line, type Posting } from "./posting.ts";
 
 type Definition = (typeof donationEvents)["definitions"][number];
 export type DonationEvent = EventOf<Definition>;
@@ -85,7 +87,26 @@ export const bookDonation: Handler<Definition> = async (client, event) => {
   const posting = postingFor(event);
   if (posting === undefined) return;
   try {
-    await postEntry(client, posting, LEDGER);
+    if (event.type === "donation.succeeded") {
+      const { entry, created } = await postEntry(client, posting, LEDGER);
+      if (created) await recordGift(client, entry.id, event.payload);
+      return;
+    }
+    const { donation_id: donationId } = event.payload;
+    await lockGift(client, donationId);
+    // Booked before: what is left of the gift was changed then, too.
+    if (await isBooked(client, posting)) return;
+    let change: Money;
+    if (event.type === "donation.dispute_closed") {
+      const { dispute_id, reinstated } = event.payload;
+      await checkDisputed(client, donationId, dispute_id, reinstated);
+      change = reinstated;
+    } else {
+      await checkLeft(client, donationId, event.payload.amount);
+      change = negate(event.payload.amount);
+    }
+    const { entry } = await postEntry(client, posting, LEDGER);
+    await moveGift(client, { entryId: entry.id, donationId, change });
   } catch (error) {
     if (!(error instanceof LedgerError)) throw error;
     throw new PoisonMessageError(`the ledger refused ${event.type}: ${error.code}`, {

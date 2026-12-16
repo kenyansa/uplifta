@@ -8,8 +8,17 @@ const STATUS = {
   amount_out_of_range: 422,
   reserved_amount_mismatch: 422,
   reserved_account: 422,
+  amount_too_small: 422,
+  too_many_gifts: 422,
   account_not_found: 404,
   fx_rate_not_found: 404,
+  programme_not_found: 404,
+  gift_not_found: 404,
+  programme_conflict: 409,
+  /** That money is with a programme, and other gifts do not pay for it (D22). */
+  gift_already_allocated: 409,
+  /** Money cannot come back from a dispute that never took it. */
+  dispute_not_booked: 409,
   /** The fund or float does not hold enough (LED-6). */
   insufficient_funds: 409,
   /** The posting key was already used for a different entry (§5.2). */

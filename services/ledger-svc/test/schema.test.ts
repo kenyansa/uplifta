@@ -401,8 +401,15 @@ describe("the service's role", () => {
       "account_balances UPDATE (balance, updated_at)",
       "accounts INSERT (code, type, may_overdraw)",
       "accounts SELECT",
+      "allocations INSERT (id, programme_id, currency, amount, fund_amount, fx_rate_id, reason)",
+      "allocations SELECT",
       "fx_rates INSERT (id, from_currency, to_currency, numerator, denominator, source, as_of)",
       "fx_rates SELECT",
+      "gift_movements INSERT",
+      "gift_movements SELECT",
+      "gifts INSERT (donation_id, currency, amount, country, programme_id)",
+      "gifts SELECT",
+      "gifts UPDATE (available, allocated)",
       "inbox INSERT",
       "inbox SELECT",
       "journal_entries INSERT (id, source_type, source_id, posting_kind, fx_rate_id)",
@@ -413,6 +420,8 @@ describe("the service's role", () => {
       "outbox INSERT",
       "outbox SELECT",
       "outbox UPDATE",
+      "programmes INSERT (id, country)",
+      "programmes SELECT",
     ]);
   });
 

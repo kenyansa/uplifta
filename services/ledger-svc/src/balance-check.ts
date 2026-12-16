@@ -20,6 +20,40 @@ export interface BalanceCheck {
   unbalancedEntries: string[];
 }
 
+export interface GiftMismatch {
+  /** A gift, or the unallocated_donations account that all gifts add up to. */
+  what: string;
+  cached: string;
+  actual: string;
+}
+
+/**
+ * What is left of each gift must be what its movements add up to, and all of
+ * them together what unallocated_donations holds. Otherwise some gift's money
+ * could be spent twice, or never.
+ */
+export async function checkGifts(db: Queryable): Promise<GiftMismatch[]> {
+  const { rows } = await db.query<GiftMismatch>(
+    `SELECT g.donation_id::text AS what, g.available || ' + ' || g.allocated AS cached,
+            coalesce(m.available, 0) || ' + ' || coalesce(m.allocated, 0) AS actual
+     FROM gifts g
+     LEFT JOIN (
+       SELECT donation_id, sum(change) AS available,
+              coalesce(-sum(change) FILTER (WHERE allocation_id IS NOT NULL), 0) AS allocated
+       FROM gift_movements GROUP BY donation_id) m USING (donation_id)
+     WHERE g.available <> coalesce(m.available, 0) OR g.allocated <> coalesce(m.allocated, 0)
+     UNION ALL
+     SELECT b.account_code, coalesce(g.total, 0)::text, b.balance::text
+     FROM account_balances b
+     LEFT JOIN (SELECT currency, sum(available) AS total FROM gifts GROUP BY currency) g
+       ON g.currency = b.currency
+     WHERE b.account_code = 'unallocated_donations:' || b.currency
+       AND b.balance <> coalesce(g.total, 0)
+     ORDER BY 1`,
+  );
+  return rows;
+}
+
 /**
  * Adds every line up again. Each query sees one snapshot, and a posting
  * writes its lines and balances in one transaction, so postings may carry on

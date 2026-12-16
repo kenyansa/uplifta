@@ -2,7 +2,7 @@ import { createLogger } from "@uplifta/logger";
 import { Registry } from "prom-client";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { LEDGER } from "../src/audit.ts";
-import { checkBalances } from "../src/balance-check.ts";
+import { checkBalances, checkGifts } from "../src/balance-check.ts";
 import type { FxRateProvider } from "../src/fx.ts";
 import { createNightly } from "../src/nightly.ts";
 import { post } from "../src/posting.ts";
@@ -13,10 +13,7 @@ beforeAll(async () => {
   ledger = await startLedger(inject("pgUrl"));
   await post(
     ledger.pool,
-    posting([
-      debit("gateway_receivable:GBP", 5000n, "GBP"),
-      credit("unallocated_donations:GBP", 5000n, "GBP"),
-    ]),
+    posting([debit("gateway_receivable:GBP", 5000n, "GBP"), credit("fx_gain_loss", 5000n, "GBP")]),
     LEDGER,
   );
 });
@@ -25,7 +22,7 @@ afterAll(() => ledger.close());
 const setCached = (balance: bigint) =>
   ledger.pool.query(
     `UPDATE account_balances SET balance = $1
-     WHERE account_code = 'unallocated_donations:GBP' AND currency = 'GBP'`,
+     WHERE account_code = 'fx_gain_loss' AND currency = 'GBP'`,
     [balance],
   );
 
@@ -54,9 +51,7 @@ describe("the nightly check", () => {
     await setCached(5001n);
     try {
       expect(await checkBalances(ledger.pool)).toEqual({
-        mismatches: [
-          { account: "unallocated_donations:GBP", currency: "GBP", cached: "5001", actual: "5000" },
-        ],
+        mismatches: [{ account: "fx_gain_loss", currency: "GBP", cached: "5001", actual: "5000" }],
         unbalancedEntries: [],
       });
       const { logs, metrics } = await runNightly();
@@ -100,5 +95,21 @@ describe("the nightly check", () => {
       expect.objectContaining({ level: "error", job: "fx rates", msg: "nightly job failed" }),
     );
     expect(metrics).toContain('ledger_balance_check_problems{kind="balance_mismatch"} 0');
+  });
+
+  it("finds gift money that belongs to no gift", async () => {
+    const stray = (from: string, to: string) =>
+      post(ledger.pool, posting([debit(from, 70n, "GBP"), credit(to, 70n, "GBP")]), LEDGER);
+    await stray("gateway_receivable:GBP", "unallocated_donations:GBP");
+    try {
+      expect(await checkGifts(ledger.pool)).toEqual([
+        { what: "unallocated_donations:GBP", cached: "0", actual: "70" },
+      ]);
+      const { logs, metrics } = await runNightly();
+      expect(logs).toContainEqual(expect.objectContaining({ level: "error" }));
+      expect(metrics).toContain('ledger_balance_check_problems{kind="gift_mismatch"} 1');
+    } finally {
+      await stray("unallocated_donations:GBP", "gateway_receivable:GBP");
+    }
   });
 });

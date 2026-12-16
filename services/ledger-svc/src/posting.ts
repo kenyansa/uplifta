@@ -179,6 +179,15 @@ async function earlierEntry(db: Queryable, posting: Posting): Promise<Entry> {
   };
 }
 
+/** Whether an entry has been booked under this key. */
+export async function isBooked(db: Queryable, posting: Posting): Promise<boolean> {
+  const { rowCount } = await db.query(
+    "SELECT FROM journal_entries WHERE source_type = $1 AND source_id = $2 AND posting_kind = $3",
+    [posting.sourceType, posting.sourceId, posting.postingKind],
+  );
+  return rowCount === 1;
+}
+
 interface BalanceRow {
   account_code: string;
   currency: CurrencyCode;

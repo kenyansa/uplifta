@@ -2,7 +2,7 @@ import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { pruneOutbox } from "@uplifta/outbox";
 import { Gauge, type Registry } from "prom-client";
-import { checkBalances } from "./balance-check.ts";
+import { checkBalances, checkGifts } from "./balance-check.ts";
 import { snapshotRates, type FxRateProvider } from "./fx.ts";
 
 const OUTBOX_RETENTION_DAYS = 30;
@@ -39,15 +39,19 @@ export function createNightly({ pool, logger, registry, rates }: NightlyOptions)
         const { mismatches, unbalancedEntries } = await checkBalances(pool);
         problems.set({ kind: "balance_mismatch" }, mismatches.length);
         problems.set({ kind: "unbalanced_entry" }, unbalancedEntries.length);
+        const gifts = await checkGifts(pool);
+        problems.set({ kind: "gift_mismatch" }, gifts.length);
         lastRun.setToCurrentTime();
-        if (mismatches.length > 0 || unbalancedEntries.length > 0) {
+        if (mismatches.length > 0 || unbalancedEntries.length > 0 || gifts.length > 0) {
           logger.error(
             {
               mismatch_count: mismatches.length,
               unbalanced_count: unbalancedEntries.length,
+              gift_mismatch_count: gifts.length,
               // Enough to start looking; the whole list could be long.
               mismatches: mismatches.slice(0, 20),
               unbalanced_entries: unbalancedEntries.slice(0, 20),
+              gift_mismatches: gifts.slice(0, 20),
             },
             "the ledger's balances are wrong",
           );

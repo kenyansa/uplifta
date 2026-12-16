@@ -178,4 +178,6 @@ it("any sequence of operations, one by one or at once, keeps the books balanced"
   ]) {
     expect(done.get(outcome) ?? 0, `${outcome}: ${JSON.stringify([...done])}`).toBeGreaterThan(0);
   }
-});
+  // Ten seconds alone, but a minute when the whole suite runs. A deadlock would
+  // not wait for this: Postgres reports it within a second.
+}, 240_000);
