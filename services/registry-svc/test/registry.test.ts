@@ -79,7 +79,12 @@ beforeEach(async () => {
 interface Body {
   code?: string;
   ready?: boolean;
-  payees: { beneficiary_id: string; rail: string; number_token: string }[];
+  payees: {
+    beneficiary_id: string;
+    rail: string;
+    number_token: string;
+    number_changed_at: string | null;
+  }[];
   programmes: { programme_id: string }[];
   next: string | null;
 }
@@ -364,6 +369,28 @@ describe("the demo seed", () => {
     expect(found).not.toContain(third);
     expect(found).toHaveLength(approved(malawi).length - 2);
   });
+});
+
+it("says when a payout number replaced another, for the risk rules", async () => {
+  await seedRegistry({ pool, vault, ledger, logger });
+  const cycleId = DEMO[0]?.cycle.id ?? "";
+  const ask = async () =>
+    (await call("payout-svc", "GET", `/cycles/${cycleId}/payees`)).body.payees;
+  const [changed] = await ask();
+  await pool.query("UPDATE payout_instruments SET active = false WHERE beneficiary_id = $1", [
+    changed?.beneficiary_id,
+  ]);
+  await pool.query(
+    `INSERT INTO payout_instruments (id, beneficiary_id, country, rail, number_token, agent_id,
+                                     created_at)
+     VALUES ($1, $2, 'KE', 'mpesa-ke', $3, 'agent-1', '2026-12-10T08:00:00Z')`,
+    [uuidV7(), changed?.beneficiary_id, `tok_phone_${"a".repeat(32)}`],
+  );
+  const after = await ask();
+  expect(after.map((payee) => payee.number_changed_at)).toEqual(
+    after.map((_, n) => (n === 0 ? "2026-12-10T08:00:00.000Z" : null)),
+  );
+  expect(after[0]?.number_token).toBe(`tok_phone_${"a".repeat(32)}`);
 });
 
 describe("the database itself refuses", () => {

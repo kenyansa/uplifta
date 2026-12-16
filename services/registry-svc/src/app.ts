@@ -241,6 +241,7 @@ export function buildApp(dependencies: Dependencies): App {
                 rail: z.string(),
                 number_token: z.string(),
                 bank_code: z.string().nullable(),
+                number_changed_at: z.string().nullable(),
               }),
             ),
             /** Send it as `after` for the next page; null on the last. */
@@ -260,6 +261,7 @@ export function buildApp(dependencies: Dependencies): App {
           rail: payee.rail,
           number_token: payee.numberToken,
           bank_code: payee.bankCode,
+          number_changed_at: payee.numberChangedAt?.toISOString() ?? null,
         })),
         next: page.next,
       };

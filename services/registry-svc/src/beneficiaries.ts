@@ -46,6 +46,8 @@ export interface Payee {
   rail: Rail;
   numberToken: string;
   bankCode: string | null;
+  /** When this number replaced another; null if it is their first. */
+  numberChangedAt: Date | null;
 }
 
 /** One page, in the order of their ids; `after` is the last id of the page before. */
@@ -57,7 +59,10 @@ export async function payees(
 ): Promise<{ payees: Payee[]; next: string | null }> {
   const { rows } = await db.query<Payee>(
     `SELECT b.id AS "beneficiaryId", b.language, i.id AS "instrumentId", i.rail,
-            i.number_token AS "numberToken", i.bank_code AS "bankCode"
+            i.number_token AS "numberToken", i.bank_code AS "bankCode",
+            CASE WHEN EXISTS (SELECT FROM payout_instruments old
+                               WHERE old.beneficiary_id = b.id AND NOT old.active)
+              THEN i.created_at END AS "numberChangedAt"
      ${PAYEES} AND ($2::uuid IS NULL OR b.id > $2) ORDER BY b.id LIMIT $3`,
     [cycleId, after ?? null, limit + 1],
   );
