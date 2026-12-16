@@ -1,0 +1,322 @@
+// Giving, as the gateway offers it under /api (services/api-gateway/src/routes.ts).
+import { createHash } from "node:crypto";
+import type { Access, Principal } from "@uplifta/auth";
+import { giftRestriction, moneyWire, uuidV7String } from "@uplifta/contracts";
+import { compare, format, money, type CurrencyCode, type Money } from "@uplifta/money";
+import { HttpProblem, principalOf, type App } from "@uplifta/service";
+import { z } from "zod";
+import {
+  ITSELF,
+  confirmDonation,
+  createDonation,
+  donationsOf,
+  findDonation,
+  refundDonation,
+  sync,
+  syncDispute,
+  type Actor,
+  type Donation,
+  type Engine,
+} from "./donations.ts";
+import { GatewayRefusal, GatewayUnclear, WebhookRefused } from "./gateway.ts";
+import { cancelMonthlyGift, monthlyGiftsOf, type MonthlyGift } from "./monthly.ts";
+
+/**
+ * What a card gift may be, in minor units. Less, and the fee eats it; more,
+ * and it needs a conversation. KES is not here: PayPal does not take it (D17).
+ */
+export const LIMITS: Partial<Record<CurrencyCode, { min: bigint; max: bigint }>> = {
+  USD: { min: 100n, max: 1_000_000n },
+  GBP: { min: 100n, max: 1_000_000n },
+  EUR: { min: 100n, max: 1_000_000n },
+  CAD: { min: 100n, max: 1_000_000n },
+  AUD: { min: 100n, max: 1_000_000n },
+  CHF: { min: 100n, max: 1_000_000n },
+  JPY: { min: 100n, max: 1_500_000n },
+};
+
+/** Donors, and guests, for whom the gateway speaks. */
+const GIVE: Access = { users: ["donor"], services: ["api-gateway"] };
+const DONORS: Access = { users: ["donor"] };
+const SEE: Access = {
+  users: ["donor", "finance_maker", "finance_approver", "auditor"],
+  services: ["api-gateway"],
+};
+const REFUND: Access = { users: ["finance_approver"] };
+const WEBHOOKS: Access = { services: ["api-gateway"] };
+
+const donationBody = z.object({
+  donation_id: z.string(),
+  status: z.enum([
+    "created",
+    "requires_action",
+    "processing",
+    "succeeded",
+    "failed",
+    "canceled",
+    "refunded",
+    "disputed",
+  ]),
+  amount: moneyWire,
+  schedule: z.enum(["one_off", "monthly"]),
+  restriction: giftRestriction,
+  gateway: z.string(),
+  /** For the gateway's card fields, while the donor still has to pay. */
+  gateway_order: z.string().nullable(),
+  /** Why the last try did not work. */
+  failure_code: z.string().nullable(),
+  card: z.object({ brand: z.string(), last4: z.string() }).nullable(),
+  receipt_number: z.string().nullable(),
+  monthly_gift_id: z.string().nullable(),
+  created_at: z.string(),
+  succeeded_at: z.string().nullable(),
+});
+
+const show = (donation: Donation) => ({
+  donation_id: donation.id,
+  status: donation.status,
+  amount: donation.amount,
+  schedule: donation.schedule,
+  restriction: donation.restriction,
+  gateway: donation.gateway,
+  gateway_order: donation.status === "requires_action" ? donation.order : null,
+  failure_code: donation.failureCode,
+  card: donation.card,
+  receipt_number: donation.receiptNumber,
+  monthly_gift_id: donation.monthlyGiftId,
+  created_at: donation.createdAt.toISOString(),
+  succeeded_at: donation.succeededAt?.toISOString() ?? null,
+});
+
+const monthlyBody = z.object({
+  monthly_gift_id: z.string(),
+  status: z.enum(["active", "lapsed", "canceled"]),
+  amount: moneyWire,
+  restriction: giftRestriction,
+  card: z.object({ brand: z.string(), last4: z.string() }).nullable(),
+  started_on: z.string(),
+  next_charge_on: z.string().nullable(),
+});
+
+const showMonthly = (gift: MonthlyGift) => ({
+  monthly_gift_id: gift.id,
+  status: gift.status,
+  amount: gift.amount,
+  restriction: gift.restriction,
+  card: gift.card,
+  started_on: gift.startedOn,
+  next_charge_on: gift.nextChargeOn,
+});
+
+const byId = z.object({ id: uuidV7String });
+
+const donorIn = (principal: Principal): Actor | null =>
+  principal.type === "user" ? { type: "user", id: principal.id } : null;
+
+/**
+ * A donor's gifts are theirs alone. A guest's gift can be seen by whoever
+ * knows its id, which only the guest was given, and shows nothing about them.
+ */
+function visible(donation: Donation | undefined, principal: Principal): Donation {
+  const allowed =
+    donation !== undefined &&
+    (donation.donorSubject === null ||
+      (principal.type === "user" &&
+        (donation.donorSubject === principal.id ||
+          principal.roles.some((role) => role !== "donor"))));
+  if (!allowed) throw new HttpProblem(404, "not_found");
+  return donation;
+}
+
+function checkAmount(amount: Money): void {
+  const { currency } = amount;
+  const limits = LIMITS[currency];
+  if (limits === undefined) {
+    throw new HttpProblem(
+      422,
+      "currency_not_supported",
+      currency === "KES" ? "Gifts in KES are made with M-Pesa." : `No gifts in ${currency}.`,
+    );
+  }
+  const [min, max] = [money(limits.min, currency), money(limits.max, currency)];
+  if (compare(amount, min) < 0 || compare(amount, max) > 0) {
+    throw new HttpProblem(
+      422,
+      "amount_out_of_range",
+      `A gift is between ${format(min)} and ${format(max)}.`,
+    );
+  }
+}
+
+/** The gateway is down, or said no to something it should not have. */
+async function whileGatewayAnswers<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof GatewayUnclear || error instanceof GatewayRefusal) {
+      throw new HttpProblem(503, "payment_provider_unavailable", undefined);
+    }
+    throw error;
+  }
+}
+
+export function registerRoutes(app: App, engine: Engine): void {
+  const { pool, gateway } = engine;
+
+  app.post(
+    "/donations",
+    {
+      config: { access: GIVE },
+      schema: {
+        headers: z.object({ "idempotency-key": z.string().min(16).max(128) }),
+        body: z.strictObject({
+          amount: moneyWire,
+          schedule: z.enum(["one_off", "monthly"]).default("one_off"),
+          restriction: giftRestriction.default({ kind: "unrestricted" }),
+        }),
+        response: { 201: donationBody },
+      },
+    },
+    async (request, reply) => {
+      const donor = donorIn(principalOf(request));
+      const { amount, schedule, restriction } = request.body;
+      checkAmount(amount);
+      if (schedule === "monthly" && donor === null) {
+        throw new HttpProblem(
+          403,
+          "sign_in_required",
+          "Sign in to give monthly, so that you can stop it again.",
+        );
+      }
+      const hash = (...parts: string[]) =>
+        createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+      const donation = await whileGatewayAnswers(
+        createDonation(engine, {
+          donor,
+          amount,
+          schedule,
+          restriction,
+          requestKey: hash(donor?.id ?? "", request.headers["idempotency-key"]),
+          requestHash: hash(
+            amount.amount.toString(),
+            amount.currency,
+            schedule,
+            restriction.kind,
+            restriction.kind === "country" ? restriction.country : "",
+            restriction.kind === "programme" ? restriction.programme_id : "",
+          ),
+        }),
+      );
+      return reply.code(201).send(show(donation));
+    },
+  );
+
+  // The donor has entered a card in PayPal's own fields.
+  app.post(
+    "/donations/:id/confirm",
+    {
+      config: { access: GIVE },
+      schema: { params: byId, response: { 200: donationBody } },
+    },
+    async (request) => {
+      const principal = principalOf(request);
+      const donation = visible(await findDonation(pool, "id", request.params.id), principal);
+      return show(await confirmDonation(engine, donation, donorIn(principal) ?? ITSELF));
+    },
+  );
+
+  app.get(
+    "/donations/:id",
+    { config: { access: SEE }, schema: { params: byId, response: { 200: donationBody } } },
+    async (request) =>
+      show(visible(await findDonation(pool, "id", request.params.id), principalOf(request))),
+  );
+
+  app.get(
+    "/donations",
+    {
+      config: { access: DONORS },
+      schema: { response: { 200: z.object({ donations: z.array(donationBody) }) } },
+    },
+    async (request) => ({
+      donations: (await donationsOf(pool, principalOf(request).id)).map(show),
+    }),
+  );
+
+  app.post(
+    "/donations/:id/refund",
+    {
+      config: { access: REFUND },
+      schema: {
+        params: byId,
+        body: z.strictObject({ reason: z.string().trim().min(5).max(500) }),
+        response: { 200: donationBody },
+      },
+    },
+    async (request) => {
+      const actor = { type: "user", id: principalOf(request).id } as const;
+      return show(
+        await whileGatewayAnswers(
+          refundDonation(engine, request.params.id, request.body.reason, actor),
+        ),
+      );
+    },
+  );
+
+  app.get(
+    "/monthly-gifts",
+    {
+      config: { access: DONORS },
+      schema: { response: { 200: z.object({ monthly_gifts: z.array(monthlyBody) }) } },
+    },
+    async (request) => ({
+      monthly_gifts: (await monthlyGiftsOf(pool, principalOf(request).id)).map(showMonthly),
+    }),
+  );
+
+  app.post(
+    "/monthly-gifts/:id/cancel",
+    { config: { access: DONORS }, schema: { params: byId, response: { 200: monthlyBody } } },
+    async (request) => {
+      const donor = { type: "user", id: principalOf(request).id } as const;
+      const gift = await cancelMonthlyGift(pool, request.params.id, donor);
+      if (gift === undefined) throw new HttpProblem(404, "not_found");
+      return showMonthly(gift);
+    },
+  );
+
+  // In a scope of its own: the signature covers the exact bytes, so this
+  // route must get them unparsed.
+  void app.register((scope, _options, done) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, parsed) => {
+      parsed(null, body);
+    });
+    scope.post(
+      "/webhooks/paypal",
+      { config: { access: WEBHOOKS }, schema: { response: { 204: z.null() } } },
+      async (request, reply) => {
+        const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+        let notice;
+        try {
+          notice = await whileGatewayAnswers(
+            gateway.parseWebhook({ headers: request.headers, body }),
+          );
+        } catch (error) {
+          if (!(error instanceof WebhookRefused)) throw error;
+          request.log.warn({ why: error.message }, "webhook refused");
+          throw new HttpProblem(400, "webhook_refused");
+        }
+        // Any error from here on makes PayPal send it again, for three days.
+        if (notice?.about === "dispute") {
+          await whileGatewayAnswers(syncDispute(engine, notice.reference));
+        } else if (notice !== undefined) {
+          const donation = await findDonation(pool, "id", notice.donationId);
+          if (donation !== undefined) await whileGatewayAnswers(sync(engine, donation.id));
+        }
+        return reply.code(204).send(null);
+      },
+    );
+    done();
+  });
+}

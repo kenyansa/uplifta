@@ -23,6 +23,7 @@
     "format": "prettier --write .",
     "test": "vitest run --maxWorkers=2",
     "test:realm": "vitest run --root packages/auth --config vitest.keycloak.config.ts",
+    "test:paypal": "vitest run --root services/donation-svc --config vitest.paypal.config.ts",
     "test:watch": "vitest",
     "new:service": "node scripts/new-service.ts",
     "sandbox:check": "node scripts/sandboxes.ts",

@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import { createTestAuth } from "@uplifta/auth/testing";
+import { donationEvents, type EventOf } from "@uplifta/contracts";
+import { createPool, migrate } from "@uplifta/db";
+import { createLogger } from "@uplifta/logger";
+import { createTestDatabase } from "@uplifta/test-utils";
+import { buildApp } from "../src/app.ts";
+import type { PaymentGateway } from "../src/gateway.ts";
+import { runDue } from "../src/jobs.ts";
+import { migrationSets } from "../src/server.ts";
+
+export interface DonationBody {
+  donation_id: string;
+  status: string;
+  gateway_order: string | null;
+  failure_code: string | null;
+  receipt_number: string | null;
+  monthly_gift_id: string | null;
+  card: { brand: string; last4: string } | null;
+  code?: string;
+}
+
+export async function startDonations(pgUrl: string, gateway: PaymentGateway) {
+  const url = await createTestDatabase(pgUrl, "donation_svc");
+  await migrate({ url, sets: migrationSets });
+  const pool = createPool({ url, applicationName: "donation-test", max: 20 });
+  const auth = await createTestAuth();
+  const lines: string[] = [];
+  const logger = createLogger({
+    service: "donation-svc",
+    destination: { write: (line: string) => lines.push(line) },
+  });
+  const engine = { pool, gateway, logger };
+  const app = buildApp({
+    ...engine,
+    version: "test",
+    authenticate: auth.authenticatorOf("donation-svc"),
+  });
+
+  /** As the gateway passes calls on: for a user, or for itself when a guest calls. */
+  const call = async (
+    who: { id: string; roles: string[] } | "guest",
+    method: "GET" | "POST",
+    path: string,
+    body?: object,
+    headers: Record<string, string> = {},
+  ) => {
+    const token =
+      who === "guest"
+        ? await auth.serviceToken("api-gateway", "donation-svc")
+        : await auth.userContext({ id: who.id, roles: who.roles as never }, "donation-svc");
+    const response = await app.inject({
+      method,
+      url: path,
+      headers: { authorization: `Bearer ${token}`, ...headers },
+      ...(body === undefined ? {} : { payload: body }),
+    });
+    return { status: response.statusCode, body: response.json<DonationBody>() };
+  };
+  const give = (who: Parameters<typeof call>[0], gift: object = {}, key: string = randomUUID()) =>
+    call(
+      who,
+      "POST",
+      "/donations",
+      { amount: { amount_minor: "1200", currency: "GBP" }, ...gift },
+      { "idempotency-key": key },
+    );
+  const deliver = async (webhook: { headers: Record<string, string>; body: string }) =>
+    (
+      await app.inject({
+        method: "POST",
+        url: "/webhooks/paypal",
+        headers: {
+          ...webhook.headers,
+          authorization: `Bearer ${await auth.serviceToken("api-gateway", "donation-svc")}`,
+        },
+        payload: webhook.body,
+      })
+    ).statusCode;
+  /** Lets time pass: everything waiting is due now. */
+  const later = async () => {
+    for (const table of ["donations", "refunds"]) {
+      await pool.query(
+        `UPDATE ${table} SET check_after = now() - interval '1 s' WHERE check_after IS NOT NULL`,
+      );
+    }
+    await runDue(engine);
+  };
+  /** The donation events sent about one gift, oldest first. */
+  const eventsOf = async (donationId: string) => {
+    const { rows } = await pool.query<{ payload: unknown }>(
+      "SELECT payload FROM outbox WHERE topic = 'donation.events' AND message_key = $1 ORDER BY 1",
+      [donationId],
+    );
+    return rows
+      .map(({ payload }) => donationEvents.parse(payload))
+      .sort((a, b) => a.aggregate_version - b.aggregate_version) as EventOf<
+      (typeof donationEvents)["definitions"][number]
+    >[];
+  };
+  return {
+    app,
+    auth,
+    pool,
+    engine,
+    lines,
+    call,
+    give,
+    deliver,
+    later,
+    eventsOf,
+    see: async (donationId: string, who: Parameters<typeof call>[0] = "guest") =>
+      (await call(who, "GET", `/donations/${donationId}`)).body,
+    confirm: (donationId: string, who: Parameters<typeof call>[0] = "guest") =>
+      call(who, "POST", `/donations/${donationId}/confirm`),
+    close: async () => {
+      await app.close();
+      await pool.end();
+    },
+  };
+}
+export type TestDonations = Awaited<ReturnType<typeof startDonations>>;

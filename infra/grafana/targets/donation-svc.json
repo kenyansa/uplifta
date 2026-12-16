@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4001"
+    ],
+    "labels": {
+      "job": "donation-svc"
+    }
+  }
+]
