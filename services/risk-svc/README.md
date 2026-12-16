@@ -9,18 +9,20 @@ npm run dev -w @uplifta/risk-svc   # needs `npm run infra:up`
 npm test -- --project risk-svc     # needs Docker
 ```
 
-| Path                    | Answers                                                         |
-| ----------------------- | --------------------------------------------------------------- |
-| `POST /screenings`      | for `donation-svc`: one decision per `screening_id`             |
-| `GET /decisions`        | the latest decisions, for risk analysts and auditors            |
-| `GET /blocks`           | networks that are blocked now                                   |
-| `POST /blocks/:id/lift` | a risk analyst ends a block, with a reason                      |
-| `/health`               | the process is up (dependencies not checked)                    |
-| `/ready`                | its dependencies are usable; 503 and the failing check when not |
-| `/metrics`              | Prometheus metrics                                              |
+| Path                      | Answers                                                         |
+| ------------------------- | --------------------------------------------------------------- |
+| `POST /screenings`        | for `donation-svc`: one decision per `screening_id`             |
+| `POST /payout-screenings` | for `payout-svc`: whom in a batch not to pay now, and why       |
+| `GET /decisions`          | the latest decisions, for risk analysts and auditors            |
+| `GET /blocks`             | networks that are blocked now                                   |
+| `POST /blocks/:id/lift`   | a risk analyst ends a block, with a reason                      |
+| `/health`                 | the process is up (dependencies not checked)                    |
+| `/ready`                  | its dependencies are usable; 503 and the failing check when not |
+| `/metrics`                | Prometheus metrics                                              |
 
 - `src/rules.ts`: the rules and their limits. Change how strict we are here.
 - `src/sanctions.ts`: the mock list, and when a name is like one on it.
+- `src/payouts.ts`: the same for payout batches.
 - `src/screening.ts`: what is known about a try, the decision, and what became of the payment.
 
 ## Rules
@@ -38,6 +40,15 @@ npm test -- --project risk-svc     # needs Docker
 | `unusual_amount`      | about 500 dollars or more by card, from a donor who has not signed in and paid before  | verify                              |
 
 Tries that were blocked do not count, so waiting always helps. Phones of one carrier share addresses, so a blocked network does not stop M-Pesa gifts.
+
+## Payout rules
+
+| Rule             | When                                                                 |
+| ---------------- | -------------------------------------------------------------------- |
+| `number_changed` | the payout number replaced another less than 7 days ago (§5.4, §9.4) |
+| `unusual_amount` | one person would get more than about 1,500 dollars                   |
+
+Whoever a rule names is held back; the rest of the batch can be paid. If this service is down, no batch goes on (§5.7). The other signals of §9.4, such as a SIM swap, a low name match or a shared number, come with PLAN 3.5.
 
 ## What it knows
 

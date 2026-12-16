@@ -5,6 +5,7 @@ import type { Logger } from "@uplifta/logger";
 import { isPositive } from "@uplifta/money";
 import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
+import { screenPayouts } from "./payouts.ts";
 import { activeBlocks, decisions, liftBlock, screen } from "./screening.ts";
 
 export interface Dependencies {
@@ -15,6 +16,7 @@ export interface Dependencies {
 }
 
 const ASK: Access = { services: ["donation-svc"] };
+const ASK_PAYOUTS: Access = { services: ["payout-svc"] };
 const READ: Access = { users: ["risk_analyst", "auditor"] };
 const DECIDE: Access = { users: ["risk_analyst"] };
 
@@ -73,6 +75,52 @@ export function buildApp({ version, logger, pool, authenticate }: Dependencies):
         late: body.late,
         payment: body.payment,
       }),
+  );
+
+  // Part of a payout batch. Whoever is held back is named, with the rules; the rest may be paid.
+  app.post(
+    "/payout-screenings",
+    {
+      config: { access: ASK_PAYOUTS },
+      schema: {
+        body: z.strictObject({
+          screening_id: uuidV7String,
+          batch_id: uuidV7String,
+          programme_id: uuidV7String,
+          amount: moneyWire.refine(isPositive, "must be more than zero"),
+          payees: z
+            .array(
+              z.strictObject({
+                transfer_id: uuidV7String,
+                beneficiary_id: uuidV7String,
+                number_changed_at: z.iso.datetime().nullable(),
+              }),
+            )
+            .min(1)
+            .max(1000),
+        }),
+        response: {
+          200: z.object({
+            held: z.array(z.object({ transfer_id: z.string(), rules: z.array(z.string()) })),
+          }),
+        },
+      },
+    },
+    async ({ body }) => {
+      const held = await screenPayouts(pool, {
+        id: body.screening_id,
+        batchId: body.batch_id,
+        programmeId: body.programme_id,
+        amount: body.amount,
+        payees: body.payees.map((payee) => ({
+          transferId: payee.transfer_id,
+          beneficiaryId: payee.beneficiary_id,
+          numberChangedAt:
+            payee.number_changed_at === null ? null : new Date(payee.number_changed_at),
+        })),
+      });
+      return { held: held.map(({ transferId, rules }) => ({ transfer_id: transferId, rules })) };
+    },
   );
 
   app.get(
