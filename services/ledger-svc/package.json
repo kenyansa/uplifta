@@ -15,6 +15,7 @@
     "@uplifta/auth": "*",
     "@uplifta/contracts": "*",
     "@uplifta/db": "*",
+    "@uplifta/inbox": "*",
     "@uplifta/logger": "*",
     "@uplifta/money": "*",
     "@uplifta/outbox": "*",

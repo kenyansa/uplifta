@@ -93,7 +93,7 @@ function compose(args: string[], options: { capture?: boolean } = {}): string {
 const TOPIC_PARTITIONS = 3;
 
 /** Every Kafka consumer, by name. Each needs a dead-letter topic, `dlq.<consumer>`. */
-const CONSUMERS = ["audit-svc"];
+const CONSUMERS = ["audit-svc", "ledger-svc"];
 
 const TOPICS = [...EVENT_TOPICS, ...CONSUMERS.map((consumer) => `dlq.${consumer}`)];
 

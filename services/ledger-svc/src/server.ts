@@ -1,16 +1,20 @@
 import { fileURLToPath } from "node:url";
+import { donationEvents } from "@uplifta/contracts";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
+import { createKafkaConsumer, inboxMigrations } from "@uplifta/inbox";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { LEDGER } from "./audit.ts";
 import { CHART, openAccounts } from "./chart.ts";
+import { bookDonation } from "./donations.ts";
 import { openErApi, seededRates, snapshotRates, type FxRateProvider } from "./fx.ts";
 import { createNightly } from "./nightly.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
   outboxMigrations,
+  inboxMigrations,
   { name: "ledger_svc", dir: fileURLToPath(new URL("../migrations/", import.meta.url)) },
 ];
 
@@ -48,6 +52,23 @@ export async function start(telemetry: Telemetry): Promise<void> {
       const relay = createRelay({ pool, publisher, logger });
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
+
+      const consumer = createKafkaConsumer({
+        consumer: config.service,
+        brokers: config.kafkaBrokers,
+        topics: ["donation.events"],
+        pool,
+        registry: donationEvents,
+        handler: bookDonation,
+        // A gift is never given up on. If the database is down, they wait.
+        retry: { attempts: Infinity },
+        logger,
+        onCrash: (error) => {
+          throw error;
+        },
+      });
+      onShutdown("kafka consumer", () => consumer.stop());
+      await consumer.start();
 
       const app = buildApp({ version: config.version, logger, pool, authenticate });
       const nightly = startDaily(

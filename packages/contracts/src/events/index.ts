@@ -1,16 +1,41 @@
 import { createRegistry } from "../event.ts";
 import { AuditRecordedV1 } from "./audit.ts";
-import { DonationSucceededV1, DonationSucceededV2 } from "./donation.ts";
+import {
+  DonationDisputeClosedV1,
+  DonationDisputedV1,
+  DonationRefundedV1,
+  DonationSucceededV1,
+  DonationSucceededV2,
+  DonationSucceededV3,
+} from "./donation.ts";
 import { LedgerEntryPostedV1 } from "./ledger.ts";
 
-export { AuditRecordedV1, DonationSucceededV1, DonationSucceededV2, LedgerEntryPostedV1 };
+export {
+  AuditRecordedV1,
+  DonationDisputeClosedV1,
+  DonationDisputedV1,
+  DonationRefundedV1,
+  DonationSucceededV1,
+  DonationSucceededV2,
+  DonationSucceededV3,
+  LedgerEntryPostedV1,
+};
+
+/** Everything on donation.events, for those who read it. */
+export const donationEvents = createRegistry([
+  DonationSucceededV1,
+  DonationSucceededV2,
+  DonationSucceededV3,
+  DonationRefundedV1,
+  DonationDisputedV1,
+  DonationDisputeClosedV1,
+]);
 export { giftRestriction } from "./donation.ts";
 export { ledgerLines } from "./ledger.ts";
 
 /** Every event Uplifta knows. Add a definition here when it is created. */
 export const events = createRegistry([
-  DonationSucceededV1,
-  DonationSucceededV2,
+  ...donationEvents.definitions,
   LedgerEntryPostedV1,
   AuditRecordedV1,
 ]);

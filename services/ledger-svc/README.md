@@ -42,6 +42,7 @@ The `GET` endpoints are also reachable through the gateway, under `/api/ledger`.
 - **An attempt ends once.** Settle and release share a key, so a transfer is paid or released, never both.
 - **Funds never go below zero.** Balances are locked while an entry is booked, always in the same order. A fund or float without enough answers 409 `insufficient_funds`.
 - **Conversions are checked.** The two amounts through `fx_clearing` must be worth the same at the named rate. A one-cent difference between a transfer's share of its batch and its own conversion goes to `fx_rounding`.
+- **Gifts** arrive as events on `donation.events` (`src/donations.ts`): the whole gift goes to `unallocated_donations`, the gateway's fee to `processing_fees`, and refunds and disputes take the gift out again. An event the books refuse goes to `dlq.ledger-svc` with an error in the log; while the database is down, events wait.
 - **Other code in this service** books through `postEntry(client, …)`, inside its own transaction, and says who asked for it.
 
 Rates are snapshots against the US dollar that never change. The seeded demo rates are always there; `FX_PROVIDER=open-er-api` adds real daily ones.

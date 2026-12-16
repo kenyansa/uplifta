@@ -1,4 +1,4 @@
-import { DONOR_CURRENCIES, isPositive } from "@uplifta/money";
+import { DONOR_CURRENCIES, isNegative, isPositive } from "@uplifta/money";
 import { z } from "zod";
 import { defineEvent } from "../event.ts";
 import { moneyWireOf, payoutCountry, uuidV7String } from "../wire.ts";
@@ -42,14 +42,79 @@ export const DonationSucceededV1 = defineEvent({
   }),
 });
 
-/**
- * A gift has been paid, as decided by the gateway webhook, never the browser
- * redirect (§6.2). The ledger books it from this event. Donor details stay in
- * donation-svc; the event carries only the donor id.
- */
+/** Replaced by version 3, which adds the fee, before anything sent it. */
 export const DonationSucceededV2 = defineEvent({
   type: "donation.succeeded",
   version: 2,
   topic: "donation.events",
   payload: z.strictObject({ ...gift, gateway: z.enum(["paypal", "daraja"]) }),
+});
+
+const gateway = z.enum(["paypal", "daraja"]);
+const notNegative = moneyWireOf(DONOR_CURRENCIES).refine(
+  (amount) => !isNegative(amount),
+  "must not be below zero",
+);
+
+/**
+ * A gift has been paid, as the gateway says, never the browser (§6.2). The
+ * ledger books it from this event. Donor details stay in donation-svc; the
+ * event carries only the donor id.
+ */
+export const DonationSucceededV3 = defineEvent({
+  type: "donation.succeeded",
+  version: 3,
+  topic: "donation.events",
+  payload: z.strictObject({
+    ...gift,
+    gateway,
+    /** What the gateway keeps of `amount`, in the same currency. */
+    fee: notNegative,
+  }),
+});
+
+const reversal = {
+  donation_id: gift.donation_id,
+  donor_id: gift.donor_id,
+  gateway,
+  gateway_reference: gift.gateway_reference,
+};
+
+/** Money went back to the donor: all of the gift, or part of it. */
+export const DonationRefundedV1 = defineEvent({
+  type: "donation.refunded",
+  version: 1,
+  topic: "donation.events",
+  payload: z.strictObject({
+    ...reversal,
+    refund_id: uuidV7String,
+    amount: gift.amount,
+    /** What the gateway gave back of its fee; PayPal gives nothing back. */
+    fee_returned: notNegative,
+  }),
+});
+
+/** The donor's bank or PayPal questions a gift. Until it is settled, `amount` is not ours to spend. */
+export const DonationDisputedV1 = defineEvent({
+  type: "donation.disputed",
+  version: 1,
+  topic: "donation.events",
+  payload: z.strictObject({
+    ...reversal,
+    dispute_id: uuidV7String,
+    amount: gift.amount,
+  }),
+});
+
+/** A dispute is settled. `reinstated` is ours again: zero when the donor won. */
+export const DonationDisputeClosedV1 = defineEvent({
+  type: "donation.dispute_closed",
+  version: 1,
+  topic: "donation.events",
+  payload: z.strictObject({
+    ...reversal,
+    dispute_id: uuidV7String,
+    outcome: z.enum(["won", "lost"]),
+    reinstated: notNegative,
+  }),
 });

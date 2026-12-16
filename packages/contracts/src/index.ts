@@ -29,9 +29,14 @@ export {
 } from "./event.ts";
 export {
   AuditRecordedV1,
+  DonationDisputeClosedV1,
+  DonationDisputedV1,
+  DonationRefundedV1,
   DonationSucceededV1,
   DonationSucceededV2,
+  DonationSucceededV3,
   LedgerEntryPostedV1,
+  donationEvents,
   events,
   giftRestriction,
   ledgerLines,

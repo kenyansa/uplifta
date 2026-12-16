@@ -4,7 +4,11 @@ import {
   AuditRecordedV1,
   ContractError,
   DonationSucceededV1,
+  DonationDisputeClosedV1,
+  DonationDisputedV1,
+  DonationRefundedV1,
   DonationSucceededV2,
+  DonationSucceededV3,
   LedgerEntryPostedV1,
   createEvent,
   encodeEvent,
@@ -86,11 +90,50 @@ function rejects(fn: () => unknown): void {
   expect(fn).toThrow(ContractError);
 }
 
+const reversal = {
+  donation_id: donation.payload.donation_id,
+  donor_id: donation.payload.donor_id,
+  gateway: "paypal" as const,
+  gateway_reference: "PP-1",
+};
+const envelopeOf = ({ producer, trace_id, aggregate_id }: typeof donation) => ({
+  producer,
+  trace_id,
+  aggregate_id,
+  aggregate_version: 3,
+});
+const refund: NewEventFields<typeof DonationRefundedV1> = {
+  ...envelopeOf(donation),
+  payload: {
+    ...reversal,
+    refund_id: uuidV7(),
+    amount: money(500n, "GBP"),
+    fee_returned: money(0n, "GBP"),
+  },
+};
+const dispute: NewEventFields<typeof DonationDisputedV1> = {
+  ...envelopeOf(donation),
+  payload: { ...reversal, dispute_id: uuidV7(), amount: money(500n, "GBP") },
+};
+const disputeClosed: NewEventFields<typeof DonationDisputeClosedV1> = {
+  ...envelopeOf(donation),
+  payload: {
+    ...reversal,
+    dispute_id: uuidV7(),
+    outcome: "lost",
+    reinstated: money(0n, "GBP"),
+  },
+};
+
 describe("the event registry", () => {
   it("holds exactly the events defined so far, each on its spec 12 topic", () => {
     expect(events.definitions.map((d) => [d.type, d.version, d.topic])).toEqual([
       ["donation.succeeded", 1, "donation.events"],
       ["donation.succeeded", 2, "donation.events"],
+      ["donation.succeeded", 3, "donation.events"],
+      ["donation.refunded", 1, "donation.events"],
+      ["donation.disputed", 1, "donation.events"],
+      ["donation.dispute_closed", 1, "donation.events"],
       ["ledger.entry.posted", 1, "ledger.entries"],
       ["audit.recorded", 1, "audit.events"],
     ]);
@@ -98,6 +141,10 @@ describe("the event registry", () => {
 
   it.each([
     ["donation.succeeded", DonationSucceededV2, donation],
+    ["donation.succeeded", DonationSucceededV3, withPayload(donation, { fee: money(0n, "GBP") })],
+    ["donation.refunded", DonationRefundedV1, refund],
+    ["donation.disputed", DonationDisputedV1, dispute],
+    ["donation.dispute_closed", DonationDisputeClosedV1, disputeClosed],
     ["ledger.entry.posted", LedgerEntryPostedV1, entry],
     ["audit.recorded", AuditRecordedV1, audit],
   ] as const)("%s round-trips through JSON exactly", (_, definition, fields) => {

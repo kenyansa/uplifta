@@ -403,6 +403,8 @@ describe("the service's role", () => {
       "accounts SELECT",
       "fx_rates INSERT (id, from_currency, to_currency, numerator, denominator, source, as_of)",
       "fx_rates SELECT",
+      "inbox INSERT",
+      "inbox SELECT",
       "journal_entries INSERT (id, source_type, source_id, posting_kind, fx_rate_id)",
       "journal_entries SELECT",
       "journal_lines INSERT",
