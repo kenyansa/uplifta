@@ -114,6 +114,18 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/accounts/:code/statement",
   },
   {
+    method: "POST",
+    path: "/api/ledger/allocations",
+    service: "ledger-svc",
+    upstream: "/allocations",
+  },
+  {
+    method: "GET",
+    path: "/api/ledger/allocations/waiting",
+    service: "ledger-svc",
+    upstream: "/allocations/waiting",
+  },
+  {
     method: "GET",
     path: "/api/ledger/fx-rates/latest",
     service: "ledger-svc",
