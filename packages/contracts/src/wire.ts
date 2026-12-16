@@ -83,6 +83,32 @@ export const accountCode = z
 
 /** The five payout countries (D5). */
 export const payoutCountry = z.enum(["KE", "UG", "TZ", "MW", "BW"]);
+export type PayoutCountry = z.output<typeof payoutCountry>;
+
+/** What beneficiaries in each country are paid in. */
+export const PAYOUT_CURRENCY = {
+  KE: "KES",
+  UG: "UGX",
+  TZ: "TZS",
+  MW: "MWK",
+  BW: "BWP",
+} as const satisfies Record<PayoutCountry, CurrencyCode>;
+
+/** The rails of §8.4: where each pays, and to a phone number or a bank account. */
+export const RAILS = {
+  "mpesa-ke": { country: "KE", pays: "phone" },
+  "airtel-ke": { country: "KE", pays: "phone" },
+  "bank-ke": { country: "KE", pays: "account" },
+  "mtn-ug": { country: "UG", pays: "phone" },
+  "airtel-ug": { country: "UG", pays: "phone" },
+  "mpesa-tz": { country: "TZ", pays: "phone" },
+  "airtel-tz": { country: "TZ", pays: "phone" },
+  "airtel-mw": { country: "MW", pays: "phone" },
+  "mpamba-mw": { country: "MW", pays: "phone" },
+  "orange-bw": { country: "BW", pays: "phone" },
+  "bank-bw": { country: "BW", pays: "account" },
+} as const satisfies Record<string, { country: PayoutCountry; pays: "phone" | "account" }>;
+export type Rail = keyof typeof RAILS;
 
 export const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "expected a SHA-256 hex digest");
 

@@ -1,6 +1,7 @@
 // The chart of accounts (LED-2): which accounts exist, of what type, in which
 // currencies. An account is opened once and never changed afterwards.
 import { recordAudit } from "@uplifta/audit-client";
+import { PAYOUT_CURRENCY, RAILS as PAYOUT_RAILS } from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { CURRENCY_CODES, DONOR_CURRENCIES, type CurrencyCode } from "@uplifta/money";
 import { auditedBy, type Actor } from "./audit.ts";
@@ -24,19 +25,9 @@ export const generalReserve = (currency: CurrencyCode) => `general_reserve:${cur
 export const feeAdjustments = (currency: CurrencyCode) => `fee_adjustments:${currency}`;
 
 /** The rails of §8.4, each with the currency it pays in. */
-export const RAILS: Readonly<Record<string, CurrencyCode>> = {
-  "mpesa-ke": "KES",
-  "airtel-ke": "KES",
-  "bank-ke": "KES",
-  "mtn-ug": "UGX",
-  "airtel-ug": "UGX",
-  "mpesa-tz": "TZS",
-  "airtel-tz": "TZS",
-  "airtel-mw": "MWK",
-  "mpamba-mw": "MWK",
-  "orange-bw": "BWP",
-  "bank-bw": "BWP",
-};
+export const RAILS: Readonly<Record<string, CurrencyCode>> = Object.fromEntries(
+  Object.entries(PAYOUT_RAILS).map(([rail, { country }]) => [rail, PAYOUT_CURRENCY[country]]),
+);
 
 export interface AccountSpec {
   code: string;

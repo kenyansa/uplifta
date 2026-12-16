@@ -1,6 +1,8 @@
 export { UUID_V7_PATTERN, isUuidV7, uuidV7, uuidV7Time } from "./uuid.ts";
 export { findSensitiveKeys, isSensitiveKey } from "./pii.ts";
 export {
+  PAYOUT_CURRENCY,
+  RAILS,
   accountCode,
   moneyWire,
   moneyWireOf,
@@ -11,6 +13,8 @@ export {
   traceId,
   utcTimestamp,
   uuidV7String,
+  type PayoutCountry,
+  type Rail,
 } from "./wire.ts";
 export {
   ContractError,
