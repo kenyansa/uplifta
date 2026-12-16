@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
@@ -13,6 +14,9 @@ export const migrationSets: readonly MigrationSet[] = [
 ];
 
 const NIGHTLY_HOUR_UTC = 3;
+/** Vault can be slow while the whole stack starts, and tomorrow may never come (§14.2). */
+const UPKEEP_TRIES = 10;
+const UPKEEP_WAIT_MS = 60_000;
 
 /** Where Vault is and our token for it. Errors name the variables, never their values. */
 export function keysFrom(env: NodeJS.ProcessEnv): Keys {
@@ -49,16 +53,26 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
+      const stopping = new AbortController();
+      const { signal } = stopping;
       const nightly = startDaily(NIGHTLY_HOUR_UTC, async () => {
-        try {
-          await keys.renewToken();
-          const done = await rewrapKeys({ pool, keys });
-          if (done.count > 0) logger.info(done, "data keys wrapped with Vault's newest key");
-        } catch (error) {
-          logger.error({ err: error }, "could not renew Vault's token or re-wrap data keys");
+        for (let tries = 1; tries <= UPKEEP_TRIES && !signal.aborted; tries++) {
+          try {
+            await keys.renewToken();
+            const done = await rewrapKeys({ pool, keys });
+            if (done.count > 0) logger.info(done, "data keys wrapped with Vault's newest key");
+            return;
+          } catch (error) {
+            const level = tries < UPKEEP_TRIES ? "warn" : "error";
+            logger[level]({ err: error }, "could not renew Vault's token or re-wrap data keys");
+            await sleep(UPKEEP_WAIT_MS, undefined, { signal }).catch(() => undefined);
+          }
         }
       });
-      onShutdown("nightly jobs", () => nightly.stop());
+      onShutdown("nightly jobs", () => {
+        stopping.abort();
+        return nightly.stop();
+      });
       return buildApp({ version: config.version, logger, pool, keys, authenticate });
     },
   });
