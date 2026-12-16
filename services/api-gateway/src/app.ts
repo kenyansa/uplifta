@@ -92,7 +92,12 @@ export function buildApp(dependencies: Dependencies): App {
     const baseUrl = upstreams[route.service];
     if (baseUrl === undefined) throw new Error(`no address for ${route.service}`);
     const changesThings = route.method !== "GET";
-    const access: Access = route.anonymous === true ? "public" : { users: ROLES };
+    const access: Access =
+      route.webhook !== undefined
+        ? "public"
+        : route.anonymous === true
+          ? "optional"
+          : { users: ROLES };
 
     const send = async (request: FastifyRequest, path: string) => {
       const { principal } = request;
@@ -115,7 +120,8 @@ export function buildApp(dependencies: Dependencies): App {
       },
       handler: async (request, reply) => {
         const path = upstreamPath(route, request);
-        if (!changesThings) return answer(reply, await send(request, path));
+        if (!changesThings || route.webhook !== undefined)
+          return answer(reply, await send(request, path));
         return once(request, reply, route.method, path, () => send(request, path));
       },
     });

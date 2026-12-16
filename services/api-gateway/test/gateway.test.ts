@@ -106,6 +106,41 @@ describe("who is calling", () => {
     expect(gateway.upstream.received[0]?.caller).toEqual({ type: "service", id: "api-gateway" });
   });
 
+  it("on an open route, a signed-in user is still themselves, and a bad token is refused", async () => {
+    const give = async (authorization: string) =>
+      gateway.app.inject({
+        method: "POST",
+        url: "/api/gifts",
+        payload: "{}",
+        headers: { "idempotency-key": randomUUID(), authorization },
+      });
+    expect((await give(`Bearer ${await token("u7")}`)).statusCode).toBe(200);
+    expect(gateway.upstream.received[0]?.caller).toMatchObject({ type: "user", id: "u7" });
+    for (const bad of ["Bearer nonsense", "", "Basic eDp5"]) {
+      expect((await give(bad)).statusCode, bad).toBe(401);
+    }
+    expect(gateway.upstream.received).toHaveLength(1);
+  });
+
+  it("a webhook passes byte for byte with its signature, needs no key, and can be repeated", async () => {
+    const payload = '{ "a":1 }';
+    for (let n = 0; n < 2; n++) {
+      const response = await gateway.app.inject({
+        method: "POST",
+        url: "/api/hooks",
+        payload,
+        headers: { "content-type": "application/json", "x-signature": "s", "x-other": "o" },
+      });
+      expect(response.statusCode).toBe(200);
+    }
+    expect(gateway.upstream.received).toHaveLength(2);
+    const [seen] = gateway.upstream.received;
+    expect(seen?.body.toString()).toBe(payload);
+    expect(seen?.headers["x-signature"]).toBe("s");
+    expect(seen?.headers["x-other"]).toBeUndefined();
+    expect(seen?.caller).toEqual({ type: "service", id: "api-gateway" });
+  });
+
   it("the user is told when the service says no, but not when it refuses the gateway", async () => {
     gateway.upstream.respond = () => Promise.resolve({ status: 403, body: '{"code":"forbidden"}' });
     expect((await get("/api/things/1")).statusCode).toBe(403);
@@ -192,6 +227,7 @@ describe("what gets through", () => {
       { REDIS_PASSWORD: "x" },
     );
     expect(upstreams).toEqual({
+      "donation-svc": "http://127.0.0.1:4001",
       "ledger-svc": "http://127.0.0.1:4002",
       "audit-svc": "http://127.0.0.1:4008",
     });

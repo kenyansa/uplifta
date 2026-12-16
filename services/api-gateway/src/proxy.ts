@@ -37,7 +37,7 @@ export async function forward(options: Forward): Promise<StoredResponse> {
     authorization: `Bearer ${token}`,
     "x-request-id": request.id,
   };
-  for (const name of REQUEST_HEADERS) {
+  for (const name of [...REQUEST_HEADERS, ...(route.webhook ?? [])]) {
     const value = request.headers[name];
     if (typeof value === "string") headers[name] = value;
   }

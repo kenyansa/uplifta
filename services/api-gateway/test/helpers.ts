@@ -91,6 +91,13 @@ export const TEST_ROUTES: ProxyRoute[] = [
     upstream: "/gifts",
     anonymous: true,
   },
+  {
+    method: "POST",
+    path: "/api/hooks",
+    service: "registry-svc",
+    upstream: "/hooks",
+    webhook: ["x-signature"],
+  },
 ];
 
 export interface TestGateway {

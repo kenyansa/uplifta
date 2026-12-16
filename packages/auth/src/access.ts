@@ -6,12 +6,17 @@ import { ALL, type Principal, type Role, type ServiceName } from "./principal.ts
 /**
  * Who may call an endpoint. Anyone not named is refused. No role includes
  * another: an admin who is not named is refused too.
+ *
+ * "public" looks at no token. "optional" is for guests and signed-in users
+ * alike: no token is fine, but one that is sent must be good.
  */
 export type Access =
-  "public" | { readonly users?: readonly Role[]; readonly services?: readonly ServiceName[] };
+  | "public"
+  | "optional"
+  | { readonly users?: readonly Role[]; readonly services?: readonly ServiceName[] };
 
 export function mayCall(principal: Principal, access: Access): boolean {
-  if (access === "public") return true;
+  if (access === "public" || access === "optional") return true;
   return principal.type === "service"
     ? (access.services?.includes(principal.id) ?? false)
     : principal.roles.some((role) => access.users?.includes(role) ?? false);

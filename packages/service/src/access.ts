@@ -17,7 +17,7 @@ declare module "fastify" {
     access?: Access;
   }
   interface FastifyRequest {
-    /** Who is calling; null on public routes. Handlers use `principalOf`. */
+    /** Who is calling; null on public routes, and for guests. Handlers use `principalOf`. */
     principal: Principal | null;
   }
 }
@@ -32,6 +32,7 @@ export async function checkAccess(
   if (request.is404) return;
   const { access } = request.routeOptions.config;
   if (access === "public") return;
+  if (access === "optional" && request.headers.authorization === undefined) return;
   // Registering such a route already fails; a request must never get past it.
   if (access === undefined || authenticate === undefined) {
     throw new Error(`${routeOf(request)} cannot check its callers`);
@@ -68,10 +69,10 @@ export async function checkAccess(
   }
 }
 
-/** Who is calling. Only for routes that are not public. */
+/** Who is calling. Only for routes that are not public or optional. */
 export function principalOf(request: FastifyRequest): Principal {
   if (request.principal === null) {
-    throw new Error(`${routeOf(request)} is public: it does not know its caller`);
+    throw new Error(`${routeOf(request)} is open: it may not know its caller`);
   }
   return request.principal;
 }

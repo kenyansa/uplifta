@@ -10,15 +10,88 @@ export interface ProxyRoute {
   service: ServiceName;
   /** The service's own path, with the same params. */
   upstream: string;
-  /** Open to callers who are not signed in. The service then hears from the gateway itself. */
+  /**
+   * Open to guests too. For a guest the service hears from the gateway
+   * itself; a token that is sent must still be good.
+   */
   anonymous?: boolean;
+  /**
+   * A provider's webhook: no user, no Idempotency-Key. The service checks its
+   * signature and recognises repeats. Names the headers to pass on for that.
+   */
+  webhook?: readonly string[];
   timeoutMs?: number;
 }
 
 /** Keep under the idempotency lock (LOCK_MS in app.ts). */
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
+/** A card gateway is asked more than once behind these. */
+const PAYMENT_TIMEOUT_MS = 45_000;
+
 export const ROUTES: readonly ProxyRoute[] = [
+  {
+    method: "POST",
+    path: "/api/donations",
+    service: "donation-svc",
+    upstream: "/donations",
+    anonymous: true,
+    timeoutMs: PAYMENT_TIMEOUT_MS,
+  },
+  {
+    method: "GET",
+    path: "/api/donations",
+    service: "donation-svc",
+    upstream: "/donations",
+  },
+  {
+    method: "GET",
+    path: "/api/donations/:id",
+    service: "donation-svc",
+    upstream: "/donations/:id",
+    anonymous: true,
+  },
+  {
+    method: "POST",
+    path: "/api/donations/:id/confirm",
+    service: "donation-svc",
+    upstream: "/donations/:id/confirm",
+    anonymous: true,
+    timeoutMs: PAYMENT_TIMEOUT_MS,
+  },
+  {
+    method: "POST",
+    path: "/api/donations/:id/refund",
+    service: "donation-svc",
+    upstream: "/donations/:id/refund",
+    timeoutMs: PAYMENT_TIMEOUT_MS,
+  },
+  {
+    method: "GET",
+    path: "/api/monthly-gifts",
+    service: "donation-svc",
+    upstream: "/monthly-gifts",
+  },
+  {
+    method: "POST",
+    path: "/api/monthly-gifts/:id/cancel",
+    service: "donation-svc",
+    upstream: "/monthly-gifts/:id/cancel",
+  },
+  {
+    method: "POST",
+    path: "/api/webhooks/paypal",
+    service: "donation-svc",
+    upstream: "/webhooks/paypal",
+    webhook: [
+      "paypal-auth-algo",
+      "paypal-cert-url",
+      "paypal-transmission-id",
+      "paypal-transmission-sig",
+      "paypal-transmission-time",
+    ],
+    timeoutMs: PAYMENT_TIMEOUT_MS,
+  },
   {
     method: "GET",
     path: "/api/ledger/accounts/:code",
