@@ -9,7 +9,7 @@ npx vitest run apps/connect-web          # the journeys in a real browser; needs
 npm run test:paypal-fields               # the same with PayPal's real card fields, in its sandbox
 ```
 
-The services it needs: api-gateway, donation-svc, ledger-svc, signin-svc and notify-svc. Emails arrive in Mailpit, http://localhost:18025. `test:paypal-fields` also needs the built site running (`npm run build` and `npm run preview`, both `-w @uplifta/connect-web`) and the PayPal keys in `.env`.
+The services it needs: api-gateway, donation-svc, ledger-svc, risk-svc, signin-svc and notify-svc; `npm run dev` at the root starts them all, and the site. Emails arrive in Mailpit, http://localhost:18025. `test:paypal-fields` also needs the built site running (`npm run build` and `npm run preview`, both `-w @uplifta/connect-web`) and the PayPal keys in `.env`.
 
 - `src/pages/`: one file per page. `src/text.ts` holds all words, ready for a second language.
 - `src/api.ts`: calls to the gateway. Every change carries an `Idempotency-Key`. Making a gift keeps the same key when the donor tries again; the other calls act on a gift that exists, and the services' own status checks stop them happening twice.
