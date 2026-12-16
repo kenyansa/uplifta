@@ -179,4 +179,4 @@ Real money movement; production HSM; real biometric matching; per-country tax re
 
 New questions go here; answers move to the decisions log (§0).
 
-- **Card fingerprint (§5.4, §5.5, §6.3).** Stripe supplied a fingerprint that identifies a card across donors. Check in step 1.6 whether PayPal does. If not, decide what the card-testing rules use instead.
+- **Card fingerprint (§5.4, §5.5, §6.3).** Checked in step 1.6: PayPal supplies none, only a card's first digits (BIN), last four, brand and expiry. Nothing is stored in its place yet. Proposal for step 1.10: our own fingerprint, a keyed hash of BIN, last four and expiry.
