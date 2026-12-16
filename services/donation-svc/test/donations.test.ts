@@ -11,16 +11,15 @@ let paypal: FakePayPal;
 let svc: TestDonations;
 beforeAll(async () => {
   paypal = await startFakePayPal();
-  svc = await startDonations(
-    inject("pgUrl"),
-    payPal({
+  svc = await startDonations(inject("pgUrl"), {
+    paypal: payPal({
       clientId: "id",
       clientSecret: "x",
       webhookId: "WH-1",
       baseUrl: paypal.baseUrl,
       timeoutMs: 400,
     }),
-  );
+  });
 });
 afterAll(async () => {
   await svc.close();
@@ -449,7 +448,9 @@ describe("what donors may do", () => {
       ["99", "GBP", "amount_out_of_range"],
       ["1000001", "USD", "amount_out_of_range"],
       ["-500", "GBP", "amount_out_of_range"],
-      ["5000", "KES", "currency_not_supported"],
+      ["500", "KES", "amount_out_of_range"],
+      ["25000100", "KES", "amount_out_of_range"],
+      ["10050", "KES", "whole_shillings_only"],
       ["5000", "UGX", "currency_not_supported"],
     ]) {
       const answer = await svc.give("guest", { amount: { amount_minor, currency } });

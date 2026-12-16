@@ -2,6 +2,7 @@
 // out about payments whose webhook never came.
 import { setTimeout as sleep } from "node:timers/promises";
 import { advance, sendRefund, syncDispute, type Engine } from "./donations.ts";
+import type { GatewayName } from "./gateway.ts";
 import { nextDueDonation } from "./monthly.ts";
 
 const BATCH = 10;
@@ -59,14 +60,14 @@ export async function runDue(engine: Engine): Promise<void> {
 }
 
 /** We keep no card that we will not charge again. */
-async function forgetCards({ pool, gateway, logger }: Engine): Promise<void> {
-  const { rows } = await pool.query<{ id: string; card_token: string }>(
-    `SELECT id, card_token FROM monthly_gifts
+async function forgetCards({ pool, gateways, logger }: Engine): Promise<void> {
+  const { rows } = await pool.query<{ id: string; gateway: GatewayName; card_token: string }>(
+    `SELECT id, gateway, card_token FROM monthly_gifts
      WHERE status <> 'active' AND card_token IS NOT NULL ORDER BY random() LIMIT ${String(BATCH)}`,
   );
-  for (const { id, card_token } of rows) {
+  for (const { id, gateway, card_token } of rows) {
     try {
-      await gateway.forgetCard(card_token);
+      await gateways[gateway].forgetCard(card_token);
       await pool.query("UPDATE monthly_gifts SET card_token = NULL WHERE id = $1", [id]);
     } catch (error) {
       logger.warn({ err: error, monthly_gift_id: id }, "could not remove a saved card yet");
@@ -79,11 +80,13 @@ const DISPUTES_OF_DAYS = 30;
 /** Finds disputes whose webhook was lost. */
 export async function checkDisputes(engine: Engine): Promise<void> {
   const since = new Date(Date.now() - DISPUTES_OF_DAYS * 24 * 3600 * 1000);
-  for (const reference of await engine.gateway.recentDisputes(since)) {
-    try {
-      await syncDispute(engine, reference);
-    } catch (error) {
-      engine.logger.error({ err: error, dispute: reference }, "could not settle a dispute");
+  for (const gateway of Object.values(engine.gateways)) {
+    for (const reference of await gateway.recentDisputes(since)) {
+      try {
+        await syncDispute(engine, gateway, reference);
+      } catch (error) {
+        engine.logger.error({ err: error, dispute: reference }, "could not settle a dispute");
+      }
     }
   }
 }

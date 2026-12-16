@@ -14,7 +14,7 @@ const gift = {
   donation_id: uuidV7String,
   donor_id: uuidV7String,
   amount: moneyWireOf(DONOR_CURRENCIES).refine(isPositive, "a gift must be more than zero"),
-  /** The gateway's own id (PayPal capture, M-Pesa receipt), for dedup and recon. */
+  /** The gateway's own id (PayPal capture, M-Pesa MerchantRequestID), for dedup and recon. */
   gateway_reference: z.string().min(1).max(255),
   method: z.enum(["card", "wallet", "mpesa", "sepa_debit", "bacs_debit"]),
   schedule: z.enum(["one_off", "monthly"]),

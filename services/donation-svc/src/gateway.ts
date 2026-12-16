@@ -1,5 +1,5 @@
-// What a payment provider must do for us (spec §6.2). PayPal is the first;
-// M-Pesa follows.
+// What a payment provider must do for us (spec §6.2): PayPal for cards,
+// Daraja for M-Pesa.
 import type { IncomingHttpHeaders } from "node:http";
 import type { Money } from "@uplifta/money";
 
@@ -9,9 +9,12 @@ export type GatewayName = "paypal" | "daraja";
 export interface Payment {
   reference: string;
   state: "pending" | "paid" | "failed";
-  amount: Money;
+  /** Undefined where the gateway does not say; it is then what we asked for. */
+  amount: Money | undefined;
   /** Known once it is paid. */
   fee: Money | undefined;
+  /** What the gateway gave the donor as proof, if it is not `reference`. */
+  receipt: string | undefined;
   failureCode: string | undefined;
 }
 
@@ -47,29 +50,49 @@ export interface GatewayDispute {
 }
 
 /**
- * - accepted: the payment was made, or may have been: ask `fetchStatus`.
+ * - accepted: the payment was made, or may have been: ask `fetchStatus`. With
+ *   the reference to ask by, if there was none before.
  * - not_ready: no money moved, and the donor can still go on, for instance
  *   with another card.
  * - refused: no money moved, and none will.
  */
 export type Confirmation =
-  { outcome: "accepted" } | { outcome: "not_ready" | "refused"; code: string };
+  { outcome: "accepted"; reference?: string } | { outcome: "not_ready" | "refused"; code: string };
 
-/** What a webhook is about. It says where to look; `fetchStatus` says what is true. */
+/**
+ * What a webhook is about. It says where to look; `fetchStatus` says what is
+ * true. Only where the webhook knows more than `fetchStatus` can tell does it
+ * bring the status itself.
+ */
 export type Notice =
-  { about: "donation"; donationId: string } | { about: "dispute"; reference: string };
+  | { about: "donation"; donationId: string; told?: { reference: string; status: PaymentStatus } }
+  | { about: "dispute"; reference: string };
 
 export interface PaymentGateway {
   readonly name: GatewayName;
-  /** Prepares a payment. No money moves. Repeating it gives the same one. */
+  readonly method: "card" | "mpesa";
+  readonly can: { monthly: boolean; refund: boolean };
+  /** How long to wait for the webhook before asking ourselves. */
+  readonly askAfterS: number;
+  /**
+   * Prepares a payment. No money moves. Repeating it gives the same one. No
+   * reference: the gateway hears of the gift only when it is confirmed.
+   */
   createIntent(gift: {
     donationId: string;
     amount: Money;
     /** Keep the card for charging it every month. */
     saveCard: boolean;
-  }): Promise<{ reference: string }>;
-  /** Takes the money: from the card the donor has just entered, or a saved one. */
-  confirm(gift: { reference: string; savedCard?: string }): Promise<Confirmation>;
+  }): Promise<{ reference: string | undefined }>;
+  /** Takes the money: from the card the donor has just entered, a saved one, or a phone. */
+  confirm(gift: {
+    donationId: string;
+    amount: Money;
+    reference: string | undefined;
+    savedCard?: string | undefined;
+    /** As the donor typed it. Passed on and never stored. */
+    phone?: string | undefined;
+  }): Promise<Confirmation>;
   fetchStatus(reference: string): Promise<PaymentStatus>;
   /** Gives the money back. Repeating it with one refundId gives it back once. */
   refund(refund: { refundId: string; paymentReference: string; amount: Money }): Promise<void>;
@@ -80,6 +103,8 @@ export interface PaymentGateway {
   /** Checks that it is the gateway's own, and throws `WebhookRefused` if not. Undefined: not for us. */
   parseWebhook(webhook: {
     headers: IncomingHttpHeaders;
+    /** The variable parts of the address it was sent to. */
+    params: Readonly<Record<string, string>>;
     body: Buffer;
   }): Promise<Notice | undefined>;
 }

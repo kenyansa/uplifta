@@ -1,13 +1,14 @@
 import { defineConfig } from "vitest/config";
 import { workspaceTestDefaults } from "../../vitest.shared.ts";
 
-// Not part of `npm test`: it needs PayPal's sandbox, its keys in .env, and
-// several minutes. Run with `npm run test:paypal` after changing the adapter.
+// Not part of `npm test`: it needs the real sandboxes, their keys in .env, and
+// several minutes. Run `npm run test:paypal` or `npm run test:daraja` after
+// changing that adapter.
 export default defineConfig({
   ...workspaceTestDefaults,
   test: {
-    name: "donation-paypal",
-    include: ["test/paypal/*.test.ts"],
+    name: "donation-sandbox",
+    include: ["test/sandbox/*.test.ts"],
     globalSetup: ["../../packages/test-utils/src/vitest/postgres.setup.ts"],
     testTimeout: 180_000,
     hookTimeout: 180_000,

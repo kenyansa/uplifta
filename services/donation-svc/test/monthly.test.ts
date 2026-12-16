@@ -10,16 +10,15 @@ let paypal: FakePayPal;
 let svc: TestDonations;
 beforeAll(async () => {
   paypal = await startFakePayPal();
-  svc = await startDonations(
-    inject("pgUrl"),
-    payPal({
+  svc = await startDonations(inject("pgUrl"), {
+    paypal: payPal({
       clientId: "id",
       clientSecret: "x",
       webhookId: "WH-1",
       baseUrl: paypal.baseUrl,
       timeoutMs: 400,
     }),
-  );
+  });
 });
 afterAll(async () => {
   await svc.close();

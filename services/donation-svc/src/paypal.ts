@@ -253,6 +253,10 @@ export function payPal(options: PayPalOptions): PaymentGateway {
 
   return {
     name: "paypal",
+    method: "card",
+    can: { monthly: true, refund: true },
+    // It takes about ten seconds in the sandbox.
+    askAfterS: 8,
 
     async createIntent({ donationId, amount: gift, saveCard }) {
       const body = JSON.stringify({
@@ -287,7 +291,8 @@ export function payPal(options: PayPalOptions): PaymentGateway {
       return { reference: id };
     },
 
-    async confirm({ reference, savedCard }): Promise<Confirmation> {
+    async confirm({ donationId, reference, savedCard }): Promise<Confirmation> {
+      if (reference === undefined) throw new Error(`donation ${donationId} has no PayPal order`);
       if (savedCard === undefined) {
         const { status, payment_source } = await getOrder(reference);
         // Taken by an earlier try whose answer was lost.
@@ -346,6 +351,7 @@ export function payPal(options: PayPalOptions): PaymentGateway {
           state: known(PAYMENT_STATES, taken.status, "payment"),
           amount: taken.amount,
           fee: taken.seller_receivable_breakdown?.paypal_fee,
+          receipt: undefined,
           failureCode: `processor_${codeOf(taken.processor_response?.response_code ?? "unknown")}`,
         },
         refunds: (payments?.refunds ?? []).map((back) => ({

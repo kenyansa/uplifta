@@ -4,6 +4,8 @@ import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
+import { daraja } from "./daraja.ts";
+import type { PaymentGateway } from "./gateway.ts";
 import { checkDisputes, startJobs } from "./jobs.ts";
 import { payPal } from "./paypal.ts";
 
@@ -14,15 +16,20 @@ export const migrationSets: readonly MigrationSet[] = [
 
 const DISPUTES_HOUR_UTC = 4;
 
-/** PayPal's settings. Errors name the variables, never their values. */
-export function payPalFrom(env: NodeJS.ProcessEnv): ReturnType<typeof payPal> {
+/** Reads settings. Errors name the variables, never their values. */
+function reader(env: NodeJS.ProcessEnv, required: readonly string[]): (name: string) => string {
   const get = (name: string) => env[name]?.trim() ?? "";
-  const missing = ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"].filter((name) => get(name) === "");
+  const missing = required.filter((name) => get(name) === "");
   if (missing.length > 0) {
     throw new Error(
       `Missing environment for donation-svc: ${missing.join(", ")} (docs/sandboxes.md)`,
     );
   }
+  return get;
+}
+
+export function payPalFrom(env: NodeJS.ProcessEnv): PaymentGateway {
+  const get = reader(env, ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"]);
   const baseUrl = get("PAYPAL_BASE_URL");
   return payPal({
     clientId: get("PAYPAL_CLIENT_ID"),
@@ -32,10 +39,29 @@ export function payPalFrom(env: NodeJS.ProcessEnv): ReturnType<typeof payPal> {
   });
 }
 
+export function darajaFrom(env: NodeJS.ProcessEnv): PaymentGateway {
+  const get = reader(env, [
+    "DARAJA_CONSUMER_KEY",
+    "DARAJA_CONSUMER_SECRET",
+    "DARAJA_SHORTCODE",
+    "DARAJA_PASSKEY",
+  ]);
+  const baseUrl = get("DARAJA_BASE_URL");
+  return daraja({
+    consumerKey: get("DARAJA_CONSUMER_KEY"),
+    consumerSecret: get("DARAJA_CONSUMER_SECRET"),
+    shortcode: get("DARAJA_SHORTCODE"),
+    passkey: get("DARAJA_PASSKEY"),
+    callbackBaseUrl:
+      get("PUBLIC_CALLBACK_BASE_URL") === "" ? undefined : get("PUBLIC_CALLBACK_BASE_URL"),
+    ...(baseUrl === "" ? {} : { baseUrl }),
+  });
+}
+
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "donation-svc", port: 4001 });
   const authenticate = authenticatorFor(config);
-  const gateway = payPalFrom(process.env);
+  const gateways = { paypal: payPalFrom(process.env), daraja: darajaFrom(process.env) };
   await runService({
     ...config,
     telemetry,
@@ -55,7 +81,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
-      const engine = { pool, gateway, logger };
+      const engine = { pool, gateways, logger };
       const jobs = startJobs(engine);
       onShutdown("payment jobs", () => jobs.stop());
       const disputes = startDaily(DISPUTES_HOUR_UTC, async () => {

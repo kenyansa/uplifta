@@ -18,7 +18,7 @@ const CARD_3DS = "4868719166101368";
 let svc: TestDonations;
 let token: string;
 beforeAll(async () => {
-  svc = await startDonations(inject("pgUrl"), payPalFrom(env));
+  svc = await startDonations(inject("pgUrl"), { paypal: payPalFrom(env) });
   const login = `${env["PAYPAL_CLIENT_ID"] ?? ""}:${env["PAYPAL_CLIENT_SECRET"] ?? ""}`;
   const response = await fetch(`${SANDBOX}/v1/oauth2/token`, {
     method: "POST",
@@ -171,5 +171,5 @@ it("a monthly gift saves the card, charges it a month later, and forgets it when
 
 it("disputes can be listed", async () => {
   const since = new Date(Date.now() - 24 * 3600 * 1000);
-  expect(await svc.engine.gateway.recentDisputes(since)).toBeInstanceOf(Array);
+  expect(await svc.engine.gateways.paypal.recentDisputes(since)).toBeInstanceOf(Array);
 });

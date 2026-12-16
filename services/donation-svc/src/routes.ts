@@ -4,6 +4,7 @@ import type { Access, Principal } from "@uplifta/auth";
 import { giftRestriction, moneyWire, uuidV7String } from "@uplifta/contracts";
 import { compare, format, money, type CurrencyCode, type Money } from "@uplifta/money";
 import { HttpProblem, principalOf, type App } from "@uplifta/service";
+import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   ITSELF,
@@ -18,12 +19,20 @@ import {
   type Donation,
   type Engine,
 } from "./donations.ts";
-import { GatewayRefusal, GatewayUnclear, WebhookRefused } from "./gateway.ts";
+import { wholeShillings } from "./daraja.ts";
+import {
+  GatewayRefusal,
+  GatewayUnclear,
+  WebhookRefused,
+  type GatewayName,
+  type PaymentGateway,
+} from "./gateway.ts";
 import { cancelMonthlyGift, monthlyGiftsOf, type MonthlyGift } from "./monthly.ts";
 
 /**
- * What a card gift may be, in minor units. Less, and the fee eats it; more,
- * and it needs a conversation. KES is not here: PayPal does not take it (D17).
+ * What a gift may be, in minor units. Less, and the fee eats it; more, and it
+ * needs a conversation. KES is paid by M-Pesa, which takes at most 250,000
+ * shillings at once; the others by card (D17).
  */
 export const LIMITS: Partial<Record<CurrencyCode, { min: bigint; max: bigint }>> = {
   USD: { min: 100n, max: 1_000_000n },
@@ -33,6 +42,7 @@ export const LIMITS: Partial<Record<CurrencyCode, { min: bigint; max: bigint }>>
   AUD: { min: 100n, max: 1_000_000n },
   CHF: { min: 100n, max: 1_000_000n },
   JPY: { min: 100n, max: 1_500_000n },
+  KES: { min: 1_000n, max: 25_000_000n },
 };
 
 /** Donors, and guests, for whom the gateway speaks. */
@@ -67,6 +77,8 @@ const donationBody = z.object({
   failure_code: z.string().nullable(),
   card: z.object({ brand: z.string(), last4: z.string() }).nullable(),
   receipt_number: z.string().nullable(),
+  /** M-Pesa's own receipt number, which the donor also has by SMS. */
+  mpesa_receipt: z.string().nullable(),
   monthly_gift_id: z.string().nullable(),
   created_at: z.string(),
   succeeded_at: z.string().nullable(),
@@ -83,6 +95,7 @@ const show = (donation: Donation) => ({
   failure_code: donation.failureCode,
   card: donation.card,
   receipt_number: donation.receiptNumber,
+  mpesa_receipt: donation.receipt,
   monthly_gift_id: donation.monthlyGiftId,
   created_at: donation.createdAt.toISOString(),
   succeeded_at: donation.succeededAt?.toISOString() ?? null,
@@ -132,11 +145,7 @@ function checkAmount(amount: Money): void {
   const { currency } = amount;
   const limits = LIMITS[currency];
   if (limits === undefined) {
-    throw new HttpProblem(
-      422,
-      "currency_not_supported",
-      currency === "KES" ? "Gifts in KES are made with M-Pesa." : `No gifts in ${currency}.`,
-    );
+    throw new HttpProblem(422, "currency_not_supported", `No gifts in ${currency}.`);
   }
   const [min, max] = [money(limits.min, currency), money(limits.max, currency)];
   if (compare(amount, min) < 0 || compare(amount, max) > 0) {
@@ -145,6 +154,9 @@ function checkAmount(amount: Money): void {
       "amount_out_of_range",
       `A gift is between ${format(min)} and ${format(max)}.`,
     );
+  }
+  if (currency === "KES" && wholeShillings(amount) === undefined) {
+    throw new HttpProblem(422, "whole_shillings_only", "M-Pesa takes whole shillings.");
   }
 }
 
@@ -161,7 +173,7 @@ async function whileGatewayAnswers<T>(work: Promise<T>): Promise<T> {
 }
 
 export function registerRoutes(app: App, engine: Engine): void {
-  const { pool, gateway } = engine;
+  const { pool, gateways } = engine;
 
   app.post(
     "/donations",
@@ -181,6 +193,14 @@ export function registerRoutes(app: App, engine: Engine): void {
       const donor = donorIn(principalOf(request));
       const { amount, schedule, restriction } = request.body;
       checkAmount(amount);
+      const gateway: GatewayName = amount.currency === "KES" ? "daraja" : "paypal";
+      if (schedule === "monthly" && !gateways[gateway].can.monthly) {
+        throw new HttpProblem(
+          422,
+          "monthly_not_supported",
+          "M-Pesa asks for the PIN each time, so it cannot give monthly.",
+        );
+      }
       if (schedule === "monthly" && donor === null) {
         throw new HttpProblem(
           403,
@@ -196,6 +216,7 @@ export function registerRoutes(app: App, engine: Engine): void {
           amount,
           schedule,
           restriction,
+          gateway,
           requestKey: hash(donor?.id ?? "", request.headers["idempotency-key"]),
           requestHash: hash(
             amount.amount.toString(),
@@ -211,17 +232,24 @@ export function registerRoutes(app: App, engine: Engine): void {
     },
   );
 
-  // The donor has entered a card in PayPal's own fields.
+  // The donor has entered a card in PayPal's own fields, or gives the phone
+  // that M-Pesa shall ask.
   app.post(
     "/donations/:id/confirm",
     {
       config: { access: GIVE },
-      schema: { params: byId, response: { 200: donationBody } },
+      schema: {
+        params: byId,
+        body: z.strictObject({ phone: z.string().max(20).optional() }).nullish(),
+        response: { 200: donationBody },
+      },
     },
     async (request) => {
       const principal = principalOf(request);
       const donation = visible(await findDonation(pool, "id", request.params.id), principal);
-      return show(await confirmDonation(engine, donation, donorIn(principal) ?? ITSELF));
+      return show(
+        await confirmDonation(engine, donation, donorIn(principal) ?? ITSELF, request.body?.phone),
+      );
     },
   );
 
@@ -292,29 +320,50 @@ export function registerRoutes(app: App, engine: Engine): void {
     scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, parsed) => {
       parsed(null, body);
     });
+    const receive = async (request: FastifyRequest, gateway: PaymentGateway) => {
+      const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const params = request.params as Record<string, string>;
+      let notice;
+      try {
+        notice = await whileGatewayAnswers(
+          gateway.parseWebhook({ headers: request.headers, params, body }),
+        );
+      } catch (error) {
+        if (!(error instanceof WebhookRefused)) throw error;
+        request.log.warn({ why: error.message }, "webhook refused");
+        throw new HttpProblem(400, "webhook_refused");
+      }
+      if (notice?.about === "dispute") {
+        await whileGatewayAnswers(syncDispute(engine, gateway, notice.reference));
+      } else if (notice !== undefined) {
+        const donation = await findDonation(pool, "id", notice.donationId);
+        if (donation?.gateway === gateway.name) {
+          await whileGatewayAnswers(sync(engine, donation.id, notice.told));
+        }
+      }
+    };
+    // After an error PayPal sends it again, for three days.
     scope.post(
       "/webhooks/paypal",
       { config: { access: WEBHOOKS }, schema: { response: { 204: z.null() } } },
       async (request, reply) => {
-        const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
-        let notice;
-        try {
-          notice = await whileGatewayAnswers(
-            gateway.parseWebhook({ headers: request.headers, body }),
-          );
-        } catch (error) {
-          if (!(error instanceof WebhookRefused)) throw error;
-          request.log.warn({ why: error.message }, "webhook refused");
-          throw new HttpProblem(400, "webhook_refused");
-        }
-        // Any error from here on makes PayPal send it again, for three days.
-        if (notice?.about === "dispute") {
-          await whileGatewayAnswers(syncDispute(engine, notice.reference));
-        } else if (notice !== undefined) {
-          const donation = await findDonation(pool, "id", notice.donationId);
-          if (donation !== undefined) await whileGatewayAnswers(sync(engine, donation.id));
-        }
+        await receive(request, gateways.paypal);
         return reply.code(204).send(null);
+      },
+    );
+    // Do not count on Safaricom for that: the status query finds what is lost.
+    scope.post(
+      "/webhooks/daraja/:id/:secret",
+      {
+        config: { access: WEBHOOKS },
+        schema: {
+          params: z.object({ id: z.string(), secret: z.string() }),
+          response: { 200: z.object({ ResultCode: z.literal(0), ResultDesc: z.string() }) },
+        },
+      },
+      async (request) => {
+        await receive(request, gateways.daraja);
+        return { ResultCode: 0 as const, ResultDesc: "Accepted" };
       },
     );
     done();

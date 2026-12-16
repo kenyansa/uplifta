@@ -5,8 +5,10 @@ import { createPool, migrate } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import { createTestDatabase } from "@uplifta/test-utils";
 import { buildApp } from "../src/app.ts";
+import { daraja } from "../src/daraja.ts";
 import type { PaymentGateway } from "../src/gateway.ts";
 import { runDue } from "../src/jobs.ts";
+import { payPal } from "../src/paypal.ts";
 import { migrationSets } from "../src/server.ts";
 
 export interface DonationBody {
@@ -15,12 +17,31 @@ export interface DonationBody {
   gateway_order: string | null;
   failure_code: string | null;
   receipt_number: string | null;
+  mpesa_receipt: string | null;
   monthly_gift_id: string | null;
   card: { brand: string; last4: string } | null;
   code?: string;
 }
 
-export async function startDonations(pgUrl: string, gateway: PaymentGateway) {
+/** For tests that do not use it: nobody answers there. */
+const unused = { baseUrl: "http://127.0.0.1:1" };
+
+export async function startDonations(
+  pgUrl: string,
+  used: { paypal?: PaymentGateway; daraja?: PaymentGateway },
+) {
+  const gateways = {
+    paypal: payPal({ clientId: "id", clientSecret: "x", webhookId: undefined, ...unused }),
+    daraja: daraja({
+      consumerKey: "key",
+      consumerSecret: "x",
+      shortcode: "174379",
+      passkey: "p",
+      callbackBaseUrl: undefined,
+      ...unused,
+    }),
+    ...used,
+  };
   const url = await createTestDatabase(pgUrl, "donation_svc");
   await migrate({ url, sets: migrationSets });
   const pool = createPool({ url, applicationName: "donation-test", max: 20 });
@@ -30,7 +51,7 @@ export async function startDonations(pgUrl: string, gateway: PaymentGateway) {
     service: "donation-svc",
     destination: { write: (line: string) => lines.push(line) },
   });
-  const engine = { pool, gateway, logger };
+  const engine = { pool, gateways, logger };
   const app = buildApp({
     ...engine,
     version: "test",
@@ -65,11 +86,15 @@ export async function startDonations(pgUrl: string, gateway: PaymentGateway) {
       { amount: { amount_minor: "1200", currency: "GBP" }, ...gift },
       { "idempotency-key": key },
     );
-  const deliver = async (webhook: { headers: Record<string, string>; body: string }) =>
+  const deliver = async (webhook: {
+    headers: Record<string, string>;
+    body: string;
+    url?: string;
+  }) =>
     (
       await app.inject({
         method: "POST",
-        url: "/webhooks/paypal",
+        url: webhook.url ?? "/webhooks/paypal",
         headers: {
           ...webhook.headers,
           authorization: `Bearer ${await auth.serviceToken("api-gateway", "donation-svc")}`,

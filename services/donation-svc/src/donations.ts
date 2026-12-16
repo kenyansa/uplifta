@@ -2,9 +2,9 @@
 //   created → requires_action → processing → succeeded | failed | canceled,
 //   then refunded or disputed.
 //
-// Nothing here believes a browser, and webhooks are only a reason to look.
-// What happened is always read from the gateway and applied by `sync`, under
-// a lock on the gift. So it does not matter which news comes first, twice, or
+// Nothing here believes a browser, and webhooks are only a reason to look,
+// unless they know more than the gateway can be asked (M-Pesa). What happened
+// is applied by `sync`, under a lock on the gift. So it does not matter which news comes first, twice, or
 // not at all.
 import { recordAudit } from "@uplifta/audit-client";
 import {
@@ -38,6 +38,7 @@ import {
   type GatewayDispute,
   type GatewayName,
   type GatewayRefund,
+  type PaymentStatus,
   type PaymentGateway,
 } from "./gateway.ts";
 import { monthlyGiftPaid, monthlyGiftUnpaid, startMonthlyGift } from "./monthly.ts";
@@ -74,6 +75,7 @@ export interface Donation {
   status: DonationStatus;
   order: string | null;
   payment: string | null;
+  receipt: string | null;
   failureCode: string | null;
   card: { brand: string; last4: string } | null;
   receiptNumber: string | null;
@@ -98,6 +100,7 @@ interface Row {
   status: DonationStatus;
   gateway_order: string | null;
   gateway_payment: string | null;
+  gateway_receipt: string | null;
   failure_code: string | null;
   card_brand: string | null;
   card_last4: string | null;
@@ -111,7 +114,7 @@ interface Row {
 }
 
 const COLUMNS = `d.id, d.donor_id, p.subject, d.amount, d.currency, d.schedule, d.restriction,
-  d.gateway, d.status, d.gateway_order, d.gateway_payment, d.failure_code, d.card_brand,
+  d.gateway, d.status, d.gateway_order, d.gateway_payment, d.gateway_receipt, d.failure_code, d.card_brand,
   d.card_last4, d.receipt_number, d.monthly_gift_id, d.period::text AS period, d.request_hash,
   d.version, d.created_at, d.succeeded_at`;
 
@@ -126,6 +129,7 @@ const read = (row: Row): Donation => ({
   status: row.status,
   order: row.gateway_order,
   payment: row.gateway_payment,
+  receipt: row.gateway_receipt,
   failureCode: row.failure_code,
   card:
     row.card_brand === null || row.card_last4 === null
@@ -180,6 +184,7 @@ const audited = (donation: Donation) => ({
   gateway: donation.gateway,
   order: donation.order,
   payment: donation.payment,
+  gateway_receipt: donation.receipt,
   receipt_number: donation.receiptNumber,
   version: donation.version,
 });
@@ -205,8 +210,9 @@ async function audit(
 }
 
 interface Change {
-  order?: string;
+  order?: string | undefined;
   payment?: string;
+  receipt?: string | undefined;
   failureCode?: string;
   card?: { brand: string; last4: string } | undefined;
   /** Seconds until someone should look again; undefined: nothing is pending. */
@@ -231,6 +237,7 @@ async function move(
        check_after = now() + make_interval(secs => $4),
        gateway_order = coalesce($5, gateway_order),
        gateway_payment = coalesce($6, gateway_payment),
+       gateway_receipt = coalesce(gateway_receipt, $11),
        failure_code = $7,
        card_brand = coalesce($8, card_brand), card_last4 = coalesce($9, card_last4),
        succeeded_at = CASE WHEN $3 = 'succeeded' THEN coalesce(succeeded_at, now())
@@ -252,6 +259,7 @@ async function move(
       change.card?.brand ?? null,
       change.card?.last4 ?? null,
       from.version,
+      change.receipt ?? null,
     ],
   );
   if (rowCount === 0) return undefined;
@@ -264,16 +272,17 @@ async function move(
 
 /** How long a gift may wait for its donor before it is canceled. */
 const ABANDONED_AFTER_S = 24 * 3600;
-/** The webhook takes about ten seconds in the sandbox. After this we ask. */
-const ASK_AFTER_S = 8;
 /** Longer than `confirm` can take, so nothing else looks while it runs. */
 const CONFIRMING_S = 60;
+/** A payment still open after this needs a person to look. */
+const OVERDUE_MS = 24 * 3600 * 1000;
 
 export interface NewGift {
   donor: Actor | null;
   amount: Money;
   schedule: Donation["schedule"];
   restriction: Restriction;
+  gateway: GatewayName;
   requestKey: string;
   requestHash: string;
 }
@@ -290,7 +299,7 @@ async function donorFor(db: Queryable, subject: string | null): Promise<string> 
 
 export interface Engine {
   pool: Pool;
-  gateway: PaymentGateway;
+  gateways: Readonly<Record<GatewayName, PaymentGateway>>;
   logger: Logger;
 }
 
@@ -299,7 +308,8 @@ export interface Engine {
  * finds the same gift, and finishes what was left undone.
  */
 export async function createDonation(engine: Engine, gift: NewGift): Promise<Donation> {
-  const { pool, gateway } = engine;
+  const { pool } = engine;
+  const gateway = engine.gateways[gift.gateway];
   const actor = gift.donor ?? ITSELF;
   const donation = await withTransaction(pool, async (client) => {
     const earlier = await findDonation(client, "request_key", gift.requestKey);
@@ -362,13 +372,14 @@ async function reload(db: Queryable, id: string): Promise<Donation> {
 }
 
 /**
- * The donor has entered a card: take the money. Whether it worked is decided
+ * The donor has entered a card, or their phone number: take the money. Whether it worked is decided
  * by the webhook, or by asking if none comes (`sync`), never by this answer.
  */
 export async function confirmDonation(
   engine: Engine,
   donation: Donation,
   actor: Actor,
+  phone?: string,
 ): Promise<Donation> {
   if (donation.status !== "requires_action") return donation;
   // Only one request gets past this, so a double click pays once.
@@ -376,13 +387,17 @@ export async function confirmDonation(
     move(client, donation, "processing", actor, { checkIn: CONFIRMING_S }),
   );
   if (processing === undefined) return reload(engine.pool, donation.id);
-  return takePayment(engine, processing);
+  return takePayment(engine, processing, phone);
 }
 
-/** Asks the gateway for the money of a gift that is `processing`. Safe to repeat. */
-async function takePayment(engine: Engine, donation: Donation): Promise<Donation> {
-  const { pool, gateway, logger } = engine;
-  if (donation.order === null) throw new Error(`donation ${donation.id} has no order`);
+/**
+ * Asks the gateway for the money of a gift that is `processing`. Safe to
+ * repeat with a card. M-Pesa would ask the donor twice, so there it runs
+ * once: only `confirm` has the phone number it needs.
+ */
+async function takePayment(engine: Engine, donation: Donation, phone?: string): Promise<Donation> {
+  const { pool, logger } = engine;
+  const gateway = engine.gateways[donation.gateway];
   let savedCard: string | undefined;
   if (donation.monthlyGiftId !== null) {
     const { rows } = await pool.query<{ card_token: string | null }>(
@@ -395,8 +410,11 @@ async function takePayment(engine: Engine, donation: Donation): Promise<Donation
   let answer;
   try {
     answer = await gateway.confirm({
-      reference: donation.order,
-      ...(savedCard === undefined ? {} : { savedCard }),
+      donationId: donation.id,
+      amount: donation.amount,
+      reference: donation.order ?? undefined,
+      savedCard,
+      phone,
     });
   } catch (error) {
     if (error instanceof GatewayRefusal) answer = { outcome: "refused", code: error.code } as const;
@@ -409,9 +427,11 @@ async function takePayment(engine: Engine, donation: Donation): Promise<Donation
   switch (answer.outcome) {
     case "accepted":
       await pool.query(
-        `UPDATE donations SET check_after = now() + make_interval(secs => $2)
-         WHERE id = $1 AND status = 'processing'`,
-        [donation.id, ASK_AFTER_S],
+        // The webhook can be quicker than this answer, hence the conditions.
+        `UPDATE donations SET gateway_order = coalesce(gateway_order, $3),
+           check_after = now() + make_interval(secs => $2)
+         WHERE id = $1 AND status = 'processing' AND failure_code IS NULL`,
+        [donation.id, gateway.askAfterS, answer.reference ?? null],
       );
       return donation;
     case "refused":
@@ -573,92 +593,146 @@ async function applyRefund(
   return after;
 }
 
-/** Reads what the gateway knows about a gift and applies what is new. */
-export async function sync(engine: Engine, id: string): Promise<Donation> {
-  const { pool, gateway, logger } = engine;
-  const known = await reload(pool, id);
-  if (known.order === null) return known;
-  const { payment, refunds, card } = await gateway.fetchStatus(known.order);
-  if (payment === undefined) return known;
+/** The gateway took another amount than the donor agreed to. */
+class WrongAmount extends Error {}
 
-  return withTransaction(pool, async (client) => {
-    let donation = await locked(client, id);
-    if (["created", "requires_action", "failed", "canceled"].includes(donation.status)) {
-      if (payment.state !== "paid") return donation;
-      // Only `confirm` takes money. If this happens we hold a gift that nobody
-      // has a receipt for, so it must be loud: a person has to look.
-      logger.error({ donation_id: id, status: donation.status }, "paid, but not expected to be");
-      throw new Error(`donation ${id} is ${donation.status}, but the gateway says it is paid`);
-    }
-    if (donation.status === "processing") {
-      if (payment.state === "pending") return donation;
-      if (payment.state === "failed") {
-        const failed = await move(client, donation, "failed", ITSELF, {
-          payment: payment.reference,
-          failureCode: payment.failureCode ?? "declined",
-          card,
-        });
-        if (failed === undefined) throw new Error(`donation ${id} changed under its lock`);
-        await monthlyGiftUnpaid(client, failed);
-        return failed;
-      }
-      const { currency } = donation.amount;
-      if (
-        payment.amount.currency !== currency ||
-        !equals(payment.amount, donation.amount) ||
-        payment.fee?.currency !== currency
-      ) {
-        // Never book an amount nobody agreed to: a person has to look.
-        logger.error({ donation_id: id }, "the gateway's amount is not the gift's");
-        throw new Error(`donation ${id}: the gateway's amount is not the gift's`);
-      }
-      const paid = await move(client, donation, "succeeded", ITSELF, {
-        payment: payment.reference,
-        card,
-        // The saved card's token can come a little later than the payment.
-        checkIn:
-          donation.schedule === "monthly" &&
-          donation.monthlyGiftId === null &&
-          card?.token === undefined
-            ? ASK_AFTER_S
-            : undefined,
-      });
-      const receiptNumber = paid?.receiptNumber ?? undefined;
-      if (paid === undefined || receiptNumber === undefined) {
-        throw new Error(`donation ${id} changed under its lock`);
-      }
-      donation = paid;
-      await enqueue(
-        client,
-        DonationSucceededV3,
-        createEvent(DonationSucceededV3, {
-          ...eventFields(paid),
-          payload: {
-            donation_id: id,
-            donor_id: paid.donorId,
-            amount: paid.amount,
-            fee: payment.fee,
-            gateway: paid.gateway,
-            gateway_reference: payment.reference,
-            method: "card",
-            schedule: paid.schedule,
-            restriction: paid.restriction,
-            receipt_number: receiptNumber,
-          },
-        }),
+/**
+ * Applies what is new about a gift: what a webhook has told, or else what the
+ * gateway says when asked.
+ */
+export async function sync(
+  engine: Engine,
+  id: string,
+  told?: { reference: string; status: PaymentStatus },
+): Promise<Donation> {
+  const { pool } = engine;
+  const known = await reload(pool, id);
+  const gateway = engine.gateways[known.gateway];
+  const reference = told?.reference ?? known.order;
+  if (reference === null) return known;
+  const status = told?.status ?? (await gateway.fetchStatus(reference));
+  try {
+    return await withTransaction(pool, (client) =>
+      applyStatus(engine, client, id, reference, status),
+    );
+  } catch (error) {
+    if (error instanceof WrongAmount && told !== undefined) {
+      // Asking would say "paid" without the amount, and we would book it.
+      await pool.query(
+        `UPDATE donations SET failure_code = 'wrong_amount', check_after = NULL
+         WHERE id = $1 AND status = 'processing'`,
+        [id],
       );
-      if (paid.monthlyGiftId !== null) await monthlyGiftPaid(client, paid);
     }
+    throw error;
+  }
+}
+
+async function applyStatus(
+  { gateways, logger }: Engine,
+  client: PoolClient,
+  id: string,
+  reference: string,
+  { payment, refunds, card }: PaymentStatus,
+): Promise<Donation> {
+  let donation = await locked(client, id);
+  if (payment === undefined) return donation;
+  if (donation.order !== null && donation.order !== reference) {
+    logger.error({ donation_id: id }, "news of another payment than this gift's");
+    throw new Error(`donation ${id} is being paid under another reference`);
+  }
+  const gateway = gateways[donation.gateway];
+  if (["created", "requires_action", "failed", "canceled"].includes(donation.status)) {
+    if (payment.state !== "paid") return donation;
+    // Only `confirm` takes money. If this happens we hold a gift that nobody
+    // has a receipt for, so it must be loud: a person has to look.
+    logger.error({ donation_id: id, status: donation.status }, "paid, but not expected to be");
+    throw new Error(`donation ${id} is ${donation.status}, but the gateway says it is paid`);
+  }
+  if (donation.status === "processing") {
+    if (payment.state === "pending") return donation;
+    if (payment.state === "failed") {
+      const failed = await move(client, donation, "failed", ITSELF, {
+        order: reference,
+        payment: payment.reference,
+        failureCode: payment.failureCode ?? "declined",
+        card,
+      });
+      if (failed === undefined) throw new Error(`donation ${id} changed under its lock`);
+      await monthlyGiftUnpaid(client, failed);
+      return failed;
+    }
+    const { currency } = donation.amount;
     if (
-      donation.schedule === "monthly" &&
-      donation.monthlyGiftId === null &&
-      card?.token !== undefined
+      (payment.amount !== undefined &&
+        (payment.amount.currency !== currency || !equals(payment.amount, donation.amount))) ||
+      payment.fee?.currency !== currency
     ) {
-      await startMonthlyGift(client, donation, { ...card, token: card.token });
+      // Never book an amount nobody agreed to: a person has to look.
+      logger.error({ donation_id: id }, "the gateway's amount is not the gift's");
+      throw new WrongAmount(`donation ${id}: the gateway's amount is not the gift's`);
     }
-    for (const refund of refunds) donation = await applyRefund(client, donation, refund);
-    return donation;
-  });
+    const paid = await move(client, donation, "succeeded", ITSELF, {
+      order: reference,
+      payment: payment.reference,
+      receipt: payment.receipt,
+      card,
+      // The saved card's token can come a little later than the payment.
+      checkIn:
+        donation.schedule === "monthly" &&
+        donation.monthlyGiftId === null &&
+        card?.token === undefined
+          ? gateway.askAfterS
+          : undefined,
+    });
+    const receiptNumber = paid?.receiptNumber ?? undefined;
+    if (paid === undefined || receiptNumber === undefined) {
+      throw new Error(`donation ${id} changed under its lock`);
+    }
+    donation = paid;
+    await enqueue(
+      client,
+      DonationSucceededV3,
+      createEvent(DonationSucceededV3, {
+        ...eventFields(paid),
+        payload: {
+          donation_id: id,
+          donor_id: paid.donorId,
+          amount: paid.amount,
+          fee: payment.fee,
+          gateway: paid.gateway,
+          gateway_reference: payment.reference,
+          method: gateway.method,
+          schedule: paid.schedule,
+          restriction: paid.restriction,
+          receipt_number: receiptNumber,
+        },
+      }),
+    );
+    if (paid.monthlyGiftId !== null) await monthlyGiftPaid(client, paid);
+  } else if (payment.state === "failed") {
+    // Booked already, and not ours to undo on one message's word.
+    logger.error(
+      { donation_id: id, status: donation.status },
+      "a paid gift is said to have failed",
+    );
+  } else if (donation.receipt === null && payment.receipt !== undefined) {
+    // We had asked first, and only the webhook knows the receipt.
+    const after = await move(client, donation, donation.status, ITSELF, {
+      receipt: payment.receipt,
+    });
+    if (after === undefined) throw new Error(`donation ${id} changed under its lock`);
+    donation = after;
+  }
+  if (
+    donation.schedule === "monthly" &&
+    donation.monthlyGiftId === null &&
+    card?.token !== undefined
+  ) {
+    await startMonthlyGift(client, donation, { ...card, token: card.token });
+  }
+  for (const refund of refunds) donation = await applyRefund(client, donation, refund);
+  return donation;
 }
 
 /** Asks for the whole of what is left of a gift to go back. Asked twice, it goes back once. */
@@ -684,6 +758,13 @@ export async function refundDonation(
         `A gift that is ${donation.status} cannot be refunded.`,
       );
     }
+    if (!engine.gateways[donation.gateway].can.refund) {
+      throw new HttpProblem(
+        409,
+        "refund_not_supported",
+        "M-Pesa gifts cannot be refunded from here yet.",
+      );
+    }
     const { remaining } = await standing(client, donation);
     const id = uuidV7();
     await client.query(
@@ -700,7 +781,7 @@ export async function refundDonation(
 
 /** Sends a requested refund to the gateway, or finds out what became of it. */
 export async function sendRefund(engine: Engine, refundId: string): Promise<void> {
-  const { pool, gateway, logger } = engine;
+  const { pool, logger } = engine;
   const { rows } = await pool.query<{ donation_id: string; amount: bigint; status: string }>(
     "SELECT donation_id, amount, status FROM refunds WHERE id = $1",
     [refundId],
@@ -708,6 +789,7 @@ export async function sendRefund(engine: Engine, refundId: string): Promise<void
   const [refund] = rows;
   if (refund?.status !== "requested") return;
   const donation = await reload(pool, refund.donation_id);
+  const gateway = engine.gateways[donation.gateway];
   let refusal: string | undefined;
   try {
     await gateway.refund({
@@ -737,11 +819,15 @@ export async function sendRefund(engine: Engine, refundId: string): Promise<void
 }
 
 /** Reads a dispute from the gateway and applies what is new. */
-export async function syncDispute(engine: Engine, reference: string): Promise<void> {
-  const { pool, gateway, logger } = engine;
+export async function syncDispute(
+  engine: Engine,
+  gateway: PaymentGateway,
+  reference: string,
+): Promise<void> {
+  const { pool, logger } = engine;
   const dispute = await gateway.fetchDispute(reference);
   const found = await findDonation(pool, "gateway_payment", dispute.paymentReference);
-  if (found === undefined) {
+  if (found?.gateway !== gateway.name) {
     // Another app's payment on this account. If it is ours, and its own news
     // is still on the way, the daily look at disputes finds it.
     logger.warn({ dispute: reference }, "dispute about a payment we do not know");
@@ -829,8 +915,9 @@ async function applyDispute(
 
 /** Takes the next step for a gift nobody has told us about for a while. */
 export async function advance(engine: Engine, id: string): Promise<void> {
-  const { pool, gateway } = engine;
+  const { pool, logger } = engine;
   const donation = await reload(pool, id);
+  const gateway = engine.gateways[donation.gateway];
   const cancel = () =>
     withTransaction(pool, (client) => move(client, donation, "canceled", ITSELF));
   switch (donation.status) {
@@ -866,7 +953,13 @@ export async function advance(engine: Engine, id: string): Promise<void> {
       return;
     case "processing": {
       const after = await sync(engine, id);
-      if (after.status !== "processing" || after.order === null) return;
+      if (after.status !== "processing") return;
+      if (Date.now() - after.createdAt.getTime() > OVERDUE_MS) {
+        // Not failed: nobody has said so. A person can look it up at the gateway.
+        logger.error({ donation_id: id }, "a payment is still open after a day");
+      }
+      // M-Pesa never answered the request: only its callback can tell.
+      if (after.order === null) return;
       const { payment } = await gateway.fetchStatus(after.order);
       // Our request never arrived. The gateway takes the money for an order once.
       if (payment === undefined) await takePayment(engine, after);
