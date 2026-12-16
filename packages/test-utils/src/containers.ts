@@ -4,11 +4,18 @@
 // addresses to the tests with `provide`, and give each test file its own
 // database with `createTestDatabase`, so files never share state.
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedpandaContainer } from "@testcontainers/redpanda";
 import pg from "pg";
 import { GenericContainer, Wait } from "testcontainers";
-import { MAILPIT_IMAGE, POSTGRES_IMAGE, REDIS_IMAGE, REDPANDA_IMAGE } from "./images.ts";
+import {
+  MAILPIT_IMAGE,
+  POSTGRES_IMAGE,
+  REDIS_IMAGE,
+  REDPANDA_IMAGE,
+  VAULT_IMAGE,
+} from "./images.ts";
 
 export interface Running {
   stop(): Promise<void>;
@@ -37,6 +44,36 @@ export async function startRedis(): Promise<Running & { url: string }> {
     .start();
   return {
     url: `redis://${container.getHost()}:${String(container.getMappedPort(6379))}`,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/**
+ * Starts Vault with the local stack's settings: empty and sealed. A restart
+ * keeps its data, seals it again and can change `url`.
+ */
+export async function startVault(): Promise<
+  Running & { readonly url: string; restart(): Promise<void> }
+> {
+  const container = await new GenericContainer(VAULT_IMAGE)
+    .withCommand(["server"])
+    .withEnvironment({ SKIP_SETCAP: "true" })
+    .withCopyFilesToContainer([
+      {
+        source: fileURLToPath(new URL("../../../infra/vault/server.json", import.meta.url)),
+        target: "/vault/config/server.json",
+      },
+    ])
+    .withExposedPorts(8200)
+    .withWaitStrategy(Wait.forHttp("/v1/sys/health?sealedcode=200&uninitcode=200", 8200))
+    .start();
+  return {
+    get url() {
+      return `http://${container.getHost()}:${String(container.getMappedPort(8200))}`;
+    },
+    restart: () => container.restart(),
     stop: async () => {
       await container.stop();
     },

@@ -1,4 +1,10 @@
-export { MAILPIT_IMAGE, POSTGRES_IMAGE, REDIS_IMAGE, REDPANDA_IMAGE } from "./images.ts";
+export {
+  MAILPIT_IMAGE,
+  POSTGRES_IMAGE,
+  REDIS_IMAGE,
+  REDPANDA_IMAGE,
+  VAULT_IMAGE,
+} from "./images.ts";
 export {
   createOwnedTestDatabase,
   createTestDatabase,
@@ -8,6 +14,7 @@ export {
   startPostgres,
   startRedis,
   startRedpanda,
+  startVault,
   uniqueTopic,
   type ReadMessage,
   type Running,

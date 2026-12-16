@@ -53,7 +53,6 @@ export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): strin
     "POSTGRES_PASSWORD",
     "REDIS_PASSWORD",
     "RABBITMQ_PASSWORD",
-    "VAULT_DEV_ROOT_TOKEN",
     "KEYCLOAK_ADMIN_PASSWORD",
     "GRAFANA_ADMIN_PASSWORD",
     "DEMO_USER_PASSWORD",

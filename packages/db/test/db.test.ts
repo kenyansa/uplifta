@@ -5,6 +5,7 @@ import {
   MAILPIT_IMAGE,
   REDIS_IMAGE,
   REDPANDA_IMAGE,
+  VAULT_IMAGE,
   createTestDatabase,
 } from "@uplifta/test-utils";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -230,5 +231,6 @@ describe("test images", () => {
     expect(compose).toContain(`image: ${REDIS_IMAGE}`);
     expect(compose).toContain(`image: ${MAILPIT_IMAGE}`);
     expect(compose).toContain(`image: ${REDPANDA_IMAGE}`);
+    expect(compose).toContain(`image: ${VAULT_IMAGE}`);
   });
 });

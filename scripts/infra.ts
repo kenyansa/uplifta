@@ -3,6 +3,7 @@
 //   npm run infra:up      generate local secrets if missing, start, wait until healthy
 //   npm run infra:down    stop the stack, keep its data
 //   npm run infra:reset   stop the stack, DELETE its data volumes, start fresh
+//   npm run infra:rotate-key   make a new version of Vault's key; vault-svc re-wraps
 //   npm run infra:check   prove every container is healthy and DB roles are isolated
 //
 // Runs directly on Node 24 (type stripping), so it uses only erasable TypeScript.
@@ -27,6 +28,7 @@ import {
   serviceKeyVariable,
   setEnvValue,
 } from "./lib/local-env.ts";
+import { checkVault, openVault, provisionVault, rotateKey } from "./lib/vault.ts";
 
 const root = join(import.meta.dirname, "..");
 const envFile = join(root, ".env");
@@ -165,11 +167,46 @@ async function provisionRealm(env: Map<string, string>): Promise<void> {
   }
 }
 
+const VAULT_URL = "http://127.0.0.1:8200";
+
+function keepInEnv(values: Record<string, string>): void {
+  let text = readFileSync(envFile, "utf8");
+  for (const [name, value] of Object.entries(values)) text = setEnvValue(text, name, value);
+  writeFileSync(envFile, text, { mode: 0o600 });
+}
+
+/** Sets Vault up the first time, unseals it every time, and gives vault-svc its token. */
+async function provisionLocalVault(env: Map<string, string>): Promise<void> {
+  const [unsealKey = "", rootToken = ""] = [
+    env.get("VAULT_UNSEAL_KEY"),
+    env.get("VAULT_ROOT_TOKEN"),
+  ];
+  const known = unsealKey === "" || rootToken === "" ? undefined : { unsealKey, rootToken };
+  const secrets = await openVault(VAULT_URL, known, (made) => {
+    keepInEnv({ VAULT_UNSEAL_KEY: made.unsealKey, VAULT_ROOT_TOKEN: made.rootToken });
+    print("Set Vault up. Its unseal key is in .env (git-ignored): keep that file.");
+  });
+  const before = env.get("VAULT_TOKEN_VAULT_SVC") ?? "";
+  const token = await provisionVault(VAULT_URL, secrets.rootToken, before);
+  if (token !== before) keepInEnv({ VAULT_TOKEN_VAULT_SVC: token });
+}
+
+async function rotateVaultKey(): Promise<void> {
+  const rootToken = ensureLocalSecrets().get("VAULT_ROOT_TOKEN") ?? "";
+  const version = await rotateKey(VAULT_URL, rootToken);
+  print(
+    `Vault's key is now at version ${String(version)}. vault-svc re-wraps its data keys when it ` +
+      "starts, and every night.",
+  );
+}
+
 async function up(): Promise<void> {
   const env = ensureLocalSecrets();
-  compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
+  // Keycloak alone can take over five minutes on a busy machine.
+  compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "600"]);
   provisionDatabases();
   createTopics();
+  await provisionLocalVault(env);
   await provisionRealm(env);
   print("Infrastructure is up. Run `npm run infra:check` to verify it.");
 }
@@ -391,7 +428,10 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
   const topics = existingTopics();
   const missing = TOPICS.filter((topic) => !topics.has(topic));
 
+  const vault = await checkVault(VAULT_URL, env.get("VAULT_TOKEN_VAULT_SVC") ?? "");
+
   return [
+    { name: "vault", ...vault },
     {
       name: "kafka topics",
       ok: missing.length === 0,
@@ -451,11 +491,14 @@ try {
     case "reset":
       await reset();
       break;
+    case "rotate-key":
+      await rotateVaultKey();
+      break;
     case "check":
       process.exitCode = (await check()) ? 0 : 1;
       break;
     default:
-      process.stderr.write("usage: node scripts/infra.ts up|down|reset|check\n");
+      process.stderr.write("usage: node scripts/infra.ts up|down|reset|rotate-key|check\n");
       process.exitCode = 2;
   }
 } catch (error) {

@@ -37,6 +37,7 @@
     "infra:up": "node --conditions=@uplifta/source scripts/infra.ts up",
     "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",
     "infra:reset": "node --conditions=@uplifta/source scripts/infra.ts reset",
+    "infra:rotate-key": "node --conditions=@uplifta/source scripts/infra.ts rotate-key",
     "infra:check": "node --conditions=@uplifta/source scripts/infra.ts check"
   },
   "devDependencies": {

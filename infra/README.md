@@ -15,22 +15,22 @@ Always go through the npm scripts rather than `docker compose` directly: they cr
 
 All ports are bound to `127.0.0.1` only. Host ports avoid the usual defaults so this stack can run next to other projects.
 
-| Component               | Host port                       | Notes                                                          |
-| ----------------------- | ------------------------------- | -------------------------------------------------------------- |
-| Postgres 16             | 55432                           | one database and role per service, see below                   |
-| Redis                   | 16379                           | password `REDIS_PASSWORD`                                      |
-| Redpanda (Kafka API)    | 19092                           | schema registry on 18081                                       |
-| Redpanda Console        | [18080](http://localhost:18080) | topics, consumer groups, messages                              |
-| RabbitMQ (AMQP)         | 5672                            | user `uplifta`, password `RABBITMQ_PASSWORD`                   |
-| RabbitMQ management     | [15672](http://localhost:15672) | delayed-message exchange plugin enabled                        |
-| Vault (dev mode)        | [8200](http://localhost:8200)   | root token `VAULT_DEV_ROOT_TOKEN`; in-memory, empty on restart |
-| Keycloak                | [8180](http://localhost:8180)   | admin `admin` / `KEYCLOAK_ADMIN_PASSWORD`; realm `uplifta`     |
-| Mailpit                 | [18025](http://localhost:18025) | SMTP on 11025                                                  |
-| OpenTelemetry Collector | 4317 (gRPC), 4318 (HTTP)        | health on 13133                                                |
-| Prometheus              | [9090](http://localhost:9090)   |                                                                |
-| Loki                    | 3100                            |                                                                |
-| Tempo                   | 3200                            |                                                                |
-| Grafana                 | [3300](http://localhost:3300)   | admin `admin` / `GRAFANA_ADMIN_PASSWORD`                       |
+| Component               | Host port                       | Notes                                                      |
+| ----------------------- | ------------------------------- | ---------------------------------------------------------- |
+| Postgres 16             | 55432                           | one database and role per service, see below               |
+| Redis                   | 16379                           | password `REDIS_PASSWORD`                                  |
+| Redpanda (Kafka API)    | 19092                           | schema registry on 18081                                   |
+| Redpanda Console        | [18080](http://localhost:18080) | topics, consumer groups, messages                          |
+| RabbitMQ (AMQP)         | 5672                            | user `uplifta`, password `RABBITMQ_PASSWORD`               |
+| RabbitMQ management     | [15672](http://localhost:15672) | delayed-message exchange plugin enabled                    |
+| Vault                   | 8200                            | root token `VAULT_ROOT_TOKEN`; see "Vault" below           |
+| Keycloak                | [8180](http://localhost:8180)   | admin `admin` / `KEYCLOAK_ADMIN_PASSWORD`; realm `uplifta` |
+| Mailpit                 | [18025](http://localhost:18025) | SMTP on 11025                                              |
+| OpenTelemetry Collector | 4317 (gRPC), 4318 (HTTP)        | health on 13133                                            |
+| Prometheus              | [9090](http://localhost:9090)   |                                                            |
+| Loki                    | 3100                            |                                                            |
+| Tempo                   | 3200                            |                                                            |
+| Grafana                 | [3300](http://localhost:3300)   | admin `admin` / `GRAFANA_ADMIN_PASSWORD`                   |
 
 Uplifta's own services run on the host, on ports from 4000 up, in the order of `postgres/databases.txt` (`api-gateway` 4000, `donation-svc` 4001, `ledger-svc` 4002, ...).
 
@@ -56,6 +56,14 @@ An entry marked `+owner` gets a second login role, `<name>_owner`, that owns the
 `infra:up` runs the script again on every start, so a new entry or flag reaches an existing volume without a reset. Existing passwords and data are left alone.
 
 Locally the services share one Postgres instance; on AWS the `demo` profile does the same and the `production-shape` profile uses RDS (§14.2).
+
+## Vault
+
+Vault holds the keys that beneficiaries' data is encrypted with (`services/vault-svc/README.md`), in its own volume (D25). The first `infra:up` sets it up and writes `VAULT_UNSEAL_KEY`, `VAULT_ROOT_TOKEN` and `vault-svc`'s own token to `.env`.
+
+**Keep `.env`.** Without the unseal key, nothing in that volume can be opened again, and only `infra:reset` helps.
+
+Vault starts sealed, and `infra:up` unseals it. If Docker or the machine restarted, run `infra:up` again: until then `vault-svc` is not ready and `infra:check` fails. One unseal key next to the data suits a laptop; a real deployment would use a KMS key (§14.2).
 
 ## Signing in (Keycloak)
 
