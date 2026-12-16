@@ -52,9 +52,10 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D17 | 2026-12-15 | **PayPal sandbox** is the card gateway instead of Stripe, whose sign-up does not offer Kenya. It covers every donor currency except KES, so **KES gifts use M-Pesa only**. The sandbox business is a UK test account. Stripe or Adyen can be added later behind `PaymentGateway`. |
 | D18 | 2026-12-15 | Spec split: always-on rules here, detail in `docs/spec/`. Section numbers never change, so `§` references stay valid. |
 | D19 | 2026-12-15 | **The gateway checks users' sign-in tokens and never stores them.** It passes the verified user on to services in a signed, short-lived context (ADR-0006). "BFF" in §3 means one API for the web apps, not server-side sessions; those would be a new decision. |
-| D20 | 2026-12-16 | **One `finance_approver` may refund a gift alone**, with a reason. For now; to be revisited. |
+| D20 | 2026-12-16 | **One `finance_approver` may refund a gift alone**, with a reason. For now; to be revisited. Extended by D23. |
 | D21 | 2026-12-16 | **Card fingerprint is our own:** a keyed hash of the card's first digits (BIN), last four and expiry, because PayPal supplies none (§5.4, §6.3). Built in step 1.10. |
-| D22 | 2026-12-16 | **A refund or dispute of a gift whose money is already allocated is refused by the ledger** and set aside for a person (`dlq.ledger-svc`). For now; to be revisited. |
+| D22 | 2026-12-16 | **A refund or dispute of a gift whose money is already allocated is refused by the ledger** and set aside for a person (`dlq.ledger-svc`). For now; to be revisited. Since D23 only for disputes, and for refunds made in the gateway's dashboard after a payout used the gift. |
+| D23 | 2026-12-16 | **Refunds depend on how far the gift has come** (ADR-0007). Not used for payouts: it goes back, taken from its programme under lock first; donors may do it themselves (48 hours while unallocated). Reserved or paid out: donors get a request for review, finance needs `override_disbursed`, a reason and a `coverage_source`. The ledger holds the money before the gateway is asked. |
 
 ---
 
