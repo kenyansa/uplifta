@@ -59,9 +59,22 @@ export async function startMailpit(): Promise<Running & { smtpUrl: string; apiUr
   };
 }
 
+/**
+ * Redpanda reserves 11,000 of the machine's 65,536 slots for asynchronous I/O,
+ * so a sixth one would not start, and `npm test` runs one for each project
+ * that needs it. With this flag it reserves 2,000, plenty for tests.
+ */
+class SmallRedpandaContainer extends RedpandaContainer {
+  protected override async beforeContainerCreated(): Promise<void> {
+    await super.beforeContainerCreated();
+    const [flag = "", script = ""] = this.createOpts.Cmd ?? [];
+    this.withCommand([flag, `${script} --max-networking-io-control-blocks=1000`]);
+  }
+}
+
 /** Starts a single-node Redpanda (Kafka API). */
 export async function startRedpanda(): Promise<Running & { brokers: string[] }> {
-  const container = await new RedpandaContainer(REDPANDA_IMAGE).start();
+  const container = await new SmallRedpandaContainer(REDPANDA_IMAGE).start();
   return {
     brokers: [container.getBootstrapServers()],
     stop: async () => {
