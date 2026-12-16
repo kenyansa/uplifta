@@ -30,7 +30,7 @@ draft ─▶ risk_screened ─▶ approved ─▶ funded ─▶ (2.5) dispatchin
 3. **approved.** One approver is enough up to `PAYOUT_SECOND_APPROVER_ABOVE_USD` (600 dollars if it is empty), two above.
 4. **funded.** The ledger has moved the batch's dollars from the programme's fund to its reserve.
 
-`cancelled` is not in EGR-2. Without it, a batch made by mistake would keep its beneficiaries from being paid in another one.
+A batch can be `cancelled` until it is funded (D26). Otherwise one made by mistake would keep its beneficiaries from being paid in another.
 
 ## Rules worth knowing
 

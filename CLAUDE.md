@@ -58,6 +58,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D23 | 2026-12-16 | **Refunds depend on how far the gift has come** (ADR-0007). Not used for payouts: it goes back, taken from its programme under lock first; donors may do it themselves (48 hours while unallocated). Reserved or paid out: donors get a request for review, finance needs `override_disbursed`, a reason and a `coverage_source`. The ledger holds the money before the gateway is asked. |
 | D24 | 2026-12-16 | **Donors sign in by an emailed link from our own `signin-svc`** (ADR-0008), because Keycloak has none. It can sign in donors only; staff stay with Keycloak. It keeps donors' sessions as hashes, behind an HttpOnly cookie. |
 | D25 | 2026-12-16 | **The local Vault keeps its keys on disk**, not as a dev server, which loses them when it stops and with them all beneficiary data. `infra:up` sets it up and unseals it; the unseal key is in `.env`. |
+| D26 | 2026-12-16 | **A payout batch can be `cancelled` until it is funded** (§8.1), or one made by mistake would keep its beneficiaries from being paid in that cycle. **A second approver is needed above $600** (`PAYOUT_SECOND_APPROVER_ABOVE_USD`). |
 
 ---
 

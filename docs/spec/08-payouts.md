@@ -5,7 +5,7 @@
 ### 8.1 Requirements
 
 - **EGR-1** Create a **payout batch** from a programme cycle: beneficiaries × amount in local currency.
-- **EGR-2** Batch lifecycle: `draft → risk_screened → approved (maker-checker) → funded → dispatching → completed | partially_failed`.
+- **EGR-2** Batch lifecycle: `draft → risk_screened → approved (maker-checker) → funded → dispatching → completed | partially_failed`. Until it is funded, a batch can also be `cancelled`, with a reason, which frees its beneficiaries for another batch of the cycle (D26).
 - **EGR-3** Rails per country (§8.4).
 - **EGR-4** One active payout instrument per beneficiary; changes need re-verification (§9).
 - **EGR-5** Name check: where the rail supports account-holder lookup, compare it to the registry name; below threshold → hold for review.
