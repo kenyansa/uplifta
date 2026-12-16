@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4009"
+    ],
+    "labels": {
+      "job": "notify-svc"
+    }
+  }
+]
