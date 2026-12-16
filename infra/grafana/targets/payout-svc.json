@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4004"
+    ],
+    "labels": {
+      "job": "payout-svc"
+    }
+  }
+]
