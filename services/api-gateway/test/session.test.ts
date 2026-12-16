@@ -14,13 +14,24 @@ beforeEach(() => {
   gateway.upstream.respond = () =>
     Promise.resolve({ headers: { "set-cookie": "s=new; HttpOnly" }, body: '{"token":"t0ken"}' });
 });
-const post = (url: string, headers: Record<string, string> = {}) =>
-  gateway.app.inject({
+/** A header given as undefined is left out altogether. */
+const post = (url: string, headers: Record<string, string | undefined> = {}) => {
+  const all: Record<string, string | undefined> = {
+    origin: PAGE,
+    cookie: "s=old",
+    "content-type": "application/json",
+    ...headers,
+  };
+  const sent = Object.entries(all).filter((header): header is [string, string] => {
+    return header[1] !== undefined;
+  });
+  return gateway.app.inject({
     method: "POST",
     url,
-    headers: { origin: PAGE, cookie: "s=old", "content-type": "application/json", ...headers },
+    headers: Object.fromEntries(sent),
     payload: "{}",
   });
+};
 
 it("pass the session cookie on, and back", async () => {
   const response = await post("/api/session");
@@ -44,7 +55,8 @@ it("are the only ones that do", async () => {
 it.each([
   ["another site", { origin: "https://evil.test" }],
   ["a sandboxed page", { origin: "null" }],
-  ["no page at all", { origin: "" }],
+  ["an empty origin", { origin: "" }],
+  ["no page at all", { origin: undefined }],
 ])("refuse a call from %s before anything happens", async (_name, headers) => {
   const response = await post("/api/session", headers);
   expect(response.statusCode).toBe(403);

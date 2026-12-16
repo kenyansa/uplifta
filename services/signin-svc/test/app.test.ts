@@ -121,13 +121,14 @@ it.each(["//evil.test", "/\\evil.test", "https://evil.test", "javascript:alert(1
 );
 
 it("stops after five links an hour to one address, and does not say so", async () => {
-  const asked = await Promise.all(
-    Array.from({ length: LINKS_PER_HOUR + 3 }, () =>
-      post("/links", { email: "flooded@example.org" }),
-    ),
-  );
-  expect(new Set(asked.map(({ status }) => status))).toEqual(new Set([202]));
-  expect(mailbox).toHaveLength(LINKS_PER_HOUR);
+  // Several rounds, all at once: requests that overlap must still be counted.
+  for (let round = 1; round <= 5; round++) {
+    mailbox = [];
+    const email = `flooded${String(round)}@example.org`;
+    const asked = await Promise.all(Array.from({ length: 20 }, () => post("/links", { email })));
+    expect(new Set(asked.map(({ status }) => status))).toEqual(new Set([202]));
+    expect(mailbox).toHaveLength(LINKS_PER_HOUR);
+  }
   await post("/links", { email: "someone-else@example.org" });
   expect(mailbox).toHaveLength(LINKS_PER_HOUR + 1);
 });
