@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.9 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.10 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -135,12 +135,13 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Proven:** live, a GBP 50.00 gift for Malawi through PayPal was USD 64.10 in Malawi's fund 2.8 s after it was paid, with its rate id. A property test runs random gifts, refunds, disputes and allocations at once: no cent lost, no restriction broken. Sixteen planted bugs are all caught. A dispute that was refused and later won brings nothing back. The nightly check compares all gifts with the pool.
 - **For later:** registry-svc (2.2) must open programmes with their country: `PUT /programmes/:id/accounts` `{ country }`. Restricted gifts are allocated within seconds, so most of their refunds and disputes are refused by the ledger (D22), while the provider has paid the donor back. Until D22 is revisited, each needs a person.
 
-### ☐ 1.9 Uplifta Connect (donor web)
+### ☑ 1.9 Uplifta Connect (donor web)
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/02-product.md`, `docs/spec/11-brand.md`
 - **Build:** `connect-web`: landing (styled per CLAUDE.md §11), give flow (amount, currency picker, one-off/monthly, restriction), PayPal card fields, M-Pesa for KES, thank-you + receipt, donor sign-in by magic link, giving history, manage monthly gift. `notify-svc` v1: receipt emails (Mailpit locally).
 - **Prove:** Playwright: full give flow with a test card; double-clicking "Donate" charges once; receipt email arrives; pages pass an axe accessibility scan; mobile layout checked at 375 px.
-- **Done so far (2026-12-16), refunds (D23, ADR-0007):** the ledger holds a gift's money before PayPal is asked, under the lock a payout's reservation takes. Donors get back what no payout has used; otherwise finance reviews their request, and needs `override_disbursed`, a reason and `coverage_source`. Proven live in PayPal's sandbox: a donor's GBP 20.00 gift left Malawi's fund and was refunded; one reserved for a payout was refused, then refunded from the reserve while the families' money stayed. 19 planted bugs were caught.
-- **Still to do:** `connect-web`, `notify-svc`, sign-in by magic link. For later: 4.1 fills `general_reserve` from the bank statement; nobody carries out a donor's wish to help elsewhere yet; disputes keep rule D22.
+- **Notes, refunds (D23, ADR-0007):** the ledger holds a gift's money before PayPal is asked, under the lock a payout's reservation takes. Donors get back what no payout has used; otherwise finance reviews their request, and needs `override_disbursed`, a reason and `coverage_source`. Proven live in PayPal's sandbox: a donor's GBP 20.00 gift left Malawi's fund and was refunded; one reserved for a payout was refused, then refunded from the reserve while the families' money stayed. 19 planted bugs were caught.
+- **Notes, website and sign-in (D24, ADR-0008):** the proofs pass in a real browser against the real services, with stand-ins for PayPal and Safaricom (`apps/connect-web/test`). How it works: the READMEs of `connect-web`, `signin-svc` and `notify-svc`. `npm run test:paypal-fields` repeats the card journeys with PayPal's own fields in its sandbox (not in CI): a gift charged once despite a double click, a refused card, a monthly gift made, stopped and refunded, and the bank's 3-D Secure page, which PayPal's test cards never trigger by themselves, so that one uses an order made to ask and is not paid. This found three faults the stand-in had hidden: fields cut off at the bottom, "something is missing" shown for a complete card because PayPal's fields report late, and a lost connection after the card was taken that asked for the card again. Of 14 planted bugs in sign-in, receipts and emails, 11 were caught and the other three after the tests were made stricter. Donors' addresses are stored encrypted, and are in no event or log. A gift made as a guest is not added to an account with the same address. The words are in one file, in English only.
+- **For later:** 1.10 needs the donor's network address from the gateway. 4.1 fills `general_reserve` from the bank statement. Nobody carries out a donor's wish to help elsewhere yet. Disputes keep rule D22. 5.1 must serve the site and the API from one origin, over HTTPS, with the headers in `vite.config.ts`.
 
 ### ☐ 1.10 Donor risk rules v1
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
@@ -355,4 +356,5 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.6 | `donation-svc` with PayPal: card gifts, monthly gifts, refunds and disputes, booked by the ledger from events. |
 | 2026-12-16 | 1.7 | M-Pesa gifts in KES: one prompt per gift, a secret callback address for each, the status query when no callback comes, and no phone number stored. |
 | 2026-12-16 | 1.8 | Gifts become programme money: each gift followed on its own, restricted ones allocated by themselves, the rest by finance, in US dollars at a recorded rate. |
-| 2026-12-16 | 1.9 | Refunds by how far a gift has come: held by the ledger first, taken back from the programme, or reviewed by finance. The donor website is still to do. |
+| 2026-12-16 | 1.9 | Refunds by how far a gift has come: held by the ledger first, taken back from the programme, or reviewed by finance. |
+| 2026-12-16 | 1.9 | `connect-web`, `signin-svc` and `notify-svc`: giving by card and M-Pesa, sign-in by emailed link, receipts, giving history and monthly gifts, tested in a real browser and with PayPal's real card fields. |
