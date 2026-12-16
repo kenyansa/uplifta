@@ -267,6 +267,48 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/cycles/:id",
   },
   {
+    method: "POST",
+    path: "/api/payout-batches",
+    service: "payout-svc",
+    upstream: "/batches",
+  },
+  {
+    method: "GET",
+    path: "/api/payout-batches",
+    service: "payout-svc",
+    upstream: "/batches",
+  },
+  {
+    method: "GET",
+    path: "/api/payout-batches/:id",
+    service: "payout-svc",
+    upstream: "/batches/:id",
+  },
+  {
+    method: "GET",
+    path: "/api/payout-batches/:id/transfers",
+    service: "payout-svc",
+    upstream: "/batches/:id/transfers",
+  },
+  {
+    method: "POST",
+    path: "/api/payout-batches/:id/approve",
+    service: "payout-svc",
+    upstream: "/batches/:id/approve",
+  },
+  {
+    method: "POST",
+    path: "/api/payout-batches/:id/cancel",
+    service: "payout-svc",
+    upstream: "/batches/:id/cancel",
+  },
+  {
+    method: "POST",
+    path: "/api/payout-batches/:id/fund",
+    service: "payout-svc",
+    upstream: "/batches/:id/fund",
+  },
+  {
     method: "GET",
     path: "/api/audit/verify",
     service: "audit-svc",
