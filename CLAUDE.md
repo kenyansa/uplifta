@@ -52,6 +52,9 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D17 | 2026-12-15 | **PayPal sandbox** is the card gateway instead of Stripe, whose sign-up does not offer Kenya. It covers every donor currency except KES, so **KES gifts use M-Pesa only**. The sandbox business is a UK test account. Stripe or Adyen can be added later behind `PaymentGateway`. |
 | D18 | 2026-12-15 | Spec split: always-on rules here, detail in `docs/spec/`. Section numbers never change, so `§` references stay valid. |
 | D19 | 2026-12-15 | **The gateway checks users' sign-in tokens and never stores them.** It passes the verified user on to services in a signed, short-lived context (ADR-0006). "BFF" in §3 means one API for the web apps, not server-side sessions; those would be a new decision. |
+| D20 | 2026-12-16 | **One `finance_approver` may refund a gift alone**, with a reason. For now; to be revisited. |
+| D21 | 2026-12-16 | **Card fingerprint is our own:** a keyed hash of the card's first digits (BIN), last four and expiry, because PayPal supplies none (§5.4, §6.3). Built in step 1.10. |
+| D22 | 2026-12-16 | **A refund or dispute of a gift whose money is already allocated is refused by the ledger** and set aside for a person (`dlq.ledger-svc`). For now; to be revisited. |
 
 ---
 
@@ -179,4 +182,4 @@ Real money movement; production HSM; real biometric matching; per-country tax re
 
 New questions go here; answers move to the decisions log (§0).
 
-- **Card fingerprint (§5.4, §5.5, §6.3).** Checked in step 1.6: PayPal supplies none, only a card's first digits (BIN), last four, brand and expiry. Nothing is stored in its place yet. Proposal for step 1.10: our own fingerprint, a keyed hash of BIN, last four and expiry.
+None open.
