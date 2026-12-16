@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4005"
+    ],
+    "labels": {
+      "job": "registry-svc"
+    }
+  }
+]

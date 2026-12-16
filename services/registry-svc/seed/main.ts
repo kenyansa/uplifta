@@ -1,0 +1,51 @@
+// npm run seed:demo, with `npm run infra:up` and `npm run dev` running.
+import { createPool, migrate } from "@uplifta/db";
+import { createLogger } from "@uplifta/logger";
+import { serviceConfig, serviceTokens } from "@uplifta/service";
+import { httpLedger } from "../src/ledger.ts";
+import { migrationSets } from "../src/server.ts";
+import { httpVault } from "../src/vault.ts";
+import { seedRegistry } from "./seed.ts";
+
+if (process.env["NODE_ENV"] === "production") {
+  throw new Error("The demo's people are approved without any check: never in production.");
+}
+const config = serviceConfig({ service: "registry-svc", port: 0 });
+const tokens = serviceTokens("registry-svc");
+const pool = createPool({ url: config.databaseUrl, applicationName: "seed-demo" });
+try {
+  await migrate({ url: config.databaseUrl, sets: migrationSets });
+  const added = await seedRegistry({
+    pool,
+    vault: httpVault({
+      baseUrl: "http://127.0.0.1:4006",
+      token: () => tokens.for("vault-svc"),
+    }),
+    ledger: httpLedger({
+      baseUrl: "http://127.0.0.1:4002",
+      token: () => tokens.for("ledger-svc"),
+    }),
+    logger: createLogger({ service: "seed-demo" }),
+  });
+  const { rows } = await pool.query<{ name: string; approved: number; ready: boolean }>(
+    `SELECT p.name, p.accounts_opened_at IS NOT NULL AS ready,
+            (count(b.id) FILTER (WHERE b.status = 'approved'))::integer AS approved
+       FROM programmes p LEFT JOIN beneficiaries b ON b.programme_id = p.id
+      GROUP BY p.id ORDER BY p.created_at`,
+  );
+  process.stdout.write(`Added ${String(added)} beneficiaries.\n`);
+  for (const { name, approved, ready } of rows) {
+    process.stdout.write(
+      `  ${name}: ${String(approved)} approved${ready ? "" : " (the ledger has not opened its accounts yet)"}\n`,
+    );
+  }
+} catch (error) {
+  const { code } = ((error as Error).cause ?? {}) as { code?: unknown };
+  if (code !== "ECONNREFUSED") throw error;
+  process.stderr.write(
+    "A service does not answer. Are `npm run infra:up` and `npm run dev` running?\n",
+  );
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}

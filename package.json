@@ -16,7 +16,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "turbo run dev --concurrency=30",
     "build": "turbo run build",
     "typecheck": "tsc -p tsconfig.json && turbo run typecheck",
     "lint": "npm run lint:services && npm run lint:rest && prettier --check .",
@@ -33,6 +33,7 @@
     "sandbox:check": "node scripts/sandboxes.ts",
     "tunnel": "node scripts/tunnel.ts",
     "ui-kit": "npm run ui-kit -w @uplifta/ui",
+    "seed:demo": "node --env-file=.env --conditions=@uplifta/source services/registry-svc/seed/main.ts",
     "token": "node --env-file=.env scripts/token.ts",
     "infra:up": "node --conditions=@uplifta/source scripts/infra.ts up",
     "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",

@@ -1,0 +1,210 @@
+import { recordAudit, type AuditEntry } from "@uplifta/audit-client";
+import { PAYOUT_CURRENCY, type PayoutCountry } from "@uplifta/contracts";
+import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
+import type { Logger } from "@uplifta/logger";
+import { fromMinor, minorUnitScale, toMinorString, type Money } from "@uplifta/money";
+import { HttpProblem } from "@uplifta/service";
+import type { Ledger } from "./ledger.ts";
+
+export type Actor = AuditEntry["actor"];
+const PRODUCER = "registry-svc";
+
+export interface Programme {
+  id: string;
+  name: string;
+  country: PayoutCountry;
+  currency: (typeof PAYOUT_CURRENCY)[PayoutCountry];
+  /** Its ledger accounts are open: gifts can reach it. */
+  ready: boolean;
+  createdAt: Date;
+}
+export interface Cycle {
+  id: string;
+  programmeId: string;
+  country: PayoutCountry;
+  name: string;
+  /** What each beneficiary gets. */
+  amount: Money;
+  /** A day, as 2027-01-15. */
+  payOn: string;
+}
+
+const PROGRAMME = `id, name, country, currency, accounts_opened_at IS NOT NULL AS ready,
+  created_at AS "createdAt"`;
+
+/** A name that is taken fails on its unique index, also for two at one moment. */
+async function unlessTaken<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    const { code, constraint } = error as { code?: unknown; constraint?: unknown };
+    if (code !== "23505" || !String(constraint).endsWith("_name")) throw error;
+    throw new HttpProblem(409, "name_taken", "Another one already has this name.");
+  }
+}
+
+export async function programmes(db: Queryable): Promise<Programme[]> {
+  const { rows } = await db.query<Programme>(
+    `SELECT ${PROGRAMME} FROM programmes ORDER BY created_at, id`,
+  );
+  return rows;
+}
+
+export async function programmeById(db: Queryable, id: string): Promise<Programme> {
+  const { rows } = await db.query<Programme>(`SELECT ${PROGRAMME} FROM programmes WHERE id = $1`, [
+    id,
+  ]);
+  if (rows[0] === undefined) throw new HttpProblem(404, "programme_not_found");
+  return rows[0];
+}
+
+export interface NewProgramme {
+  id: string;
+  name: string;
+  country: PayoutCountry;
+}
+
+/** Safe to repeat with one id: `created` is false the second time. */
+export async function createProgramme(
+  pool: Pool,
+  { id, name, country }: NewProgramme,
+  actor: Actor,
+): Promise<{ programme: Programme; created: boolean }> {
+  return unlessTaken(
+    withTransaction(pool, async (client) => {
+      const currency = PAYOUT_CURRENCY[country];
+      const { rowCount } = await client.query(
+        `INSERT INTO programmes (id, name, country, currency) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (id) DO NOTHING`,
+        [id, name, country, currency],
+      );
+      const programme = await programmeById(client, id);
+      if (rowCount === 0) {
+        if (programme.name !== name || programme.country !== country) {
+          throw new HttpProblem(409, "programme_conflict", "This id is another programme's.");
+        }
+        return { programme, created: false };
+      }
+      await recordAudit(client, {
+        producer: PRODUCER,
+        actor,
+        action: "programme.created",
+        target: { type: "programme", id },
+        before: null,
+        after: { id, name, country, currency },
+      });
+      return { programme, created: true };
+    }),
+  );
+}
+
+/**
+ * Opens the ledger accounts of every programme that still lacks them. The
+ * ledger may be down when a programme is made, so this is tried until it works.
+ */
+export async function openAccounts(pool: Pool, ledger: Ledger, logger: Logger): Promise<void> {
+  const { rows } = await pool.query<{ id: string; country: PayoutCountry }>(
+    "SELECT id, country FROM programmes WHERE accounts_opened_at IS NULL ORDER BY created_at",
+  );
+  for (const { id, country } of rows) {
+    try {
+      await ledger.openProgramme(id, country);
+      await pool.query(
+        `UPDATE programmes SET accounts_opened_at = now()
+          WHERE id = $1 AND accounts_opened_at IS NULL`,
+        [id],
+      );
+    } catch (error) {
+      logger.warn({ err: error, programme_id: id }, "no ledger accounts yet; will try again");
+    }
+  }
+}
+
+interface CycleRow {
+  id: string;
+  programme_id: string;
+  country: PayoutCountry;
+  name: string;
+  amount: string;
+  currency: Programme["currency"];
+  pay_on: string;
+}
+const toCycle = (row: CycleRow): Cycle => ({
+  id: row.id,
+  programmeId: row.programme_id,
+  country: row.country,
+  name: row.name,
+  amount: fromMinor(row.amount, row.currency),
+  payOn: row.pay_on,
+});
+const CYCLE = `SELECT c.id, c.programme_id, p.country, c.name, c.amount::text, c.currency,
+    c.pay_on::text
+  FROM programme_cycles c JOIN programmes p ON p.id = c.programme_id`;
+
+export async function cycles(db: Queryable, programmeId: string): Promise<Cycle[]> {
+  const { rows } = await db.query<CycleRow>(
+    `${CYCLE} WHERE c.programme_id = $1 ORDER BY c.pay_on, c.id`,
+    [programmeId],
+  );
+  return rows.map(toCycle);
+}
+
+export async function cycleById(db: Queryable, id: string): Promise<Cycle> {
+  const { rows } = await db.query<CycleRow>(`${CYCLE} WHERE c.id = $1`, [id]);
+  if (rows[0] === undefined) throw new HttpProblem(404, "cycle_not_found");
+  return toCycle(rows[0]);
+}
+
+export type NewCycle = Omit<Cycle, "country">;
+
+/** Safe to repeat with one id: `created` is false the second time. */
+export async function createCycle(
+  pool: Pool,
+  { id, programmeId, name, amount, payOn }: NewCycle,
+  actor: Actor,
+): Promise<{ cycle: Cycle; created: boolean }> {
+  return unlessTaken(
+    withTransaction(pool, async (client) => {
+      const programme = await programmeById(client, programmeId);
+      if (amount.currency !== programme.currency) {
+        throw new HttpProblem(422, "wrong_currency", `This programme pays ${programme.currency}.`);
+      }
+      // Mobile money pays no cents (§5.1).
+      if (amount.amount % minorUnitScale(amount.currency) !== 0n) {
+        throw new HttpProblem(422, "not_a_whole_amount", "Payments are in whole units.");
+      }
+      const minor = toMinorString(amount);
+      const { rowCount } = await client.query(
+        `INSERT INTO programme_cycles (id, programme_id, name, amount, currency, pay_on)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+        [id, programmeId, name, minor, amount.currency, payOn],
+      );
+      const cycle = await cycleById(client, id);
+      if (rowCount === 0) {
+        const same =
+          cycle.programmeId === programmeId &&
+          cycle.name === name &&
+          cycle.payOn === payOn &&
+          toMinorString(cycle.amount) === minor;
+        if (!same) throw new HttpProblem(409, "cycle_conflict", "This id is another cycle's.");
+        return { cycle, created: false };
+      }
+      await recordAudit(client, {
+        producer: PRODUCER,
+        actor,
+        action: "programme_cycle.created",
+        target: { type: "programme_cycle", id },
+        before: null,
+        after: {
+          id,
+          programme_id: programmeId,
+          name,
+          amount_minor: minor,
+          currency: amount.currency,
+          pay_on: payOn,
+        },
+      });
+      return { cycle, created: true };
+    }),
+  );
+}

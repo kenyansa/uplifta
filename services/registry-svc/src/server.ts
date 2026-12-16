@@ -1,0 +1,62 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { createPool, migrate, type MigrationSet } from "@uplifta/db";
+import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
+import { authenticatorFor, runService, serviceConfig, serviceTokens } from "@uplifta/service";
+import type { Telemetry } from "@uplifta/service/telemetry";
+import { buildApp } from "./app.ts";
+import { httpLedger } from "./ledger.ts";
+import { openAccounts } from "./programmes.ts";
+
+export const migrationSets: readonly MigrationSet[] = [
+  outboxMigrations,
+  { name: "registry_svc", dir: fileURLToPath(new URL("../migrations/", import.meta.url)) },
+];
+
+const EVERY_MS = 5000;
+
+export async function start(telemetry: Telemetry): Promise<void> {
+  const config = serviceConfig({ service: "registry-svc", port: 4005 });
+  const authenticate = authenticatorFor(config);
+  const tokens = serviceTokens(config.service);
+  const ledgerUrl = process.env["LEDGER_SVC_URL"]?.trim() ?? "";
+  const ledger = httpLedger({
+    baseUrl: ledgerUrl === "" ? "http://127.0.0.1:4002" : ledgerUrl,
+    token: () => tokens.for("ledger-svc"),
+  });
+  await runService({
+    ...config,
+    telemetry,
+    start: async ({ logger, onShutdown }) => {
+      await migrate({ url: config.databaseUrl, sets: migrationSets });
+      const pool = createPool({
+        url: config.databaseUrl,
+        applicationName: config.service,
+        onIdleError: (error) => {
+          logger.warn({ err: error }, "idle database connection lost");
+        },
+      });
+      onShutdown("postgres", () => pool.end());
+      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      onShutdown("kafka", () => publisher.close());
+      const relay = createRelay({ pool, publisher, logger });
+      relay.start();
+      onShutdown("outbox relay", () => relay.stop());
+
+      const stopping = new AbortController();
+      const opening = (async () => {
+        while (!stopping.signal.aborted) {
+          await openAccounts(pool, ledger, logger).catch((error: unknown) => {
+            logger.error({ err: error }, "could not look for programmes without accounts");
+          });
+          await sleep(EVERY_MS, undefined, { signal: stopping.signal }).catch(() => undefined);
+        }
+      })();
+      onShutdown("ledger accounts", async () => {
+        stopping.abort();
+        await opening;
+      });
+      return buildApp({ version: config.version, logger, pool, ledger, authenticate });
+    },
+  });
+}
