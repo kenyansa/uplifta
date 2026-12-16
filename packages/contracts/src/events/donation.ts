@@ -135,3 +135,23 @@ export const DonationDisputeClosedV1 = defineEvent({
     reinstated: notNegative,
   }),
 });
+
+/**
+ * A payment was tried, and the bank, the donor or M-Pesa said no. No money
+ * moved. The gift may still be paid with another card. risk-svc counts these:
+ * many small ones are how stolen cards are tested (§6.3).
+ */
+export const DonationPaymentDeclinedV1 = defineEvent({
+  type: "donation.payment_declined",
+  version: 1,
+  topic: "donation.events",
+  payload: z.strictObject({
+    donation_id: gift.donation_id,
+    donor_id: gift.donor_id,
+    gateway,
+    amount: gift.amount,
+    /** The check this try had passed; null for a monthly charge of a saved card. */
+    screening_id: uuidV7String.nullable(),
+    failure_code: z.string().min(1).max(80),
+  }),
+});

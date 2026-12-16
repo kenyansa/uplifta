@@ -14,10 +14,12 @@ import { bookRefund, releaseHold } from "./refunds.ts";
 type Definition = (typeof donationEvents)["definitions"][number];
 export type DonationEvent = EventOf<Definition>;
 
-/** Refunds are booked from their holds (refunds.ts). */
+/** Refunds are booked from their holds (refunds.ts). A declined payment moves no money. */
 type Booked = Exclude<
   DonationEvent,
-  { type: "donation.refunded" } | { type: "donation.refund_failed" }
+  | { type: "donation.refunded" }
+  | { type: "donation.refund_failed" }
+  | { type: "donation.payment_declined" }
 >;
 
 /** The entry an event asks for; undefined when it moves no money. */
@@ -72,6 +74,7 @@ function postingFor(event: Booked): Posting | undefined {
  */
 export const bookDonation: Handler<Definition> = async (client, event) => {
   try {
+    if (event.type === "donation.payment_declined") return;
     if (event.type === "donation.refunded") {
       const { refund_id, donation_id, amount, fee_returned } = event.payload;
       await bookRefund(client, {
