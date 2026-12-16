@@ -231,6 +231,42 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/blocks/:id/lift",
   },
   {
+    method: "POST",
+    path: "/api/programmes",
+    service: "registry-svc",
+    upstream: "/programmes",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes",
+    service: "registry-svc",
+    upstream: "/programmes",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id",
+    service: "registry-svc",
+    upstream: "/programmes/:id",
+  },
+  {
+    method: "POST",
+    path: "/api/programmes/:id/cycles",
+    service: "registry-svc",
+    upstream: "/programmes/:id/cycles",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id/cycles",
+    service: "registry-svc",
+    upstream: "/programmes/:id/cycles",
+  },
+  {
+    method: "GET",
+    path: "/api/cycles/:id",
+    service: "registry-svc",
+    upstream: "/cycles/:id",
+  },
+  {
     method: "GET",
     path: "/api/audit/verify",
     service: "audit-svc",

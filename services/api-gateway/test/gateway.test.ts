@@ -247,6 +247,7 @@ describe("what gets through", () => {
       "donation-svc": "http://127.0.0.1:4001",
       "ledger-svc": "http://127.0.0.1:4002",
       "risk-svc": "http://127.0.0.1:4003",
+      "registry-svc": "http://127.0.0.1:4005",
       "signin-svc": "http://127.0.0.1:4012",
       "audit-svc": "http://127.0.0.1:4008",
     });

@@ -17,6 +17,7 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `GET /api/giving-options`, `/api/refund-requests...`                      | `donation-svc` |
 | `POST /api/sign-in/links`, `/api/sign-in/session...`                      | `signin-svc`   |
 | `GET /api/risk/decisions`, `/api/risk/blocks...`                          | `risk-svc`     |
+| `/api/programmes...`, `GET /api/cycles/:id`                               | `registry-svc` |
 | `GET /api/audit/verify`                                                   | `audit-svc`    |
 | `/health`, `/ready`, `/metrics`                                           | itself         |
 
