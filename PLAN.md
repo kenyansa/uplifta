@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.10 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.1 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -143,10 +143,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Notes, website and sign-in (D24, ADR-0008):** the proofs pass in a real browser against the real services, with stand-ins for PayPal and Safaricom (`apps/connect-web/test`). How it works: the READMEs of `connect-web`, `signin-svc` and `notify-svc`. `npm run test:paypal-fields` repeats the card journeys with PayPal's own fields in its sandbox (not in CI): a gift charged once despite a double click, a refused card, a monthly gift made, stopped and refunded, and the bank's 3-D Secure page, which PayPal's test cards never trigger by themselves, so that one uses an order made to ask and is not paid. This found three faults the stand-in had hidden: fields cut off at the bottom, "something is missing" shown for a complete card because PayPal's fields report late, and a lost connection after the card was taken that asked for the card again. Of 14 planted bugs in sign-in, receipts and emails, 11 were caught and the other three after the tests were made stricter. Donors' addresses are stored encrypted, and are in no event or log. A gift made as a guest is not added to an account with the same address. The words are in one file, in English only.
 - **For later:** 1.10 needs the donor's network address from the gateway. 4.1 fills `general_reserve` from the bank statement. Nobody carries out a donor's wish to help elsewhere yet. Disputes keep rule D22. 5.1 must serve the site and the API from one origin, over HTTPS, with the headers in `vite.config.ts`.
 
-### ☐ 1.10 Donor risk rules v1
+### ☑ 1.10 Donor risk rules v1
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** `risk-svc` with a rules engine; donor rules: velocity by IP / card fingerprint / email, card-testing pattern, large-gift sanctions check against a mock list.
 - **Prove:** a simulated card-testing burst is blocked; normal donors pass; risk decisions are audited.
+- **Notes:** The three proofs pass, and all 23 planted bugs are caught, five of them after adding or correcting tests. How it works and every limit: `services/risk-svc/README.md`. `donation-svc` asks twice: when a gift is made, and when the card is known but no money has moved. Of 50 stolen cards tried at one moment, 7 reach PayPal; one after the other, 5 do, and their network is refused for 24 hours unless a `risk_analyst` lifts it. Proven live in PayPal's sandbox: one card keeps one fingerprint (D21), a declined card is noted, and a first gift of EUR 550 went through the bank's 3-D Secure page and was paid. `risk-svc` gets keyed hashes only and forgets them after 180 days. **From about 1,000 dollars a gift needs the donor's full name**, because neither PayPal's optional field nor M-Pesa gives us one to look up; it is not stored. While `risk-svc` is down, smaller gifts go ahead and are screened later, large ones wait. Declined payments are now announced (`donation.payment_declined`). Also fixed: the website's card form hung when the bank refused twice for the same reason. For 3.5: a wrong match with the sanctions list can only be seen, not cleared; that needs the case workflow. Card testing from many networks at once, with a new card, address and gift each time, is not recognised. For 5.1: without `TRUSTED_PROXIES`, all donors share one network.
 
 ---
 
@@ -358,3 +359,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-16 | 1.8 | Gifts become programme money: each gift followed on its own, restricted ones allocated by themselves, the rest by finance, in US dollars at a recorded rate. |
 | 2026-12-16 | 1.9 | Refunds by how far a gift has come: held by the ledger first, taken back from the programme, or reviewed by finance. |
 | 2026-12-16 | 1.9 | `connect-web`, `signin-svc` and `notify-svc`: giving by card and M-Pesa, sign-in by emailed link, receipts, giving history and monthly gifts, tested in a real browser and with PayPal's real card fields. |
+| 2026-12-16 | 1.10 | `risk-svc`: rules for how often a network, card, phone or address may try, card testing, large first gifts and a mock sanctions list; asked before any money is taken, and every decision audited. |
