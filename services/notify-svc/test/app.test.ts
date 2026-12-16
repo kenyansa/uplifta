@@ -184,8 +184,9 @@ describe("a receipt", () => {
   it("is sent once, however often the event comes and however many send", async () => {
     const id = await newGift("once@example.org");
     await note(paid(id));
-    await Promise.all([sendAll(), sendAll(), sendAll()]);
-    expect(await inboxOf("once@example.org")).toHaveLength(1);
+    for (let i = 0; i < 11; i++) await newGift("once@example.org");
+    await Promise.all(Array.from({ length: 8 }, sendAll));
+    expect(await inboxOf("once@example.org")).toHaveLength(12);
   });
 
   it("is not sent if the donor gave no address", async () => {

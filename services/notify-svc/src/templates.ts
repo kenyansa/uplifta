@@ -13,6 +13,9 @@ const FOREST = "#123C35";
 const LIME = "#D7F36A";
 const IVORY = "#F5F6F0";
 
+/** Between a currency and its amount. In plain text it only gets in the way of searching. */
+const NO_BREAK = "\u00a0";
+
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (character) => `&#${String(character.charCodeAt(0))};`);
 
@@ -32,7 +35,9 @@ function email({ subject, title, paragraphs, facts = [], action, footer }: Conte
     ...(facts.length === 0 ? [] : [facts.map(([name, value]) => `${name}: ${value}`).join("\n")]),
     ...(action === undefined ? [] : [`${action.label}:\n${action.href}`]),
     `--\n${footer}`,
-  ].join("\n\n");
+  ]
+    .join("\n\n")
+    .replaceAll(NO_BREAK, " ");
   const p = (content: string) =>
     `<p style="margin:0 0 16px;font-size:16px;line-height:1.5">${content}</p>`;
   const rows = facts
@@ -56,7 +61,7 @@ function email({ subject, title, paragraphs, facts = [], action, footer }: Conte
         `padding:12px 24px;border-radius:24px;background:${LIME};color:${FOREST};font-weight:700">` +
         `${escape(action.label)}</a></p>`) +
     `<p style="margin:0;font-size:14px;line-height:1.5">${escape(footer)}</p></div></body></html>`;
-  return { subject, text, html };
+  return { subject: subject.replaceAll(NO_BREAK, " "), text, html };
 }
 
 const DEMO = "Uplifta is a demonstration. No real money was moved.";
