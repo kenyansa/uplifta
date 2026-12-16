@@ -1,0 +1,65 @@
+import { fileURLToPath } from "node:url";
+import { createPool, migrate, type MigrationSet } from "@uplifta/db";
+import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
+import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
+import type { Telemetry } from "@uplifta/service/telemetry";
+import { buildApp } from "./app.ts";
+import { vaultKeys, type Keys } from "./keys.ts";
+import { rewrapKeys } from "./tokens.ts";
+
+export const migrationSets: readonly MigrationSet[] = [
+  outboxMigrations,
+  { name: "vault_svc", dir: fileURLToPath(new URL("../migrations/", import.meta.url)) },
+];
+
+const NIGHTLY_HOUR_UTC = 3;
+
+/** Where Vault is and our token for it. Errors name the variables, never their values. */
+export function keysFrom(env: NodeJS.ProcessEnv): Keys {
+  const token = env["VAULT_TOKEN_VAULT_SVC"]?.trim() ?? "";
+  const given = env["VAULT_ADDR"]?.trim() ?? "";
+  const production = env["NODE_ENV"] === "production";
+  if (token === "") {
+    throw new Error("Missing environment: VAULT_TOKEN_VAULT_SVC (npm run infra:up fills in .env)");
+  }
+  if (given === "" && production) throw new Error("Missing environment: VAULT_ADDR");
+  return vaultKeys({ address: given === "" ? "http://127.0.0.1:8200" : given, token });
+}
+
+export async function start(telemetry: Telemetry): Promise<void> {
+  const config = serviceConfig({ service: "vault-svc", port: 4006 });
+  const authenticate = authenticatorFor(config);
+  const keys = keysFrom(process.env);
+  await runService({
+    ...config,
+    telemetry,
+    start: async ({ logger, onShutdown }) => {
+      await migrate({ url: config.databaseUrl, sets: migrationSets });
+      const pool = createPool({
+        url: config.databaseUrl,
+        applicationName: config.service,
+        onIdleError: (error) => {
+          logger.warn({ err: error }, "idle database connection lost");
+        },
+      });
+      onShutdown("postgres", () => pool.end());
+      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      onShutdown("kafka", () => publisher.close());
+      const relay = createRelay({ pool, publisher, logger });
+      relay.start();
+      onShutdown("outbox relay", () => relay.stop());
+
+      const nightly = startDaily(NIGHTLY_HOUR_UTC, async () => {
+        try {
+          await keys.renewToken();
+          const done = await rewrapKeys({ pool, keys });
+          if (done.count > 0) logger.info(done, "data keys wrapped with Vault's newest key");
+        } catch (error) {
+          logger.error({ err: error }, "could not renew Vault's token or re-wrap data keys");
+        }
+      });
+      onShutdown("nightly jobs", () => nightly.stop());
+      return buildApp({ version: config.version, logger, pool, keys, authenticate });
+    },
+  });
+}

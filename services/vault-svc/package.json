@@ -1,0 +1,26 @@
+{
+  "name": "@uplifta/vault-svc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=../../.env --conditions=@uplifta/source src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@uplifta/audit-client": "*",
+    "@uplifta/auth": "*",
+    "@uplifta/contracts": "*",
+    "@uplifta/db": "*",
+    "@uplifta/logger": "*",
+    "@uplifta/outbox": "*",
+    "@uplifta/service": "*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@uplifta/test-utils": "*"
+  }
+}
