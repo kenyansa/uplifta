@@ -31,6 +31,12 @@ export const USER_TOKEN_TYPE = "at+jwt";
 export const SERVICE_TOKEN_TYPE = "uplifta-service+jwt";
 /** A user the gateway has checked, passed on to one service. */
 export const USER_CONTEXT_TYPE = "uplifta-user-context+jwt";
+/** A donor who followed a link we emailed them (ADR-0008). Not from the identity provider. */
+export const DONOR_TOKEN_TYPE = "uplifta-donor+jwt";
+/** The only service that signs donors in, and it can sign in nobody else. */
+export const DONOR_SIGN_IN: ServiceName = "signin-svc";
+/** One that claims to live longer is refused. */
+export const MAX_DONOR_TOKEN_SECONDS = 300;
 /** The only service that may speak for users. */
 export const EDGE: ServiceName = "api-gateway";
 /** Internal tokens are made for one call. One that claims to live longer is refused. */
@@ -103,6 +109,8 @@ export interface EdgeAuthenticatorOptions {
   issuer: string;
   /** Where its public keys are, or the keys themselves. */
   userKeys: URL | JWTVerifyGetKey;
+  /** For the tokens of donors who signed in by email. */
+  serviceKeys: ServicePublicKeys;
 }
 
 /** For the gateway: accepts users' access tokens, and nothing else. */
@@ -113,6 +121,22 @@ export function createEdgeAuthenticator(
     options.userKeys instanceof URL ? createRemoteJWKSet(options.userKeys) : options.userKeys;
   return (token) =>
     checked(token, async ({ typ }) => {
+      if (typ === DONOR_TOKEN_TYPE) {
+        const key = publicKeyOf(options.serviceKeys, DONOR_SIGN_IN);
+        const { payload } = await jwtVerify(token, key, {
+          algorithms: ["EdDSA"],
+          typ: DONOR_TOKEN_TYPE,
+          issuer: DONOR_SIGN_IN,
+          audience: USER_AUDIENCE,
+          requiredClaims: ["sub", "iat", "exp"],
+          maxTokenAge: MAX_DONOR_TOKEN_SECONDS,
+          clockTolerance: CLOCK_TOLERANCE_SECONDS,
+        });
+        // A donor, whatever else the token says: an emailed link is not enough
+        // for staff, and this key must never open more than a donor's gifts.
+        const { sub } = claimsOf(contextClaims.pick({ sub: true }), payload);
+        return { type: "user", id: sub, roles: ["donor"], countries: [], programmes: [] };
+      }
       if (typ !== USER_TOKEN_TYPE) {
         throw new AuthError("invalid_token", "not a user's access token");
       }

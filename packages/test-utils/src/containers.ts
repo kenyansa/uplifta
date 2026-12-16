@@ -8,7 +8,7 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedpandaContainer } from "@testcontainers/redpanda";
 import pg from "pg";
 import { GenericContainer, Wait } from "testcontainers";
-import { POSTGRES_IMAGE, REDIS_IMAGE, REDPANDA_IMAGE } from "./images.ts";
+import { MAILPIT_IMAGE, POSTGRES_IMAGE, REDIS_IMAGE, REDPANDA_IMAGE } from "./images.ts";
 
 export interface Running {
   stop(): Promise<void>;
@@ -37,6 +37,22 @@ export async function startRedis(): Promise<Running & { url: string }> {
     .start();
   return {
     url: `redis://${container.getHost()}:${String(container.getMappedPort(6379))}`,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/** Starts Mailpit, which takes every email and delivers none. `apiUrl` shows what came. */
+export async function startMailpit(): Promise<Running & { smtpUrl: string; apiUrl: string }> {
+  const container = await new GenericContainer(MAILPIT_IMAGE)
+    .withExposedPorts(1025, 8025)
+    .withWaitStrategy(Wait.forHttp("/readyz", 8025))
+    .start();
+  const at = (port: number) => `${container.getHost()}:${String(container.getMappedPort(port))}`;
+  return {
+    smtpUrl: `smtp://${at(1025)}`,
+    apiUrl: `http://${at(8025)}`,
     stop: async () => {
       await container.stop();
     },

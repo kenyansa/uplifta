@@ -18,3 +18,4 @@ export { startDaily, untilHour } from "./daily.ts";
 export { HttpProblem } from "./problem.ts";
 export { runService, type RunOptions, type StartContext } from "./run.ts";
 export type { FieldError, ZodTypeProvider } from "./zod.ts";
+export { createSealer, sealerFrom, type Sealer } from "./sealer.ts";

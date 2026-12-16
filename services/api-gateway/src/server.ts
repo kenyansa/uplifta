@@ -1,4 +1,4 @@
-import { createEdgeAuthenticator, createUserContexts } from "@uplifta/auth";
+import { createEdgeAuthenticator, createUserContexts, parsePublicKeys } from "@uplifta/auth";
 import { createPool, migrate } from "@uplifta/db";
 import { idempotencyMigrations, pruneIdempotencyKeys } from "@uplifta/idempotency";
 import {
@@ -52,7 +52,10 @@ export async function start(telemetry: Telemetry): Promise<void> {
         logger,
         pool,
         limiter,
-        authenticate: createEdgeAuthenticator(gateway.edge),
+        authenticate: createEdgeAuthenticator({
+          ...gateway.edge,
+          serviceKeys: parsePublicKeys(config.servicePublicKeys),
+        }),
         contexts,
         tokens,
         upstreams: gateway.upstreams,

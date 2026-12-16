@@ -78,6 +78,8 @@ const check = (token: string) =>
   createEdgeAuthenticator({
     issuer,
     userKeys: new URL(`${issuer}/protocol/openid-connect/certs`),
+    // Keycloak's tokens are checked with Keycloak's keys alone.
+    serviceKeys: new Map(),
   })(token);
 const claims = (token: string) =>
   JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as Record<

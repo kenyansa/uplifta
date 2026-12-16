@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import "@uplifta/test-utils";
 import {
   POSTGRES_IMAGE,
+  MAILPIT_IMAGE,
   REDIS_IMAGE,
   REDPANDA_IMAGE,
   createTestDatabase,
@@ -227,6 +228,7 @@ describe("test images", () => {
     );
     expect(compose).toContain(`image: ${POSTGRES_IMAGE}`);
     expect(compose).toContain(`image: ${REDIS_IMAGE}`);
+    expect(compose).toContain(`image: ${MAILPIT_IMAGE}`);
     expect(compose).toContain(`image: ${REDPANDA_IMAGE}`);
   });
 });

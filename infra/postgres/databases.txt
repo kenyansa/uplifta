@@ -18,4 +18,5 @@ audit-svc +owner
 notify-svc
 insights-svc
 rail-simulator
+signin-svc
 keycloak

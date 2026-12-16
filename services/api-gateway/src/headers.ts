@@ -23,8 +23,8 @@ const PREFLIGHT = {
 
 /**
  * Sets security headers, and lets the web apps' origins read responses.
- * Cookies are never allowed across origins and the gateway sets none, so a
- * foreign page cannot act for a signed-in user (CSRF). True if the request
+ * Cookies are never allowed across origins. The only one is the donors' session,
+ * which just the sign-in routes see, and only from the web apps' own pages. True if the request
  * was a preflight and is now answered.
  */
 export function setHeaders(

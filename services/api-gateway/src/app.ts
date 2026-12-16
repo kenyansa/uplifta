@@ -93,7 +93,7 @@ export function buildApp(dependencies: Dependencies): App {
     if (baseUrl === undefined) throw new Error(`no address for ${route.service}`);
     const changesThings = route.method !== "GET";
     const access: Access =
-      route.webhook !== undefined
+      route.webhook !== undefined || route.session === true
         ? "public"
         : route.anonymous === true
           ? "optional"
@@ -115,12 +115,20 @@ export function buildApp(dependencies: Dependencies): App {
       schema: { response: { default: z.unknown() } },
       // After the caller is checked: this limit is theirs wherever they call from.
       onRequest: async (request, reply) => {
+        // The browser adds the session cookie by itself, also for a foreign
+        // page. It never lets that page lie about where it is from (CSRF).
+        if (route.session === true && !origins.has(request.headers.origin ?? "")) {
+          throw new HttpProblem(403, "foreign_origin");
+        }
+        if (route.perAddress !== undefined) {
+          await limit(reply, `ip:${route.path}:${networkOf(request.ip)}`, route.perAddress);
+        }
         if (request.principal === null) return;
         await limit(reply, `user:${request.principal.id}`, limits.principal);
       },
       handler: async (request, reply) => {
         const path = upstreamPath(route, request);
-        if (!changesThings || route.webhook !== undefined)
+        if (!changesThings || route.webhook !== undefined || route.session === true)
           return answer(reply, await send(request, path));
         return once(request, reply, route.method, path, () => send(request, path));
       },

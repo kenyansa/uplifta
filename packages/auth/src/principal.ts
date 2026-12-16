@@ -29,6 +29,7 @@ export const SERVICE_NAMES = [
   "notify-svc",
   "insights-svc",
   "rail-simulator",
+  "signin-svc",
 ] as const;
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 

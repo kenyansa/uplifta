@@ -6,8 +6,9 @@ import type { AddressInfo } from "node:net";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JSONWebKeySet } from "jose";
 import { formatPublicKeys, generateServiceKey, parsePrivateKey, parsePublicKeys } from "./keys.ts";
 import { ROLES, SERVICE_NAMES, isStaffRole, type Role, type ServiceName } from "./principal.ts";
-import { createServiceTokens, createUserContexts } from "./service-token.ts";
+import { createDonorTokens, createServiceTokens, createUserContexts } from "./service-token.ts";
 import {
+  DONOR_SIGN_IN,
   EDGE,
   USER_AUDIENCE,
   USER_TOKEN_TYPE,
@@ -40,7 +41,16 @@ export async function createTestAuth(issuer = "https://id.uplifta.test/realms/up
     authenticatorOf: (service: ServiceName) =>
       createAuthenticator({ service, serviceKeys: parsePublicKeys(publicKeys) }),
     /** The gateway's check of users' own tokens. */
-    edge: createEdgeAuthenticator({ issuer, userKeys: createLocalJWKSet(jwks) }),
+    edge: createEdgeAuthenticator({
+      issuer,
+      userKeys: createLocalJWKSet(jwks),
+      serviceKeys: parsePublicKeys(publicKeys),
+    }),
+    /** The token of a donor who followed an emailed link. Only the gateway takes it. */
+    donorToken: (id: string) =>
+      createDonorTokens({ privateKey: parsePrivateKey(serviceKeys.get(DONOR_SIGN_IN) ?? "") }).for(
+        id,
+      ),
     privateKeyOf: (service: ServiceName) => serviceKeys.get(service) ?? "",
     /** A user as the gateway passes them on to `to`. */
     userContext: (

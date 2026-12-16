@@ -2,9 +2,13 @@ import { randomUUID, type KeyObject } from "node:crypto";
 import { SignJWT, type JWTPayload } from "jose";
 import type { ServiceName, UserPrincipal } from "./principal.ts";
 import {
+  DONOR_SIGN_IN,
+  DONOR_TOKEN_TYPE,
   EDGE,
+  MAX_DONOR_TOKEN_SECONDS,
   MAX_INTERNAL_TOKEN_SECONDS,
   SERVICE_TOKEN_TYPE,
+  USER_AUDIENCE,
   USER_CONTEXT_TYPE,
 } from "./verify.ts";
 
@@ -13,11 +17,20 @@ interface Signing {
   privateKey: KeyObject;
   typ: string;
   subject: string;
-  audience: ServiceName;
+  audience: string;
   claims?: JWTPayload;
+  seconds?: number;
 }
 
-const sign = ({ signer, privateKey, typ, subject, audience, claims = {} }: Signing) =>
+const sign = ({
+  signer,
+  privateKey,
+  typ,
+  subject,
+  audience,
+  claims = {},
+  seconds = MAX_INTERNAL_TOKEN_SECONDS,
+}: Signing) =>
   new SignJWT(claims)
     .setProtectedHeader({ alg: "EdDSA", typ, kid: signer })
     .setIssuer(signer)
@@ -25,7 +38,7 @@ const sign = ({ signer, privateKey, typ, subject, audience, claims = {} }: Signi
     .setAudience(audience)
     .setJti(randomUUID())
     .setIssuedAt()
-    .setExpirationTime(`${String(MAX_INTERNAL_TOKEN_SECONDS)}s`)
+    .setExpirationTime(`${String(seconds)}s`)
     .sign(privateKey);
 
 /**
@@ -37,6 +50,21 @@ export function createServiceTokens(options: { service: ServiceName; privateKey:
   return {
     for: (audience: ServiceName): Promise<string> =>
       sign({ signer: service, privateKey, typ: SERVICE_TOKEN_TYPE, subject: service, audience }),
+  };
+}
+
+/** Signs donors in, for signin-svc only: the gateway takes them from no other. */
+export function createDonorTokens(options: { privateKey: KeyObject }) {
+  return {
+    for: (donorId: string): Promise<string> =>
+      sign({
+        signer: DONOR_SIGN_IN,
+        privateKey: options.privateKey,
+        typ: DONOR_TOKEN_TYPE,
+        subject: donorId,
+        audience: USER_AUDIENCE,
+        seconds: MAX_DONOR_TOKEN_SECONDS,
+      }),
   };
 }
 

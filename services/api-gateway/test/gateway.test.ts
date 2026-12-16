@@ -229,6 +229,7 @@ describe("what gets through", () => {
     expect(upstreams).toEqual({
       "donation-svc": "http://127.0.0.1:4001",
       "ledger-svc": "http://127.0.0.1:4002",
+      "signin-svc": "http://127.0.0.1:4012",
       "audit-svc": "http://127.0.0.1:4008",
     });
     for (const { timeoutMs = DEFAULT_TIMEOUT_MS } of ROUTES) {

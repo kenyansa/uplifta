@@ -58,6 +58,8 @@ export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): strin
     "GRAFANA_ADMIN_PASSWORD",
     "DEMO_USER_PASSWORD",
     "DEMO_USER_OTP_SECRET",
+    "SIGNIN_SEALING_KEY",
+    "DONATION_SEALING_KEY",
     ...databases.flatMap(({ name, separateOwner }) => [
       passwordVariable(name),
       ...(separateOwner ? [passwordVariable(ownerEntry(name))] : []),

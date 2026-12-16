@@ -2,6 +2,7 @@
 // the services' internal endpoints stay internal. Whether this user may make
 // this call is decided by the service, which knows its own rules.
 import type { ServiceName } from "@uplifta/auth";
+import type { Limit } from "./rate-limit.ts";
 
 export interface ProxyRoute {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -21,6 +22,14 @@ export interface ProxyRoute {
    * headers to pass on for that.
    */
   webhook?: readonly string[];
+  /**
+   * Signing in: this route alone gets the session cookie, and may set it. The
+   * answer holds a token, so it is never stored: no Idempotency-Key, and the
+   * service must make repeats harmless. Only the web apps' own pages may call.
+   */
+  session?: boolean;
+  /** A tighter limit per address than the general one. */
+  perAddress?: Limit;
   timeoutMs?: number;
 }
 
@@ -125,6 +134,43 @@ export const ROUTES: readonly ProxyRoute[] = [
     service: "donation-svc",
     upstream: "/webhooks/daraja/:id/:secret",
     webhook: [],
+  },
+  {
+    method: "POST",
+    path: "/api/sign-in/links",
+    service: "signin-svc",
+    upstream: "/links",
+    session: true,
+    // Each sends an email to whatever address the caller names.
+    perAddress: { burst: 10, perSecond: 1 / 60 },
+  },
+  {
+    method: "POST",
+    path: "/api/sign-in/session",
+    service: "signin-svc",
+    upstream: "/session",
+    session: true,
+  },
+  {
+    method: "POST",
+    path: "/api/sign-in/session/refresh",
+    service: "signin-svc",
+    upstream: "/session/refresh",
+    session: true,
+  },
+  {
+    method: "POST",
+    path: "/api/sign-in/session/end",
+    service: "signin-svc",
+    upstream: "/session/end",
+    session: true,
+  },
+  {
+    method: "GET",
+    path: "/api/giving-options",
+    service: "donation-svc",
+    upstream: "/giving-options",
+    anonymous: true,
   },
   {
     method: "GET",

@@ -20,9 +20,12 @@ export {
   type StaffRole,
   type UserPrincipal,
 } from "./principal.ts";
-export { createServiceTokens, createUserContexts } from "./service-token.ts";
+export { createDonorTokens, createServiceTokens, createUserContexts } from "./service-token.ts";
 export {
+  DONOR_SIGN_IN,
+  DONOR_TOKEN_TYPE,
   EDGE,
+  MAX_DONOR_TOKEN_SECONDS,
   MAX_INTERNAL_TOKEN_SECONDS,
   SERVICE_TOKEN_TYPE,
   USER_AUDIENCE,

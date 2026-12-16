@@ -143,6 +143,7 @@ describe("user tokens", () => {
     const check = createEdgeAuthenticator({
       issuer: auth.issuer,
       userKeys: new URL("http://127.0.0.1:1/certs"),
+      serviceKeys: parsePublicKeys(auth.publicKeys),
     });
     await expect(check(await auth.userToken({ roles: ["donor"] }))).rejects.toMatchObject(
       code("auth_unavailable"),
@@ -292,6 +293,69 @@ describe("what is not a token", () => {
       await expect(ledger(text)).rejects.toMatchObject(code("invalid_token"));
     },
   );
+});
+
+describe("tokens of donors who signed in by email", () => {
+  const donorToken = async (
+    signer: "signin-svc" | "donation-svc",
+    change: Record<string, unknown> = {},
+  ) =>
+    new SignJWT({
+      iss: "signin-svc",
+      aud: "uplifta-api",
+      sub: "donor-1",
+      iat: now(),
+      exp: now() + 300,
+      ...change,
+    })
+      .setProtectedHeader({ alg: "EdDSA", typ: "uplifta-donor+jwt", kid: "signin-svc" })
+      .sign(parsePrivateKey(auth.privateKeyOf(signer)));
+
+  it("are taken by the gateway, and by no service", async () => {
+    const token = await auth.donorToken("donor-1");
+    expect(await auth.edge(token)).toEqual({
+      type: "user",
+      id: "donor-1",
+      roles: ["donor"],
+      countries: [],
+      programmes: [],
+    });
+    await expect(auth.authenticatorOf("donation-svc")(token)).rejects.toMatchObject(
+      code("invalid_token"),
+    );
+  });
+
+  it("make a donor and nothing more, whatever they say", async () => {
+    const token = await donorToken("signin-svc", {
+      roles: ["admin", "finance_approver"],
+      countries: ["*"],
+      programmes: ["*"],
+      amr: ["pwd", "otp"],
+    });
+    expect(await auth.edge(token)).toMatchObject({
+      roles: ["donor"],
+      countries: [],
+      programmes: [],
+    });
+  });
+
+  it.each([
+    ["another issuer", { iss: "donation-svc" }],
+    ["another audience", { aud: "donation-svc" }],
+    ["no subject", { sub: undefined }],
+    ["no expiry", { exp: undefined }],
+    ["a longer life than they may have", { iat: now() - 400, exp: now() + 3600 }],
+  ])("are refused with %s", async (_name, change) => {
+    await expect(auth.edge(await donorToken("signin-svc", change))).rejects.toMatchObject({
+      name: "AuthError",
+    });
+  });
+
+  it("are refused when another service signed them", async () => {
+    await expect(auth.edge(await donorToken("donation-svc"))).rejects.toMatchObject(
+      code("invalid_token"),
+    );
+  });
 });
 
 describe("names", () => {

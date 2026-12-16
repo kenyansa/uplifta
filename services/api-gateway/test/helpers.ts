@@ -98,6 +98,21 @@ export const TEST_ROUTES: ProxyRoute[] = [
     upstream: "/hooks",
     webhook: ["x-signature"],
   },
+  {
+    method: "POST",
+    path: "/api/session",
+    service: "registry-svc",
+    upstream: "/session",
+    session: true,
+  },
+  {
+    method: "POST",
+    path: "/api/links",
+    service: "registry-svc",
+    upstream: "/links",
+    session: true,
+    perAddress: { burst: 2, perSecond: 0.01 },
+  },
 ];
 
 export interface TestGateway {

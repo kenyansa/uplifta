@@ -3,3 +3,4 @@
 export const POSTGRES_IMAGE = "postgres:16.16-alpine";
 export const REDIS_IMAGE = "redis:8.6.10-alpine";
 export const REDPANDA_IMAGE = "redpandadata/redpanda:v26.3.2";
+export const MAILPIT_IMAGE = "axllent/mailpit:v1.35.1";

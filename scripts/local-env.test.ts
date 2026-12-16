@@ -32,6 +32,7 @@ describe("infra/postgres/databases.txt", () => {
       "notify-svc",
       "insights-svc",
       "rail-simulator",
+      "signin-svc",
       "keycloak",
     ]);
   });

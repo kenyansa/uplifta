@@ -8,7 +8,7 @@ export interface GatewayConfig {
   redisUrl: string;
   corsOrigins: string[];
   trustedProxies: string[];
-  edge: EdgeAuthenticatorOptions;
+  edge: Omit<EdgeAuthenticatorOptions, "serviceKeys">;
   upstreams: Partial<Record<ServiceName, string>>;
 }
 

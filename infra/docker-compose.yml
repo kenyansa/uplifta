@@ -43,6 +43,7 @@ services:
       PG_PASSWORD_NOTIFY_SVC: ${PG_PASSWORD_NOTIFY_SVC:?run npm run infra:up}
       PG_PASSWORD_INSIGHTS_SVC: ${PG_PASSWORD_INSIGHTS_SVC:?run npm run infra:up}
       PG_PASSWORD_RAIL_SIMULATOR: ${PG_PASSWORD_RAIL_SIMULATOR:?run npm run infra:up}
+      PG_PASSWORD_SIGNIN_SVC: ${PG_PASSWORD_SIGNIN_SVC:?run npm run infra:up}
       PG_PASSWORD_KEYCLOAK: ${PG_PASSWORD_KEYCLOAK:?run npm run infra:up}
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=200"]
     ports: ["127.0.0.1:55432:5432"]

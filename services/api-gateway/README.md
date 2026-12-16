@@ -14,6 +14,8 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `GET /api/ledger/accounts/:code`, `.../statement`                         | `ledger-svc`   |
 | `GET /api/ledger/fx-rates/latest`, `/fx-rates/:rate_id`                   | `ledger-svc`   |
 | `/api/donations...`, `/api/monthly-gifts...`, `POST /api/webhooks/paypal` | `donation-svc` |
+| `GET /api/giving-options`, `/api/refund-requests...`                      | `donation-svc` |
+| `POST /api/sign-in/links`, `/api/sign-in/session...`                      | `signin-svc`   |
 | `GET /api/audit/verify`                                                   | `audit-svc`    |
 | `/health`, `/ready`, `/metrics`                                           | itself         |
 
@@ -21,7 +23,7 @@ A path that is not in `src/routes.ts` does not exist for the outside. Do not rou
 
 ## What happens to a request
 
-1. **Headers.** Security headers go on every answer. Only the web apps' origins (`CORS_ORIGINS`) may read answers, and never with cookies.
+1. **Headers.** Security headers go on every answer. Only the web apps' origins (`CORS_ORIGINS`) may read answers, and never with cookies from another origin.
 2. **Limit per address**, before the token is looked at: 300 at once, then 10 a second. An IPv6 `/64` counts as one address.
 3. **Who is it?** The user's token is checked and then dropped: it is never stored, logged or passed on ([ADR-0006](../../docs/adr/0006-users-are-checked-at-the-edge.md)).
    Guests may give too: on those routes no token is fine, but one that is sent must be good. For a guest the service hears from the gateway itself.
@@ -29,11 +31,13 @@ A path that is not in `src/routes.ts` does not exist for the outside. Do not rou
 5. **Idempotency**, for everything but `GET` (below).
 6. **On to the service**, with a signed context that says who the user is. The service decides whether they may. Only listed headers pass, in either direction.
 
+The sign-in routes are different (ADR-0008): they alone see the donors' session cookie, take calls only from the web apps' own pages, and store no answer, because it holds a token.
+
 Every request starts a trace of its own; a trace id sent from outside is ignored. Limits are kept in Redis. While it is down there are none, and each request logs an error.
 
 ## Idempotency-Key
 
-Everything but `GET` and webhooks needs one: 16 to 128 letters, digits, dots, colons, dashes or underscores, best a UUID. It belongs to the user who sent it and is kept for a day.
+Everything but `GET`, webhooks and the sign-in routes needs one: 16 to 128 letters, digits, dots, colons, dashes or underscores, best a UUID. It belongs to the user who sent it and is kept for a day.
 
 | The key was used before                                            | Answer                                               |
 | ------------------------------------------------------------------ | ---------------------------------------------------- |

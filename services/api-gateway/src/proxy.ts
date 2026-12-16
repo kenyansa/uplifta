@@ -37,7 +37,12 @@ export async function forward(options: Forward): Promise<StoredResponse> {
     authorization: `Bearer ${token}`,
     "x-request-id": request.id,
   };
-  for (const name of [...REQUEST_HEADERS, ...(route.webhook ?? [])]) {
+  const passedOn = [
+    ...REQUEST_HEADERS,
+    ...(route.webhook ?? []),
+    ...(route.session === true ? ["cookie"] : []),
+  ];
+  for (const name of passedOn) {
     const value = request.headers[name];
     if (typeof value === "string") headers[name] = value;
   }
@@ -71,6 +76,10 @@ export async function forward(options: Forward): Promise<StoredResponse> {
   for (const name of RESPONSE_HEADERS) {
     const value = response.headers.get(name);
     if (value !== null) passed[name] = value;
+  }
+  if (route.session === true) {
+    const cookie = response.headers.getSetCookie()[0];
+    if (cookie !== undefined) passed["set-cookie"] = cookie;
   }
   return { status: response.status, headers: passed, body: content };
 }
