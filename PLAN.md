@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.3 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.4 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -167,10 +167,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** seed creates two programmes (Kenya, Malawi) with approved beneficiaries.
 - **Notes:** Proven live against the real Vault and ledger: `npm run seed:demo` makes both programmes with 30 and 20 approved beneficiaries, and seven in other states that must never be paid; a second run adds nothing. All 20 planted bugs are caught, one after adding to a test. How it works: `services/registry-svc/README.md`. The service has **no way to add a beneficiary or a payout number**, because it would skip the checks of 3.1 and 3.2; only the seed can. For 2.3: `payout-svc` reads `GET /cycles/:id` and its payees, and keeps its own copy. For 2.9: the Malawian beneficiaries' language is Chichewa (`ny`), and messages are planned in English and Swahili only. `npm run dev` now allows more than ten programs at once. Also fixed: `vault-svc` tries its daily upkeep again if Vault is slow at the start.
 
-### ☐ 2.3 Payout batches with maker-checker
+### ☑ 2.3 Payout batches with maker-checker
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`
 - **Build:** `payout-svc`: create batch from a programme cycle; risk screen; approvals with separation of duties (maker ≠ checker; two approvers above a threshold; admins can't approve); funding by ledger reservation; batch state machine (§8.1).
 - **Prove:** tests for every SoD rule; approving twice is harmless; a batch larger than the fund balance can't be funded.
+- **Notes:** Proven live through the gateway: the Kenyan batch (KES 90,000, $690.98) needed two approvers, was refused an empty fund, and was funded after a deposit; the Malawian one needed one approver and was cancelled. How it works: `services/payout-svc/README.md`. **For the owner to confirm:** a batch can also be `cancelled` before it is funded, which EGR-2 does not list, and a second approver is needed above $600 (`PAYOUT_SECOND_APPROVER_ABOVE_USD`). `risk-svc` holds back two kinds of payee so far: a number changed less than 7 days ago, and more than about $1,500 for one person; the rest of §9.4 is 3.5. New demo user `finance-approver-2`. For 2.5: a transfer keeps the number and state its beneficiary had when the batch was made, so check both with the registry before sending.
 
 ### ☐ 2.4 Rails package and simulator
 - **Read:** `docs/spec/08-payouts.md`
@@ -364,3 +365,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-16 | 1.10 | `risk-svc`: rules for how often a network, card, phone or address may try, card testing, large first gifts and a mock sanctions list; asked before any money is taken, and every decision audited. |
 | 2026-12-16 | 2.1 | `vault-svc`: beneficiaries' data encrypted with a key per value, wrapped by Vault; lookups without decrypting; reading by field, role and country, always audited. The local Vault keeps its keys on disk (D25). |
 | 2026-12-16 | 2.2 | `registry-svc`: programmes, cycles, and beneficiaries as tokens only; `npm run seed:demo` with a Kenyan and a Malawian programme. `npm test` takes one project at a time. |
+| 2026-12-16 | 2.3 | `payout-svc`: batches from a cycle, screened, approved by one or two other people, and funded by the ledger. |
