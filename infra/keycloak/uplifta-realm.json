@@ -544,6 +544,30 @@
       ]
     },
     {
+      "id": "c7f0d1b2-6a55-4d0e-9b3f-2e8a41d6705c",
+      "username": "finance-approver-2",
+      "email": "finance-approver-2@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["finance_approver"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
       "id": "94d17dc0-371b-4559-9f5e-455a4fbddec9",
       "username": "risk-analyst",
       "email": "risk-analyst@uplifta.test",

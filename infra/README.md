@@ -67,7 +67,7 @@ Vault starts sealed, and `infra:up` unseals it. If Docker or the machine restart
 
 ## Signing in (Keycloak)
 
-`infra:up` loads `keycloak/uplifta-realm.json`: the roles of spec §5.4, the sign-in rules, the three web apps and one test user per role. Staff must give a one-time code as well as a password. User names are the roles with dashes (`finance-maker`, `field-officer`, `donor`, ...); all share `DEMO_USER_PASSWORD`, and all staff `DEMO_USER_OTP_SECRET`, both generated into `.env`.
+`infra:up` loads `keycloak/uplifta-realm.json`: the roles of spec §5.4, the sign-in rules, the three web apps and one test user per role. Staff must give a one-time code as well as a password. User names are the roles with dashes (`finance-maker`, `field-officer`, `donor`, ...), and `finance-approver-2` for large payout batches, which need two approvers; all share `DEMO_USER_PASSWORD`, and all staff `DEMO_USER_OTP_SECRET`, both generated into `.env`.
 
 ```sh
 npm run -s token -- auditor   # sign in and print an access token, to call the gateway by hand
