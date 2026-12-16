@@ -23,7 +23,7 @@
     "lint:services": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js services --max-warnings=0",
     "lint:rest": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . --ignore-pattern 'services/**' --max-warnings=0",
     "format": "prettier --write .",
-    "test": "vitest run --maxWorkers=2",
+    "test": "node scripts/test.ts",
     "test:realm": "vitest run --root packages/auth --config vitest.keycloak.config.ts",
     "test:paypal": "vitest run --root services/donation-svc --config vitest.sandbox.config.ts paypal",
     "test:paypal-fields": "vitest run --root apps/connect-web --config vitest.sandbox.config.ts",

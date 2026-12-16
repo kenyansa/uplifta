@@ -153,7 +153,7 @@ uplifta/
 - **Money code is test-first**, with property-based tests (fast-check) for `packages/money` and ledger balancing.
 - **Test only what you touched** (this machine has 4 cores; the full suite saturates them and causes unrelated time-outs):
   - **During a step:** `npx vitest run services/<name>` or `npx vitest run packages/<name>` for what was built or changed, plus `npm run typecheck` and `npm run lint` for the touched workspaces. Never the full `npm test`.
-  - **At the end of a phase, or when the owner asks:** `npm run infra:down` first, then the full `npm test` once.
+  - **At the end of a phase, or when the owner asks:** `npm run infra:down` first, then the full `npm test` once. It takes one project at a time.
 - Every mutating endpoint: Zod schema, idempotency, authZ check, audit event, tests.
 - Every consumer: inbox dedup, retry policy, DLQ, tests with duplicate and out-of-order messages.
 - Every rail adapter: contract tests against the simulator; sandbox tests behind a flag.

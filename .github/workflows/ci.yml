@@ -46,7 +46,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Unit tests, and the Postgres, Kafka and RabbitMQ tests: Testcontainers
       # uses the Docker that comes with the runner.
-      - run: npm test
+      # All projects at once; `npm test` takes them one by one, for laptops.
+      - run: npx vitest run --maxWorkers=2
       # The sign-in rules, in a real Keycloak.
       - run: npm run test:realm
 
