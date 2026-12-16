@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.6 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.7 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -112,10 +112,12 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Build:** routing to services; authN; rate limits in Redis (per IP, per principal); **Idempotency-Key store** (§5.2); trace ID creation; CORS, CSP and security headers.
 - **Prove:** same key + same body returns the stored response without hitting the service; same key + different body returns 422; two simultaneous requests with one key → one executes, the other waits or gets 409.
 - **Notes:** The three proofs pass (the second of two simultaneous requests gets 409), and eleven planted bugs were caught. How it works: `services/api-gateway/README.md`. The owner decided that the gateway checks users' tokens and stores none (D19, ADR-0006), so services now refuse them and accept only the gateway's signed context. Real tokens from Keycloak went through gateway, ledger and audit; a read takes 17 ms, 39 ms at p95. Stored responses are encrypted with the sender's key, which is not stored, because they can hold personal data. **Every mutating endpoint from 1.6 on must treat a repeated `Idempotency-Key` as the same request:** after a timeout or a 5xx the gateway passes the repeat on, since the outcome is unknown. Public mutations do not exist yet, so the proofs use a stand-in service. Rate limits are off while Redis is down (logged as an error). For 1.6: routes for callers who may or may not be signed in, webhooks without an `Idempotency-Key`, and a way to pass on the client's address for risk rules. For 1.9: the web apps' own CSP, and tokens kept in memory only. For 5.1: set `TRUSTED_PROXIES` to Caddy, or everyone shares one limit.
-### ☐ 1.6 Donations with PayPal
+
+### ☑ 1.6 Donations with PayPal
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`, `docs/spec/12-events.md`
 - **Build:** `donation-svc`: `PaymentGateway` interface; PayPal adapter (Orders API, hosted card fields, webhooks with signature check); donation state machine (§6.2); monthly gifts by charging a saved card; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
 - **Prove:** with PayPal's sandbox test cards: success, decline, 3-D Secure, refund and dispute all end in the right state and the right ledger entries; replaying a webhook 5 times books once; a real sandbox webhook arrives through `npm run tunnel`.
+- **Notes:** How it works: `services/donation-svc/README.md`. Success, decline, 3-D Secure, refund and a monthly charge of a saved card were proven in PayPal's real sandbox (`npm run test:paypal`, not in CI); a real GBP gift and its refund went through gateway, donation-svc, Kafka and ledger to the right entries. **Disputes are proven against a stand-in only:** PayPal's API cannot open one for a card payment. Real webhooks arrived through `npm run tunnel`, and PayPal resending one five times booked nothing twice; a replay of ten, five of them at once, is a test. Of sixteen planted bugs, thirteen were caught and two more after adding tests; the last is harmless because a database rule covers it. Webhooks are only a reason to ask PayPal, so a lost one costs only a few seconds. `confirm` takes about 4.5 s, nearly all of it PayPal. The sandbox showed that PayPal takes the money while a 3-D Secure question is still open; `confirm` now checks first. `donation.succeeded` has a version 3 with the gateway's fee. Guests can give without an account and no email is stored yet. Refunds are full, and for `finance_approver` only. For 1.7: `confirm` and the card fields in `src/donations.ts` assume a card; `method` is fixed to "card". For 1.8: **a refund or dispute of a gift that is already allocated would be refused by the ledger** (`insufficient_funds`) and go to `dlq.ledger-svc`; decide what it takes the money from. For 1.9: PayPal's card fields with `gateway_order`, the donor's email for receipts, a message for a gift that lapsed. For 1.10: the gateway must pass on the client's address, and the card fingerprint question (CLAUDE.md §20) needs an answer. New consumers of `donation.events` must know all its event types, or unknown ones go to their dead-letter topic.
 
 ### ☐ 1.7 M-Pesa donations (Daraja C2B STK push)
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/08-payouts.md`
@@ -342,3 +344,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.3 | `audit-svc` and `packages/audit-client`: hash-chained audit trail, verification that names the broken row, daily anchors. |
 | 2026-12-15 | 1.4 | `packages/auth`, the Keycloak realm with a second factor for staff, and an access rule on every endpoint; the audit trail names the real caller. |
 | 2026-12-15 | 1.5 | `api-gateway` and `packages/idempotency`: listed routes only, users checked at the edge and passed on in a signed context, rate limits, and each keyed request carried out once. |
+| 2026-12-15 | 1.6 | `donation-svc` with PayPal: card gifts, monthly gifts, refunds and disputes, booked by the ledger from events. |
