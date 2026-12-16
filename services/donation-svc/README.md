@@ -3,23 +3,27 @@
 Takes gifts (spec §6). Runs on port 4001 with its own database, `donation_svc`. Cards go through PayPal, gifts in KES through M-Pesa (Safaricom's Daraja), both in their sandboxes. `src/gateway.ts` says what a payment gateway must do.
 
 ```sh
-npm run dev -w @uplifta/donation-svc   # needs `npm run infra:up`, and PayPal's and Daraja's keys in .env
+npm run dev -w @uplifta/donation-svc   # needs `npm run infra:up`, PayPal's and Daraja's keys in .env, and ledger-svc for refunds
 npm test -- --project donation-svc     # needs Docker; both gateways are stand-ins
 npm run test:paypal                    # the same gifts in PayPal's real sandbox
 npm run test:daraja                    # an M-Pesa prompt in Safaricom's real sandbox
 npm run tunnel                         # lets webhooks and callbacks reach this machine
 ```
 
-| Behind the gateway's `/api`         | Who                                      | What                                             |
-| ----------------------------------- | ---------------------------------------- | ------------------------------------------------ |
-| `POST /donations`                   | donors and guests (monthly: donors only) | records a gift and prepares its payment          |
-| `POST /donations/:id/confirm`       | whoever gave it                          | takes the money, once the card or phone is given |
-| `GET /donations/:id`                | whoever gave it; finance and auditors    | how it stands                                    |
-| `GET /donations`                    | donors                                   | their own gifts                                  |
-| `POST /donations/:id/refund`        | `finance_approver`, with a reason        | gives back all that is left of it                |
-| `GET /monthly-gifts`, `/:id/cancel` | donors                                   | see and stop their monthly gifts                 |
-| `POST /webhooks/paypal`             | PayPal, checked by signature             | tells us to look                                 |
-| `POST /webhooks/daraja/:id/:secret` | Safaricom, checked by the secret         | tells us how a gift ended                        |
+| Behind the gateway's `/api`          | Who                                      | What                                             |
+| ------------------------------------ | ---------------------------------------- | ------------------------------------------------ |
+| `POST /donations`                    | donors and guests (monthly: donors only) | records a gift and prepares its payment          |
+| `POST /donations/:id/confirm`        | whoever gave it                          | takes the money, once the card or phone is given |
+| `GET /donations/:id`                 | whoever gave it; finance and auditors    | how it stands                                    |
+| `GET /donations`                     | donors                                   | their own gifts                                  |
+| `POST /donations/:id/refund`         | `finance_approver`, with a reason        | gives back all that is left of it                |
+| `GET /donations/:id/refund-request`  | the donor                                | what happens if they ask for it back now         |
+| `POST /donations/:id/refund-request` | the donor                                | gives it back, or asks finance to look           |
+| `GET /refund-requests`               | finance and auditors                     | what waits for a decision                        |
+| `POST /refund-requests/:id/decline`  | `finance_approver`, with a reason        | says no; refunding the gift says yes             |
+| `GET /monthly-gifts`, `/:id/cancel`  | donors                                   | see and stop their monthly gifts                 |
+| `POST /webhooks/paypal`              | PayPal, checked by signature             | tells us to look                                 |
+| `POST /webhooks/daraja/:id/:secret`  | Safaricom, checked by the secret         | tells us how a gift ended                        |
 
 ## A card gift
 
@@ -40,6 +44,18 @@ It differs from a card gift in four ways:
 - **The callback decides**, because it knows the amount and the receipt, and the status query does not. It is not signed, so every gift has its own callback address with a secret in it. The amount and the payment must be those we asked for.
 - **Safaricom's id for a payment ends with the donor's phone number.** It is stored encrypted, and events carry another id.
 - **No monthly gifts**, because each payment needs the PIN, and **no refunds from here yet**: those need the reversal API and its operator credentials (PLAN 2.7).
+
+## Giving a gift back
+
+ADR-0007 has the reasons and the table of who may have what back. What happens:
+
+1. The gift becomes `refund_pending`, and we ask the ledger to **hold** the money. It takes the gift back from its programme, if no payout has used it.
+2. Only then do we ask PayPal. If either does not answer, we ask again with the same id, so it goes back once.
+3. `donation.refunded` books it. If PayPal refuses, the gift is `succeeded` again and `donation.refund_failed` tells the ledger to free the money.
+
+If beneficiaries have the money, the donor's request waits for finance as a refund request, and the donor can say where it may help instead. Finance can still refund the gift with `{ "reason": "…", "override_disbursed": true, "coverage_source": "general_reserve" }`.
+
+Donors can take back a gift that no programme has yet for 48 hours; `REFUND_WINDOW_HOURS` changes that. `LEDGER_SVC_URL` says where the ledger is (`http://127.0.0.1:4002`).
 
 ## Rules that keep it right
 

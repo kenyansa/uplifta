@@ -1,11 +1,18 @@
 import { fileURLToPath } from "node:url";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
-import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
+import {
+  authenticatorFor,
+  runService,
+  serviceConfig,
+  serviceTokens,
+  startDaily,
+} from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { daraja } from "./daraja.ts";
 import type { PaymentGateway } from "./gateway.ts";
+import { httpLedger } from "./ledger.ts";
 import { checkDisputes, startJobs } from "./jobs.ts";
 import { payPal } from "./paypal.ts";
 
@@ -58,10 +65,27 @@ export function darajaFrom(env: NodeJS.ProcessEnv): PaymentGateway {
   });
 }
 
+/** Two days, unless REFUND_WINDOW_HOURS says otherwise (ADR-0007). */
+export function refundWindowFrom(env: NodeJS.ProcessEnv): number {
+  const text = env["REFUND_WINDOW_HOURS"]?.trim() ?? "";
+  if (text === "") return 48;
+  if (!/^\d{1,4}$/.test(text)) {
+    throw new Error("REFUND_WINDOW_HOURS must be a whole number of hours");
+  }
+  return Number(text);
+}
+
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "donation-svc", port: 4001 });
   const authenticate = authenticatorFor(config);
   const gateways = { paypal: payPalFrom(process.env), daraja: darajaFrom(process.env) };
+  const refundWindowHours = refundWindowFrom(process.env);
+  const tokens = serviceTokens("donation-svc");
+  const ledgerUrl = process.env["LEDGER_SVC_URL"]?.trim() ?? "";
+  const ledger = httpLedger({
+    baseUrl: ledgerUrl === "" ? "http://127.0.0.1:4002" : ledgerUrl,
+    token: () => tokens.for("ledger-svc"),
+  });
   await runService({
     ...config,
     telemetry,
@@ -81,7 +105,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
-      const engine = { pool, gateways, logger };
+      const engine = { pool, gateways, logger, ledger, refundWindowHours };
       const jobs = startJobs(engine);
       onShutdown("payment jobs", () => jobs.stop());
       const disputes = startDaily(DISPUTES_HOUR_UTC, async () => {

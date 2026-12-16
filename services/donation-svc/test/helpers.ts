@@ -7,6 +7,12 @@ import { createTestDatabase } from "@uplifta/test-utils";
 import { buildApp } from "../src/app.ts";
 import { daraja } from "../src/daraja.ts";
 import type { PaymentGateway } from "../src/gateway.ts";
+import {
+  LedgerRefusal,
+  LedgerUnclear,
+  type Disbursement,
+  type HoldRequest,
+} from "../src/ledger.ts";
 import { runDue } from "../src/jobs.ts";
 import { payPal } from "../src/paypal.ts";
 import { migrationSets } from "../src/server.ts";
@@ -21,6 +27,37 @@ export interface DonationBody {
   monthly_gift_id: string | null;
   card: { brand: string; last4: string } | null;
   code?: string;
+}
+
+/** The ledger's answers, as a test sets them. The real one: ledger-svc/test/refunds.test.ts. */
+function standInLedger() {
+  const places = new Map<string, Disbursement>();
+  const holds = new Map<string, HoldRequest>();
+  return {
+    /** Where payouts have come with a gift. */
+    places,
+    /** By refund id. */
+    holds,
+    down: false,
+    reserve: 0n,
+    disbursementOf(donationId: string) {
+      if (this.down) return Promise.reject(new LedgerUnclear("down"));
+      return Promise.resolve(places.get(donationId) ?? null);
+    },
+    holdRefund(hold: HoldRequest) {
+      if (this.down) return Promise.reject(new LedgerUnclear("down"));
+      if (holds.has(hold.refundId)) return Promise.resolve();
+      const place = places.get(hold.donationId) ?? null;
+      if (place === "pending" || place === "disbursed") {
+        if (hold.coverage === null) return Promise.reject(new LedgerRefusal("gift_disbursed"));
+        if (this.reserve < hold.amount.amount) {
+          return Promise.reject(new LedgerRefusal("insufficient_funds"));
+        }
+      }
+      holds.set(hold.refundId, hold);
+      return Promise.resolve();
+    },
+  };
 }
 
 /** For tests that do not use it: nobody answers there. */
@@ -51,7 +88,8 @@ export async function startDonations(
     service: "donation-svc",
     destination: { write: (line: string) => lines.push(line) },
   });
-  const engine = { pool, gateways, logger };
+  const ledger = standInLedger();
+  const engine = { pool, gateways, logger, ledger, refundWindowHours: 48 };
   const app = buildApp({
     ...engine,
     version: "test",
@@ -128,6 +166,7 @@ export async function startDonations(
     auth,
     pool,
     engine,
+    ledger,
     lines,
     call,
     give,

@@ -27,7 +27,17 @@ import {
   type GatewayName,
   type PaymentGateway,
 } from "./gateway.ts";
+import { COVERAGE_SOURCES, LedgerUnclear } from "./ledger.ts";
 import { cancelMonthlyGift, monthlyGiftsOf, type MonthlyGift } from "./monthly.ts";
+
+import {
+  askForRefund,
+  declineRequest,
+  donorMay,
+  latestRequest,
+  openRequests,
+  type RefundRequest,
+} from "./refunds.ts";
 
 /**
  * What a gift may be, in minor units. Less, and the fee eats it; more, and it
@@ -53,6 +63,7 @@ const SEE: Access = {
   services: ["api-gateway"],
 };
 const REFUND: Access = { users: ["finance_approver"] };
+const READ_REQUESTS: Access = { users: ["finance_maker", "finance_approver", "auditor"] };
 const WEBHOOKS: Access = { services: ["api-gateway"] };
 
 const donationBody = z.object({
@@ -64,6 +75,7 @@ const donationBody = z.object({
     "succeeded",
     "failed",
     "canceled",
+    "refund_pending",
     "refunded",
     "disputed",
   ]),
@@ -121,6 +133,29 @@ const showMonthly = (gift: MonthlyGift) => ({
   next_charge_on: gift.nextChargeOn,
 });
 
+const requestBody = z.object({
+  refund_request_id: z.string(),
+  donation_id: z.string(),
+  status: z.enum(["pending_admin_review", "approved", "declined"]),
+  /** Why it could not simply go back. */
+  cause: z.enum(["disbursed", "window_passed", "method"]),
+  reallocate_to: giftRestriction.nullable(),
+  decision_reason: z.string().nullable(),
+  created_at: z.string(),
+  decided_at: z.string().nullable(),
+});
+
+const showRequest = (request: RefundRequest) => ({
+  refund_request_id: request.id,
+  donation_id: request.donationId,
+  status: request.status,
+  cause: request.cause,
+  reallocate_to: request.reallocateTo,
+  decision_reason: request.decisionReason,
+  created_at: request.createdAt.toISOString(),
+  decided_at: request.decidedAt?.toISOString() ?? null,
+});
+
 const byId = z.object({ id: uuidV7String });
 
 const donorIn = (principal: Principal): Actor | null =>
@@ -138,6 +173,14 @@ function visible(donation: Donation | undefined, principal: Principal): Donation
         (donation.donorSubject === principal.id ||
           principal.roles.some((role) => role !== "donor"))));
   if (!allowed) throw new HttpProblem(404, "not_found");
+  return donation;
+}
+
+/** Only the donor's own. A guest's gift can be seen by its id, but not taken back with it. */
+function own(donation: Donation | undefined, principal: Principal): Donation {
+  if (donation?.donorSubject !== principal.id) {
+    throw new HttpProblem(404, "not_found");
+  }
   return donation;
 }
 
@@ -168,6 +211,7 @@ async function whileGatewayAnswers<T>(work: Promise<T>): Promise<T> {
     if (error instanceof GatewayUnclear || error instanceof GatewayRefusal) {
       throw new HttpProblem(503, "payment_provider_unavailable", undefined);
     }
+    if (error instanceof LedgerUnclear) throw new HttpProblem(503, "ledger_unavailable");
     throw error;
   }
 }
@@ -277,7 +321,17 @@ export function registerRoutes(app: App, engine: Engine): void {
       config: { access: REFUND },
       schema: {
         params: byId,
-        body: z.strictObject({ reason: z.string().trim().min(5).max(500) }),
+        body: z
+          .strictObject({
+            reason: z.string().trim().min(5).max(500),
+            /** Pay back what beneficiaries already have, which cannot be recalled. */
+            override_disbursed: z.boolean().default(false),
+            coverage_source: z.enum(COVERAGE_SOURCES).optional(),
+          })
+          .refine(
+            (body) => body.override_disbursed === (body.coverage_source !== undefined),
+            "override_disbursed and coverage_source go together",
+          ),
         response: { 200: donationBody },
       },
     },
@@ -285,8 +339,106 @@ export function registerRoutes(app: App, engine: Engine): void {
       const actor = { type: "user", id: principalOf(request).id } as const;
       return show(
         await whileGatewayAnswers(
-          refundDonation(engine, request.params.id, request.body.reason, actor),
+          refundDonation(engine, request.params.id, {
+            reason: request.body.reason,
+            actor,
+            coverage: request.body.coverage_source,
+          }),
         ),
+      );
+    },
+  );
+
+  // What the donor can expect before they ask.
+  app.get(
+    "/donations/:id/refund-request",
+    {
+      config: { access: DONORS },
+      schema: {
+        params: byId,
+        response: {
+          200: z.object({
+            refund: z.enum(["now", "review", "no"]),
+            cause: requestBody.shape.cause.nullable(),
+            /** Until when it goes back at once, while no programme has it. */
+            until: z.string().nullable(),
+            request: requestBody.nullable(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const donation = own(await findDonation(pool, "id", request.params.id), principalOf(request));
+      const answer = await whileGatewayAnswers(donorMay(engine, donation));
+      const latest = await latestRequest(pool, donation.id);
+      return {
+        refund: answer.refund,
+        cause: answer.refund === "review" ? answer.cause : null,
+        until: answer.refund === "now" ? (answer.until?.toISOString() ?? null) : null,
+        request: latest === undefined ? null : showRequest(latest),
+      };
+    },
+  );
+
+  app.post(
+    "/donations/:id/refund-request",
+    {
+      config: { access: DONORS },
+      schema: {
+        params: byId,
+        body: z
+          .strictObject({
+            /** Rather than a refund: where else the money may help. */
+            reallocate_to: giftRestriction.optional(),
+          })
+          .nullish(),
+        response: {
+          200: z.object({ donation: donationBody, request: requestBody.nullable() }),
+        },
+      },
+    },
+    async (request) => {
+      const principal = principalOf(request);
+      const { id } = own(await findDonation(pool, "id", request.params.id), principal);
+      const asked = await whileGatewayAnswers(
+        askForRefund(
+          engine,
+          id,
+          { type: "user", id: principal.id },
+          request.body?.reallocate_to ?? null,
+        ),
+      );
+      return {
+        donation: show(own(await findDonation(pool, "id", id), principal)),
+        request: asked === undefined ? null : showRequest(asked),
+      };
+    },
+  );
+
+  app.get(
+    "/refund-requests",
+    {
+      config: { access: READ_REQUESTS },
+      schema: { response: { 200: z.object({ refund_requests: z.array(requestBody) }) } },
+    },
+    async () => ({ refund_requests: (await openRequests(pool)).map(showRequest) }),
+  );
+
+  // Approving one is refunding its gift: POST /donations/:id/refund.
+  app.post(
+    "/refund-requests/:id/decline",
+    {
+      config: { access: REFUND },
+      schema: {
+        params: byId,
+        body: z.strictObject({ reason: z.string().trim().min(5).max(500) }),
+        response: { 200: requestBody },
+      },
+    },
+    async (request) => {
+      const actor = { type: "user", id: principalOf(request).id } as const;
+      return showRequest(
+        await declineRequest(engine, request.params.id, request.body.reason, actor),
       );
     },
   );

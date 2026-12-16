@@ -10,6 +10,7 @@ import { recordAudit } from "@uplifta/audit-client";
 import {
   DonationDisputeClosedV1,
   DonationDisputedV1,
+  DonationRefundFailedV1,
   DonationRefundedV1,
   DonationSucceededV3,
   createEvent,
@@ -41,7 +42,9 @@ import {
   type PaymentStatus,
   type PaymentGateway,
 } from "./gateway.ts";
+import { LedgerRefusal, LedgerUnclear, type CoverageSource, type Ledger } from "./ledger.ts";
 import { monthlyGiftPaid, monthlyGiftUnpaid, startMonthlyGift } from "./monthly.ts";
+import { decide } from "./refunds.ts";
 
 const PRODUCER = "donation-svc";
 
@@ -53,6 +56,7 @@ export type DonationStatus =
   | "succeeded"
   | "failed"
   | "canceled"
+  | "refund_pending"
   | "refunded"
   | "disputed";
 
@@ -218,6 +222,8 @@ interface Change {
   /** Seconds until someone should look again; undefined: nothing is pending. */
   checkIn?: number | undefined;
   reason?: string;
+  /** For the audit trail, when the new state does not say enough. */
+  action?: string | undefined;
 }
 
 /**
@@ -265,7 +271,8 @@ async function move(
   if (rowCount === 0) return undefined;
   const after = await locked(db, from.id);
   const action =
-    from.status === to ? "donation.updated" : `donation.${to === "created" ? "reopened" : to}`;
+    change.action ??
+    (from.status === to ? "donation.updated" : `donation.${to === "created" ? "reopened" : to}`);
   await audit(db, action, from, after, actor, change.reason);
   return after;
 }
@@ -301,6 +308,9 @@ export interface Engine {
   pool: Pool;
   gateways: Readonly<Record<GatewayName, PaymentGateway>>;
   logger: Logger;
+  ledger: Ledger;
+  /** How long a donor can take back a gift that no programme has yet. */
+  refundWindowHours: number;
 }
 
 /**
@@ -492,6 +502,13 @@ async function standing(db: Queryable, donation: Donation) {
   );
   return {
     remaining: subtract(donation.amount, reversed),
+    /** On its way back, and held by the ledger for that. */
+    requested: sum(
+      rows
+        .filter((row) => row.what === "refund" && row.status === "requested")
+        .map((row) => money(row.amount, currency)),
+      currency,
+    ),
     disputed: rows.some((row) => row.what === "dispute" && row.status === "open"),
     /** Refunded to the donor, but taken out of the books by a dispute instead. */
     refundedUnderDispute: sum(
@@ -509,10 +526,20 @@ async function settleStatus(
   donation: Donation,
   actor: Actor,
   reason?: string,
+  action?: string,
 ): Promise<Donation> {
-  const { remaining, disputed } = await standing(db, donation);
-  const to = disputed ? "disputed" : isZero(remaining) ? "refunded" : "succeeded";
-  const after = await move(db, donation, to, actor, reason === undefined ? {} : { reason });
+  const { remaining, requested, disputed } = await standing(db, donation);
+  const to = disputed
+    ? "disputed"
+    : isZero(remaining)
+      ? "refunded"
+      : isPositive(requested)
+        ? "refund_pending"
+        : "succeeded";
+  const after = await move(db, donation, to, actor, {
+    action,
+    ...(reason === undefined ? {} : { reason }),
+  });
   if (after === undefined) throw new Error(`donation ${donation.id} changed under its lock`);
   return after;
 }
@@ -520,6 +547,7 @@ async function settleStatus(
 const smaller = (a: Money, b: Money): Money => (isPositive(subtract(a, b)) ? b : a);
 
 async function applyRefund(
+  engine: Pick<Engine, "logger">,
   client: PoolClient,
   donation: Donation,
   refund: GatewayRefund,
@@ -541,15 +569,9 @@ async function applyRefund(
   const [ours] = rows;
   if (ours?.status === "completed" || refund.state === "pending") return donation;
   if (refund.state === "failed") {
-    if (ours?.status === "requested") {
-      await client.query(
-        `UPDATE refunds SET status = 'failed', gateway_reference = $2, check_after = NULL
-         WHERE id = $1`,
-        [ours.id, refund.reference],
-      );
-      await audit(client, "donation.refund_failed", donation, donation, ITSELF);
-    }
-    return donation;
+    if (ours?.status !== "requested") return donation;
+    const { id } = ours;
+    return endFailedRefund(engine, client, donation, id, "gateway_failed", refund.reference);
   }
 
   const id = ours?.id ?? uuidV7();
@@ -569,12 +591,12 @@ async function applyRefund(
       refund.reference,
     ],
   );
-  const after = await settleStatus(
-    client,
-    donation,
-    typeof ours?.requested_by === "string" ? { type: "user", id: ours.requested_by } : ITSELF,
-    ours?.reason ?? undefined,
-  );
+  const by: Actor =
+    typeof ours?.requested_by === "string" ? { type: "user", id: ours.requested_by } : ITSELF;
+  const after = await settleStatus(client, donation, by, ours?.reason ?? undefined);
+  if (after.status === "refunded") {
+    await decide(client, donation.id, "approved", ours?.reason ?? "Refunded at the gateway.", by);
+  }
   if (isPositive(reversed)) {
     await enqueue(
       client,
@@ -629,19 +651,20 @@ export async function sync(
 }
 
 async function applyStatus(
-  { gateways, logger }: Engine,
+  engine: Engine,
   client: PoolClient,
   id: string,
   reference: string,
   { payment, refunds, card }: PaymentStatus,
 ): Promise<Donation> {
+  const { logger } = engine;
   let donation = await locked(client, id);
   if (payment === undefined) return donation;
   if (donation.order !== null && donation.order !== reference) {
     logger.error({ donation_id: id }, "news of another payment than this gift's");
     throw new Error(`donation ${id} is being paid under another reference`);
   }
-  const gateway = gateways[donation.gateway];
+  const gateway = engine.gateways[donation.gateway];
   if (["created", "requires_action", "failed", "canceled"].includes(donation.status)) {
     if (payment.state !== "paid") return donation;
     // Only `confirm` takes money. If this happens we hold a gift that nobody
@@ -731,16 +754,30 @@ async function applyStatus(
   ) {
     await startMonthlyGift(client, donation, { ...card, token: card.token });
   }
-  for (const refund of refunds) donation = await applyRefund(client, donation, refund);
+  for (const refund of refunds) {
+    donation = await applyRefund(engine, client, donation, refund);
+  }
   return donation;
 }
+
+export interface RefundOrder {
+  reason: string;
+  actor: Actor;
+  /** Pays back what beneficiaries already have. Only finance may name one. */
+  coverage?: CoverageSource | undefined;
+}
+
+const LEDGER_SAYS: Readonly<Record<string, string>> = {
+  gift_disbursed:
+    "Beneficiaries have some of this gift, or are about to. It can only be paid back from the reserve.",
+  insufficient_funds: "The reserve does not hold enough to pay this back.",
+};
 
 /** Asks for the whole of what is left of a gift to go back. Asked twice, it goes back once. */
 export async function refundDonation(
   engine: Engine,
   donationId: string,
-  reason: string,
-  actor: Actor,
+  { reason, actor, coverage }: RefundOrder,
 ): Promise<Donation> {
   const refundId = await withTransaction(engine.pool, async (client) => {
     const donation = await findDonation(client, "id", donationId, true);
@@ -768,54 +805,133 @@ export async function refundDonation(
     const { remaining } = await standing(client, donation);
     const id = uuidV7();
     await client.query(
-      `INSERT INTO refunds (id, donation_id, amount, status, gateway, requested_by, reason, check_after)
-       VALUES ($1, $2, $3, 'requested', $4, $5, $6, now() + make_interval(secs => $7))`,
-      [id, donationId, toMinorString(remaining), donation.gateway, actor.id, reason, CONFIRMING_S],
+      `INSERT INTO refunds (id, donation_id, amount, status, gateway, requested_by, reason,
+                            coverage_source, check_after)
+       VALUES ($1, $2, $3, 'requested', $4, $5, $6, $7, now() + make_interval(secs => $8))`,
+      [
+        id,
+        donationId,
+        toMinorString(remaining),
+        donation.gateway,
+        actor.id,
+        reason,
+        coverage ?? null,
+        CONFIRMING_S,
+      ],
     );
-    await audit(client, "donation.refund_requested", donation, donation, actor, reason);
+    await settleStatus(client, donation, actor, reason, "donation.refund_requested");
     return id;
   });
-  if (refundId !== undefined) await sendRefund(engine, refundId);
+  const refusal = refundId === undefined ? undefined : await sendRefund(engine, refundId);
+  if (refusal !== undefined) throw new HttpProblem(409, refusal, LEDGER_SAYS[refusal]);
   return reload(engine.pool, donationId);
 }
 
-/** Sends a requested refund to the gateway, or finds out what became of it. */
-export async function sendRefund(engine: Engine, refundId: string): Promise<void> {
-  const { pool, logger } = engine;
-  const { rows } = await pool.query<{ donation_id: string; amount: bigint; status: string }>(
-    "SELECT donation_id, amount, status FROM refunds WHERE id = $1",
-    [refundId],
-  );
+/**
+ * Takes a requested refund further: the ledger sets the money aside, then the
+ * gateway gives it back. Safe to repeat. Returns the ledger's reason if it
+ * said no; then nothing has moved.
+ */
+export async function sendRefund(engine: Engine, refundId: string): Promise<string | undefined> {
+  const { pool, logger, ledger } = engine;
+  const { rows } = await pool.query<{
+    donation_id: string;
+    amount: bigint;
+    status: string;
+    held: boolean;
+    coverage_source: CoverageSource | null;
+  }>("SELECT donation_id, amount, status, held, coverage_source FROM refunds WHERE id = $1", [
+    refundId,
+  ]);
   const [refund] = rows;
-  if (refund?.status !== "requested") return;
+  if (refund?.status !== "requested") return undefined;
   const donation = await reload(pool, refund.donation_id);
+  const amount = money(refund.amount, donation.amount.currency);
+
+  if (!refund.held) {
+    try {
+      await ledger.holdRefund({
+        refundId,
+        donationId: donation.id,
+        amount,
+        coverage: refund.coverage_source,
+      });
+    } catch (error) {
+      if (error instanceof LedgerRefusal) {
+        await refundFailed(engine, donation.id, refundId, error.code);
+        return error.code;
+      }
+      if (!(error instanceof LedgerUnclear)) throw error;
+      // It stays `refund_pending`, and is asked again with the same id.
+      logger.warn({ err: error, donation_id: donation.id }, "refund not held yet");
+      return undefined;
+    }
+    await pool.query("UPDATE refunds SET held = true WHERE id = $1", [refundId]);
+  }
+
   const gateway = engine.gateways[donation.gateway];
   let refusal: string | undefined;
   try {
-    await gateway.refund({
-      refundId,
-      paymentReference: donation.payment ?? "",
-      amount: money(refund.amount, donation.amount.currency),
-    });
+    await gateway.refund({ refundId, paymentReference: donation.payment ?? "", amount });
   } catch (error) {
     if (error instanceof GatewayRefusal) refusal = error.code;
     else if (error instanceof GatewayUnclear) {
       logger.warn({ err: error, donation_id: donation.id }, "refund outcome unknown");
-      return;
+      return undefined;
     } else throw error;
   }
   // Also after a no: it can mean that an earlier try went through.
   await sync(engine, donation.id);
-  if (refusal === undefined) return;
-  await withTransaction(pool, async (client) => {
-    const failed = await client.query(
-      "UPDATE refunds SET status = 'failed', check_after = NULL WHERE id = $1 AND status = 'requested'",
-      [refundId],
-    );
-    if (failed.rowCount === 0) return;
-    logger.error({ donation_id: donation.id, code: refusal }, "the gateway refused a refund");
-    await audit(client, "donation.refund_failed", donation, donation, ITSELF, refusal);
-  });
+  if (refusal !== undefined) await refundFailed(engine, donation.id, refundId, refusal);
+  return undefined;
+}
+
+const refundFailed = (engine: Engine, donationId: string, refundId: string, code: string) =>
+  withTransaction(engine.pool, async (client) =>
+    endFailedRefund(engine, client, await locked(client, donationId), refundId, code),
+  );
+
+/** A refund that will not happen: the gift is as it was, and the ledger frees its money. */
+async function endFailedRefund(
+  { logger }: Pick<Engine, "logger">,
+  client: PoolClient,
+  donation: Donation,
+  refundId: string,
+  code: string,
+  reference?: string,
+): Promise<Donation> {
+  const { rows } = await client.query<{ held: boolean; amount: bigint }>(
+    `UPDATE refunds SET status = 'failed', failure_code = $2, check_after = NULL,
+       gateway_reference = coalesce($3, gateway_reference)
+     WHERE id = $1 AND status = 'requested' RETURNING held, amount`,
+    [refundId, code, reference ?? null],
+  );
+  const [refund] = rows;
+  if (refund === undefined) return donation;
+  const after = await settleStatus(client, donation, ITSELF, code, "donation.refund_failed");
+  if (!refund.held) return after;
+  logger.error({ donation_id: donation.id, code }, "the gateway refused a refund");
+  if (after.status === "disputed") {
+    // The dispute took nothing, because the refund had it. Free, it could be
+    // spent while the donor's bank takes it too. A person has to look.
+    logger.error({ donation_id: donation.id }, "a failed refund stays held during a dispute");
+    return after;
+  }
+  await enqueue(
+    client,
+    DonationRefundFailedV1,
+    createEvent(DonationRefundFailedV1, {
+      ...eventFields(after),
+      payload: {
+        donation_id: donation.id,
+        donor_id: donation.donorId,
+        gateway: donation.gateway,
+        refund_id: refundId,
+        amount: money(refund.amount, donation.amount.currency),
+      },
+    }),
+  );
+  return after;
 }
 
 /** Reads a dispute from the gateway and applies what is new. */
@@ -852,8 +968,9 @@ async function applyDispute(
   let [record] = rows;
   if (record === undefined) {
     // Nobody may spend money that is in question, at whatever stage.
-    const { remaining } = await standing(client, donation);
-    const reversed = smaller(dispute.amount, remaining);
+    // What is on its way back already is held, and cannot be spent either.
+    const { remaining, requested } = await standing(client, donation);
+    const reversed = smaller(dispute.amount, subtract(remaining, requested));
     record = { id: uuidV7(), status: "open", reversed: reversed.amount };
     await client.query(
       `INSERT INTO disputes (id, donation_id, amount, reversed, status, gateway, gateway_reference)
@@ -966,6 +1083,7 @@ export async function advance(engine: Engine, id: string): Promise<void> {
       return;
     }
     case "succeeded":
+    case "refund_pending":
     case "refunded":
     case "disputed":
       await sync(engine, id);

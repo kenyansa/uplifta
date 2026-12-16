@@ -40,7 +40,7 @@ interface Dispute {
 export interface Fault {
   match: RegExp;
   when: "before" | "after";
-  how: "500" | "hang";
+  how: "500" | "hang" | "refuse";
   times: number;
 }
 
@@ -206,7 +206,12 @@ export async function startFakePayPal() {
         if (method === "POST" && answer.status < 300) answered.set(key, answer);
       }
       if (fault?.how === "hang") return;
-      const { status, body } = fault === undefined ? (answer ?? refuse(500, "")) : refuse(500, "X");
+      const { status, body } =
+        fault === undefined
+          ? (answer ?? refuse(500, ""))
+          : fault.how === "refuse"
+            ? refuse(422, "REFUND_NOT_ALLOWED")
+            : refuse(500, "X");
       response.writeHead(status, { "content-type": "application/json" });
       response.end(body === undefined ? undefined : JSON.stringify(body));
     })();

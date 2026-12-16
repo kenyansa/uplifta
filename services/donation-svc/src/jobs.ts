@@ -50,11 +50,13 @@ export async function runDue(engine: Engine): Promise<void> {
   await pool.query(
     `UPDATE donations SET check_after = NULL
      WHERE check_after IS NOT NULL AND checks >= $1
-       AND status IN ('succeeded', 'refunded', 'disputed')`,
+       AND status IN ('succeeded', 'refund_pending', 'refunded', 'disputed')`,
     [CHECKS_WHEN_PAID],
   );
   for (const id of await claim(engine, "refunds")) {
-    await attempt("refund", id, () => sendRefund(engine, id));
+    await attempt("refund", id, async () => {
+      await sendRefund(engine, id);
+    });
   }
   await forgetCards(engine);
 }

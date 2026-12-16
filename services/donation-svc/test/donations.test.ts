@@ -282,7 +282,7 @@ describe("refunds", () => {
   it("no answer: asked again later with the same id, given back once", async () => {
     const id = await paid();
     paypal.faults.push({ match: /refund$/, when: "after", how: "hang", times: 1 });
-    expect((await refund(id)).body.status).toBe("succeeded");
+    expect((await refund(id)).body.status).toBe("refund_pending");
     await svc.later();
     expect((await svc.see(id)).status).toBe("refunded");
     expect(paypal.moved.refunds).toBe(1);
