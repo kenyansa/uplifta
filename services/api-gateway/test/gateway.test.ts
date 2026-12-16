@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
+import { CLIENT_NETWORK } from "@uplifta/auth";
 import { createLogger } from "@uplifta/logger";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { LOCK_MS } from "../src/app.ts";
@@ -206,6 +207,22 @@ describe("what gets through", () => {
     }
   });
 
+  it("where the caller is, for the risk rules, only to routes that need it", async () => {
+    const send = (url: string) =>
+      gateway.app.inject({
+        method: "POST",
+        url,
+        remoteAddress: "2001:db8:1:2:3:4:5:6",
+        // What the caller says about it counts for nothing.
+        headers: { "idempotency-key": randomUUID(), [CLIENT_NETWORK]: "203.0.113.7" },
+        payload: {},
+      });
+    await send("/api/gifts");
+    expect(gateway.upstream.received[0]?.headers[CLIENT_NETWORK]).toBe("2001:db8:1:2::/64");
+    await send("/api/hooks");
+    expect(gateway.upstream.received[1]?.headers[CLIENT_NETWORK]).toBeUndefined();
+  });
+
   it("a body byte for byte, whatever it is", async () => {
     const payload = Buffer.from('{ "b":1,\n"a" : "é" }');
     await gateway.app.inject({
@@ -229,6 +246,7 @@ describe("what gets through", () => {
     expect(upstreams).toEqual({
       "donation-svc": "http://127.0.0.1:4001",
       "ledger-svc": "http://127.0.0.1:4002",
+      "risk-svc": "http://127.0.0.1:4003",
       "signin-svc": "http://127.0.0.1:4012",
       "audit-svc": "http://127.0.0.1:4008",
     });

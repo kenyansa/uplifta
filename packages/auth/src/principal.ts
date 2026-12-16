@@ -15,6 +15,12 @@ export const ROLES = ["donor", ...STAFF_ROLES] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 export type Role = (typeof ROLES)[number];
 
+/**
+ * The header in which the gateway tells a service where a caller is, for risk
+ * rules (§6.3). Only the gateway sets it: what a caller sends is not passed on.
+ */
+export const CLIENT_NETWORK = "x-uplifta-client-network";
+
 /** Every service of CLAUDE.md §3. */
 export const SERVICE_NAMES = [
   "api-gateway",

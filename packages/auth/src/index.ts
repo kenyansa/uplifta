@@ -9,6 +9,7 @@ export {
 } from "./keys.ts";
 export {
   ALL,
+  CLIENT_NETWORK,
   ROLES,
   SERVICE_NAMES,
   STAFF_ROLES,

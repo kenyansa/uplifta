@@ -16,6 +16,7 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `/api/donations...`, `/api/monthly-gifts...`, `POST /api/webhooks/paypal` | `donation-svc` |
 | `GET /api/giving-options`, `/api/refund-requests...`                      | `donation-svc` |
 | `POST /api/sign-in/links`, `/api/sign-in/session...`                      | `signin-svc`   |
+| `GET /api/risk/decisions`, `/api/risk/blocks...`                          | `risk-svc`     |
 | `GET /api/audit/verify`                                                   | `audit-svc`    |
 | `/health`, `/ready`, `/metrics`                                           | itself         |
 
@@ -29,7 +30,7 @@ A path that is not in `src/routes.ts` does not exist for the outside. Do not rou
    Guests may give too: on those routes no token is fine, but one that is sent must be good. For a guest the service hears from the gateway itself.
 4. **Limit per user:** 120 at once, then 4 a second.
 5. **Idempotency**, for everything but `GET` (below).
-6. **On to the service**, with a signed context that says who the user is. The service decides whether they may. Only listed headers pass, in either direction.
+6. **On to the service**, with a signed context that says who the user is. The service decides whether they may. Only listed headers pass, in either direction. The two giving routes also learn the caller's network, for the risk rules (§6.3).
 
 The sign-in routes are different (ADR-0008): they alone see the donors' session cookie, take calls only from the web apps' own pages, and store no answer, because it holds a token.
 

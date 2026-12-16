@@ -28,6 +28,8 @@ export interface ProxyRoute {
    * service must make repeats harmless. Only the web apps' own pages may call.
    */
   session?: boolean;
+  /** Tell the service the caller's network, for the risk rules (§6.3). */
+  clientNetwork?: boolean;
   /** A tighter limit per address than the general one. */
   perAddress?: Limit;
   timeoutMs?: number;
@@ -46,6 +48,7 @@ export const ROUTES: readonly ProxyRoute[] = [
     service: "donation-svc",
     upstream: "/donations",
     anonymous: true,
+    clientNetwork: true,
     timeoutMs: PAYMENT_TIMEOUT_MS,
   },
   {
@@ -67,6 +70,7 @@ export const ROUTES: readonly ProxyRoute[] = [
     service: "donation-svc",
     upstream: "/donations/:id/confirm",
     anonymous: true,
+    clientNetwork: true,
     timeoutMs: PAYMENT_TIMEOUT_MS,
   },
   {
@@ -207,6 +211,24 @@ export const ROUTES: readonly ProxyRoute[] = [
     path: "/api/ledger/fx-rates/:rate_id",
     service: "ledger-svc",
     upstream: "/fx-rates/:rate_id",
+  },
+  {
+    method: "GET",
+    path: "/api/risk/decisions",
+    service: "risk-svc",
+    upstream: "/decisions",
+  },
+  {
+    method: "GET",
+    path: "/api/risk/blocks",
+    service: "risk-svc",
+    upstream: "/blocks",
+  },
+  {
+    method: "POST",
+    path: "/api/risk/blocks/:id/lift",
+    service: "risk-svc",
+    upstream: "/blocks/:id/lift",
   },
   {
     method: "GET",

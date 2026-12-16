@@ -90,6 +90,7 @@ export const TEST_ROUTES: ProxyRoute[] = [
     service: "registry-svc",
     upstream: "/gifts",
     anonymous: true,
+    clientNetwork: true,
   },
   {
     method: "POST",

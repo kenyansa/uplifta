@@ -1,9 +1,11 @@
 // Passes a checked request on to a service, and its answer back. Headers are
 // passed by name, in both directions: what is not listed stays behind, the
 // caller's own token first of all.
+import { CLIENT_NETWORK } from "@uplifta/auth";
 import { HttpProblem } from "@uplifta/service";
 import type { StoredResponse } from "@uplifta/idempotency";
 import type { FastifyRequest } from "fastify";
+import { networkOf } from "./rate-limit.ts";
 import { DEFAULT_TIMEOUT_MS, type ProxyRoute } from "./routes.ts";
 
 const REQUEST_HEADERS = ["accept", "accept-language", "content-type", "idempotency-key"] as const;
@@ -46,6 +48,7 @@ export async function forward(options: Forward): Promise<StoredResponse> {
     const value = request.headers[name];
     if (typeof value === "string") headers[name] = value;
   }
+  if (route.clientNetwork === true) headers[CLIENT_NETWORK] = networkOf(request.ip);
   const body = request.body as Buffer | null | undefined;
 
   let response: Response;
