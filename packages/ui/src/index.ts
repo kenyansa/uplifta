@@ -1,4 +1,4 @@
-export { Button, type ButtonProps } from "./button.tsx";
+export { Button, buttonClass, type ButtonProps } from "./button.tsx";
 export { Card, type CardProps } from "./card.tsx";
 export { DataTable, type Column, type DataTableProps } from "./data-table.tsx";
 export { EmptyState, type EmptyStateProps } from "./empty-state.tsx";
