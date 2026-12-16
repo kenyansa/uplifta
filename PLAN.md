@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.7 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.8 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -117,12 +117,15 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`, `docs/spec/12-events.md`
 - **Build:** `donation-svc`: `PaymentGateway` interface; PayPal adapter (Orders API, hosted card fields, webhooks with signature check); donation state machine (§6.2); monthly gifts by charging a saved card; refunds and disputes; outbox events. Ledger consumer books donations, fees, refunds.
 - **Prove:** with PayPal's sandbox test cards: success, decline, 3-D Secure, refund and dispute all end in the right state and the right ledger entries; replaying a webhook 5 times books once; a real sandbox webhook arrives through `npm run tunnel`.
-- **Notes:** How it works: `services/donation-svc/README.md`. Success, decline, 3-D Secure, refund and a monthly charge of a saved card were proven in PayPal's real sandbox (`npm run test:paypal`, not in CI); a real GBP gift and its refund went through gateway, donation-svc, Kafka and ledger to the right entries. **Disputes are proven against a stand-in only:** PayPal's API cannot open one for a card payment. Real webhooks arrived through `npm run tunnel`, and PayPal resending one five times booked nothing twice; a replay of ten, five of them at once, is a test. Of sixteen planted bugs, thirteen were caught and two more after adding tests; the last is harmless because a database rule covers it. Webhooks are only a reason to ask PayPal, so a lost one costs only a few seconds. `confirm` takes about 4.5 s, nearly all of it PayPal. The sandbox showed that PayPal takes the money while a 3-D Secure question is still open; `confirm` now checks first. `donation.succeeded` has a version 3 with the gateway's fee. Guests can give without an account and no email is stored yet. Refunds are full, and for `finance_approver` only. For 1.7: `confirm` and the card fields in `src/donations.ts` assume a card; `method` is fixed to "card". For 1.8: **a refund or dispute of a gift that is already allocated would be refused by the ledger** (`insufficient_funds`) and go to `dlq.ledger-svc`; decide what it takes the money from. For 1.9: PayPal's card fields with `gateway_order`, the donor's email for receipts, a message for a gift that lapsed. For 1.10: the gateway must pass on the client's address, and the card fingerprint question (CLAUDE.md §20) needs an answer. New consumers of `donation.events` must know all its event types, or unknown ones go to their dead-letter topic.
+- **Notes:** How it works: `services/donation-svc/README.md`. Success, decline, 3-D Secure, refund and a monthly charge of a saved card were proven in PayPal's real sandbox (`npm run test:paypal`, not in CI); a real GBP gift and its refund went through gateway, donation-svc, Kafka and ledger to the right entries. **Disputes are proven against a stand-in only:** PayPal's API cannot open one for a card payment. Real webhooks arrived through `npm run tunnel`, and PayPal resending one five times booked nothing twice; a replay of ten, five of them at once, is a test. Of sixteen planted bugs, thirteen were caught and two more after adding tests; the last is harmless because a database rule covers it. Webhooks are only a reason to ask PayPal, so a lost one costs only a few seconds. `confirm` takes about 4.5 s, nearly all of it PayPal. The sandbox showed that PayPal takes the money while a 3-D Secure question is still open; `confirm` now checks first. `donation.succeeded` has a version 3 with the gateway's fee. Guests can give without an account and no email is stored yet. Refunds are full, and for `finance_approver` only. For 1.7: `confirm` and the card fields in `src/donations.ts` assume a card; `method` is fixed to "card". For 1.8: **a refund or dispute of a gift that is already allocated would be refused by the ledger** (`insufficient_funds`) and go to `dlq.ledger-svc`; that stays so for now (D22). For 1.9: PayPal's card fields with `gateway_order`, the donor's email for receipts, a message for a gift that lapsed. For 1.10: the gateway must pass on the client's address, and the card fingerprint is our own keyed hash (D21). New consumers of `donation.events` must know all its event types, or unknown ones go to their dead-letter topic.
 
-### ☐ 1.7 M-Pesa donations (Daraja C2B STK push)
+### ☑ 1.7 M-Pesa donations (Daraja C2B STK push)
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/08-payouts.md`
 - **Build:** Daraja adapter for STK push behind the same `PaymentGateway` interface; callback handling and status query.
 - **Prove:** a sandbox STK push for KES ends as `succeeded` and is booked once; a missing callback is resolved by status query.
+- **Notes:** One push per gift: Daraja accepts a repeated one and prompts the donor again. A push whose answer was lost stays `processing` until its callback comes, and is reported after a day. Callbacks are unsigned, so each gift has its own secret callback address. Safaricom's `CheckoutRequestID` ends with the donor's phone number, so it is stored encrypted; the log and trace scrubber also removes it. Prompts go to Safaricom's test number only.
+- **Proven:** in the real sandbox, through the tunnel: prompt, callback and end in 6 s; without a callback, the status query settles it (`npm run test:daraja`). **The sandbox's test number never pays**, so a paid gift is proven only with a stand-in for Safaricom, through every service: five callbacks booked it once, and with no callback at all it was booked after 94 s. Fifteen planted bugs are all caught.
+- **Left for 2.7:** refunds of M-Pesa gifts (reversal API, operator credentials); until then they answer `refund_not_supported`. M-Pesa's fee is not reported, so the ledger books none.
 
 ### ☐ 1.8 Allocation to programmes
 - **Read:** `docs/spec/07-ledger.md`, `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
@@ -177,7 +180,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 
 ### ☐ 2.7 M-Pesa B2C adapter (Daraja sandbox)
 - **Read:** `docs/spec/08-payouts.md`
-- **Build:** OAuth token caching; security credential from the sandbox certificate; B2C request with result and queue-timeout URLs; result callback parsing; Transaction Status query (also asynchronous, via callback); account name from the result where available.
+- **Build:** OAuth token caching; security credential from the sandbox certificate; B2C request with result and queue-timeout URLs; result callback parsing; Transaction Status query (also asynchronous, via callback); account name from the result where available. Refunds of M-Pesa gifts through the reversal API (left from 1.7).
 - **Prove:** sandbox payout to a Daraja test number ends `CONFIRMED`; a duplicated callback books once.
 
 ### ☐ 2.8 MTN MoMo Disbursements adapter (sandbox)
@@ -345,3 +348,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.4 | `packages/auth`, the Keycloak realm with a second factor for staff, and an access rule on every endpoint; the audit trail names the real caller. |
 | 2026-12-15 | 1.5 | `api-gateway` and `packages/idempotency`: listed routes only, users checked at the edge and passed on in a signed context, rate limits, and each keyed request carried out once. |
 | 2026-12-15 | 1.6 | `donation-svc` with PayPal: card gifts, monthly gifts, refunds and disputes, booked by the ledger from events. |
+| 2026-12-16 | 1.7 | M-Pesa gifts in KES: one prompt per gift, a secret callback address for each, the status query when no callback comes, and no phone number stored. |
