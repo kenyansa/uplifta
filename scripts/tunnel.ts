@@ -2,14 +2,17 @@
 //
 // Gives the local api-gateway a public HTTPS address, so sandboxes can send
 // callbacks to it, and writes the address to .env. It is a Cloudflare quick
-// tunnel: no account, and a new address every time. While it runs, anyone
+// tunnel: no account, and a new address every time. PayPal is told the new
+// address, if its keys are there. While the tunnel runs, anyone
 // with the address can reach that port, so stop it (Ctrl+C) when done.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, setEnvValue } from "./lib/local-env.ts";
-import { tunnelUrl } from "./lib/tunnel.ts";
+import { registerPayPalWebhook } from "./lib/paypal-webhook.ts";
+import { isPublished, tunnelUrl } from "./lib/tunnel.ts";
 
 const IMAGE = "cloudflare/cloudflared:2026.12.0";
 const VARIABLE = "PUBLIC_CALLBACK_BASE_URL";
@@ -18,8 +21,47 @@ const GATEWAY_PORT = 4000;
 const envFile = join(import.meta.dirname, "..", ".env");
 const port = Number(process.argv[2] ?? GATEWAY_PORT);
 
-function save(value: string): void {
-  writeFileSync(envFile, setEnvValue(readFileSync(envFile, "utf8"), VARIABLE, value));
+function save(value: string, variable = VARIABLE): void {
+  writeFileSync(envFile, setEnvValue(readFileSync(envFile, "utf8"), variable, value));
+}
+
+const PUBLISHED_WITHIN_S = 120;
+
+async function tellPayPal(url: string): Promise<void> {
+  for (let waited = 0; !(await isPublished(url, fetch)); waited += 5) {
+    if (waited >= PUBLISHED_WITHIN_S) {
+      process.stderr.write(
+        "Cloudflare has not published this address, so nobody can reach it.\n" +
+          "Stop the tunnel and try again later. Payments still settle: we ask PayPal ourselves.\n",
+      );
+      return;
+    }
+    await sleep(5000);
+  }
+  const env = parseEnv(readFileSync(envFile, "utf8"));
+  const clientId = env.get("PAYPAL_CLIENT_ID") ?? "";
+  const clientSecret = env.get("PAYPAL_CLIENT_SECRET") ?? "";
+  if (clientId === "" || clientSecret === "" || port !== GATEWAY_PORT) return;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const id = await registerPayPalWebhook(url, { clientId, clientSecret }, (to, init) =>
+        fetch(to, { ...init, signal: AbortSignal.timeout(20_000) }),
+      );
+      const isNew = env.get("PAYPAL_WEBHOOK_ID") !== id;
+      if (isNew) save(id, "PAYPAL_WEBHOOK_ID");
+      process.stdout.write(
+        `PayPal sends its webhooks there now.${isNew ? " Restart donation-svc: PAYPAL_WEBHOOK_ID is new." : ""}\n`,
+      );
+      return;
+    } catch (error) {
+      if (attempt === 5) {
+        const why = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`Could not tell PayPal the new address: ${why}\n`);
+        return;
+      }
+      await sleep(attempt * 3000);
+    }
+  }
 }
 
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
@@ -57,6 +99,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
       `${url} -> localhost:${String(port)}\n` +
         `Saved as ${VARIABLE} in .env. Restart services to pick it up. Ctrl+C to stop.\n`,
     );
+    void tellPayPal(url);
   });
 
   let stopping = false;

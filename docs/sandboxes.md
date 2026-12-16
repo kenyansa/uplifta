@@ -32,7 +32,8 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
 2. Under **Sandbox accounts**, create a **Business** account with the country **United Kingdom**. The country decides which cards and currencies work.
 3. Under **Apps & Credentials**, in **Sandbox** mode, create an app linked to that business account.
 4. Copy its client ID and secret to `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`.
-5. Leave `PAYPAL_WEBHOOK_ID` empty. Step 1.6 creates the webhook.
+5. In the app's settings, switch on **Vault**, for monthly gifts.
+6. Leave `PAYPAL_WEBHOOK_ID` empty. `npm run tunnel` creates the webhook and fills it in.
 
 - **Callbacks:** webhooks to a public HTTPS URL on port 443, signed. The webhook ID is needed to verify the signature. Deliveries are retried up to 25 times over 3 days. Events from PayPal's webhook simulator cannot be verified through its API.
 - **Limits:**
@@ -41,7 +42,16 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
   - `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING` means the keys log in, but the business account behind the app cannot take cards.
   - Declines are triggered by a code in the cardholder name, e.g. `CCREJECT-BANK_ERROR`.
   - Saving cards for monthly gifts needs **Vault** switched on in the app's settings. Without it PayPal answers `NOT_AUTHORIZED`.
-  - Whether disputes can be fully tested in the sandbox is not confirmed.
+  - Seen on 2026-12-15, and what `npm run test:paypal` checks:
+    - **A declined card looks like success at first glance**: the order is `COMPLETED`, and only its capture says `DECLINED`.
+    - **PayPal takes the money while a 3-D Secure question is still open**, if asked. The order is then `CREATED` and has no `authentication_result`; without a question it is `APPROVED`.
+    - The 3-D Secure test page accepts the code `1234`. Card `4868719166101368` asks for it, `4868719460707704` passes without.
+    - A good request is now and then answered with a 500. Repeating it with the same `PayPal-Request-Id` is safe.
+    - A second payment with the same `invoice_id` is refused (`DUPLICATE_INVOICE_ID`).
+    - PayPal keeps its fee when a gift is refunded.
+    - A card has no fingerprint, only its first digits (BIN), last four, brand and expiry.
+    - **Disputes about card payments cannot be created through the API**, only by a buyer who paid with a PayPal account. Our dispute handling is tested against a stand-in built from PayPal's documentation.
+    - The sandbox account holds USD, so PayPal converts other currencies on arrival. The ledger books what the donor gave; the difference shows when PayPal pays out.
 
 ## Safaricom Daraja (Kenya)
 
@@ -126,7 +136,9 @@ npm run tunnel -- 4005    # or for another port
 
 It prints an `https://....trycloudflare.com` address and saves it as `PUBLIC_CALLBACK_BASE_URL` in `.env`. Press Ctrl+C to stop; the address is then removed again. It needs Docker, but no Cloudflare account.
 
-- **The address is new each time.** Anything registered with a provider (PayPal, MTN, Airtel, Africa's Talking) has to be updated. If that becomes a nuisance, a Cloudflare account with a domain gives a fixed one.
+- **The address is new each time.** `npm run tunnel` tells PayPal by itself. Anything registered with another provider (MTN, Airtel, Africa's Talking) has to be updated.
+- **Sometimes Cloudflare never publishes the address** (seen on 2026-12-15, several times; it worked the next morning). The script says so after two minutes; try again later.
+- If new addresses become a nuisance, a Cloudflare account with a domain gives a fixed one.
 - **The whole port is public while it runs.** Stop it when you are done.
 - Cloudflare offers it for testing only, with no uptime promise. A missed callback must never matter anyway: that is what status queries are for (§8.3).
 
