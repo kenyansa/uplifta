@@ -4,7 +4,7 @@
 
 ### 14.1 Local
 
-`docker compose -f infra/docker-compose.yml up`: Postgres, Redpanda, RabbitMQ, Redis, Vault (dev), Keycloak, Grafana/Loki/Tempo/Prometheus, all services, all apps, rail simulator. A tunnel (e.g. cloudflared) exposes callback URLs for real sandboxes. `npm run seed:demo` loads the demo story (§15).
+`docker compose -f infra/docker-compose.yml up`: Postgres, Redpanda, RabbitMQ, Redis, Vault (keys kept on disk, D25), Keycloak, Grafana/Loki/Tempo/Prometheus, all services, all apps, rail simulator. A tunnel (e.g. cloudflared) exposes callback URLs for real sandboxes. `npm run seed:demo` loads the demo story (§15).
 
 ### 14.2 AWS (Terraform, `infra/aws/`) — near-zero cost (D12)
 
