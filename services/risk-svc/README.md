@@ -1,0 +1,46 @@
+# risk-svc
+
+Decides whether a gift may go on (spec §6.3). `donation-svc` asks twice: when a gift is made, and after the donor has entered a card or phone but before any money is taken. The answer is `allow`, `verify` (only with the bank's own check, 3-D Secure) or `block`, with the rules that applied.
+
+Runs on port 4003, with its own database and role, `risk_svc` (ADR-0001).
+
+```sh
+npm run dev -w @uplifta/risk-svc   # needs `npm run infra:up`
+npm test -- --project risk-svc     # needs Docker
+```
+
+| Path                    | Answers                                                         |
+| ----------------------- | --------------------------------------------------------------- |
+| `POST /screenings`      | for `donation-svc`: one decision per `screening_id`             |
+| `GET /decisions`        | the latest decisions, for risk analysts and auditors            |
+| `GET /blocks`           | networks that are blocked now                                   |
+| `POST /blocks/:id/lift` | a risk analyst ends a block, with a reason                      |
+| `/health`               | the process is up (dependencies not checked)                    |
+| `/ready`                | its dependencies are usable; 503 and the failing check when not |
+| `/metrics`              | Prometheus metrics                                              |
+
+- `src/rules.ts`: the rules and their limits. Change how strict we are here.
+- `src/sanctions.ts`: the mock list, and when a name is like one on it.
+- `src/screening.ts`: what is known about a try, the decision, and what became of the payment.
+
+## Rules
+
+| Rule                  | When                                                                                   | Answer                              |
+| --------------------- | -------------------------------------------------------------------------------------- | ----------------------------------- |
+| `card_testing`        | 5 small gifts (about 10 dollars) declined in an hour, on one network, email or gift    | block, and the network for 24 hours |
+| `many_cards`          | the 8th different card in an hour that has not paid, on one network, email or gift     | block                               |
+| `blocked_network`     | a card from a network blocked for testing cards                                        | block                               |
+| `network_velocity`    | more than 60 gifts made, or 20 cards or 60 phones tried, in ten minutes                | block                               |
+| `instrument_velocity` | more than 10 tries with one card or phone in an hour                                   | block                               |
+| `email_velocity`      | more than 10 tries with one email address in an hour                                   | block                               |
+| `sanctions_list`      | the name is like one on the mock list; `donation-svc` sends names for large gifts only | block                               |
+| `disputed_card`       | a gift from this card is disputed, or was and we lost                                  | block                               |
+| `unusual_amount`      | about 500 dollars or more by card, from a donor who has not signed in and paid before  | verify                              |
+
+Tries that were blocked do not count, so waiting always helps. Phones of one carrier share addresses, so a blocked network does not stop M-Pesa gifts.
+
+## What it knows
+
+Addresses, emails, cards and phones come as keyed hashes that `donation-svc` makes; this service cannot turn them back, and forgets them after 180 days. Names are looked up and not stored. Every decision is in the audit trail, also a yes, and goes out as `risk.decision_made`.
+
+How payments end comes from `donation.events`. If this service is down, gifts below the large amount go ahead and are asked about later (`late`); large ones wait (§5.7).

@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4003"
+    ],
+    "labels": {
+      "job": "risk-svc"
+    }
+  }
+]
