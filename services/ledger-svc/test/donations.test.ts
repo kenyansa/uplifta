@@ -98,6 +98,10 @@ const balances = async (currency: CurrencyCode) => {
   };
 };
 
+/** Fees that refunds cost us. */
+const lost = async (currency: CurrencyCode) =>
+  (await getAccount(ledger.pool, `fee_adjustments:${currency}`)).balances[0]?.amount ?? 0n;
+
 describe("donation events in the books", () => {
   it("a gift: the whole of it is the donor's gift, and the fee is our cost", async () => {
     const event = gift(5000n, 175n, "GBP").succeeded();
@@ -123,13 +127,15 @@ describe("donation events in the books", () => {
     expect(await balances("JPY")).toEqual({ receivable: 1102n, unallocated: 1200n, fees: 98n });
   });
 
-  it("refunds, in parts: the fee stays paid unless it is returned", async () => {
+  it("refunds, in parts: the fee they cost us has its own account", async () => {
     const g = gift(1000n, 60n, "EUR");
     await deliver(g.succeeded());
     await deliver(g.refunded(400n));
-    expect(await balances("EUR")).toEqual({ receivable: 540n, unallocated: 600n, fees: 60n });
+    // PayPal keeps its fee: 24 of the 60 was for what went back.
+    expect(await balances("EUR")).toEqual({ receivable: 540n, unallocated: 600n, fees: 36n });
     await deliver(g.refunded(600n, 10n));
-    expect(await balances("EUR")).toEqual({ receivable: -50n, unallocated: 0n, fees: 50n });
+    expect(await balances("EUR")).toEqual({ receivable: -50n, unallocated: 0n, fees: 0n });
+    expect(await lost("EUR")).toBe(50n);
   });
 
   it("a dispute takes the gift away; winning brings it back, losing does not", async () => {
@@ -166,6 +172,7 @@ describe("donation events in the books", () => {
         async (currency, amount, feePercent, refundPercent, disputed) => {
           before.set(currency, await balances(currency));
           const start = before.get(currency);
+          const lostBefore = await lost(currency);
           const fee = (amount * BigInt(feePercent)) / 100n;
           const back = (amount * BigInt(refundPercent)) / 100n;
           const g = gift(amount, fee, currency);
@@ -176,10 +183,11 @@ describe("donation events in the books", () => {
             await deliver(g.disputed(id, amount - back));
             await deliver(g.closed(id, "won", amount - back));
           }
-          expect(await balances(currency)).toEqual({
+          const end = await balances(currency);
+          expect({ ...end, fees: (end.fees ?? 0n) + (await lost(currency)) }).toEqual({
             receivable: (start?.receivable ?? 0n) + amount - fee - back,
             unallocated: (start?.unallocated ?? 0n) + amount - back,
-            fees: (start?.fees ?? 0n) + fee,
+            fees: (start?.fees ?? 0n) + lostBefore + fee,
           });
         },
       ),

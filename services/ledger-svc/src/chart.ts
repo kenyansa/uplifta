@@ -16,6 +16,13 @@ export const programmeFund = (programmeId: string) => `programme_fund:${programm
 export const payoutReserved = (programmeId: string) => `payout_reserved:${programmeId}`;
 export const railFloat = (rail: string, currency: CurrencyCode) => `rail_float:${rail}:${currency}`;
 
+export const gatewayReceivable = (currency: CurrencyCode) => `gateway_receivable:${currency}`;
+export const unallocatedDonations = (currency: CurrencyCode) => `unallocated_donations:${currency}`;
+export const processingFees = (currency: CurrencyCode) => `processing_fees:${currency}`;
+export const refundClearing = (currency: CurrencyCode) => `refund_clearing:${currency}`;
+export const generalReserve = (currency: CurrencyCode) => `general_reserve:${currency}`;
+export const feeAdjustments = (currency: CurrencyCode) => `fee_adjustments:${currency}`;
+
 /** The rails of §8.4, each with the currency it pays in. */
 export const RAILS: Readonly<Record<string, CurrencyCode>> = {
   "mpesa-ke": "KES",
@@ -53,6 +60,12 @@ export const CHART: readonly AccountSpec[] = [
   ...perCurrency("gateway_receivable", "asset", DONOR_CURRENCIES, true),
   ...perCurrency("bank_cash", "asset", DONOR_CURRENCIES),
   ...perCurrency("unallocated_donations", "liability", DONOR_CURRENCIES),
+  // Set aside for refunds the gateway has not made yet (ADR-0007).
+  ...perCurrency("refund_clearing", "liability", DONOR_CURRENCIES),
+  // Our own money, not a donor's: it pays back gifts that beneficiaries already have.
+  ...perCurrency("general_reserve", "equity", DONOR_CURRENCIES),
+  // Gateway fees lost on gifts that went back.
+  ...perCurrency("fee_adjustments", "expense", DONOR_CURRENCIES, true),
   // Gateway fees in donor currencies, rail fees in payout currencies.
   ...perCurrency("processing_fees", "expense", CURRENCY_CODES, true),
   ...Object.entries(RAILS).map(([rail, currency]): AccountSpec => ({

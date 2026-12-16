@@ -20,6 +20,8 @@ const RULES: Record<string, { users: Role[]; services: ServiceName[] }> = {
   "PUT /programmes/:programme_id/accounts": { users: [], services: ["registry-svc"] },
   "POST /allocations": { users: ["finance_maker", "finance_approver"], services: [] },
   "GET /allocations/waiting": { users: FINANCE, services: [] },
+  "GET /gifts/:donation_id": { users: [], services: ["donation-svc"] },
+  "POST /refund-holds": { users: [], services: ["donation-svc"] },
   "GET /accounts/:code": { users: FINANCE, services: ["payout-svc", "recon-svc"] },
   "GET /accounts/:code/statement": { users: FINANCE, services: ["payout-svc", "recon-svc"] },
   "GET /fx-rates/latest": { users: FINANCE, services: ["payout-svc"] },

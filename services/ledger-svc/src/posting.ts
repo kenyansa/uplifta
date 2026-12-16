@@ -33,6 +33,15 @@ export interface Line {
   amount: Money;
 }
 
+/** `amount` from one account to another. Nothing for zero, which is no line. */
+export const move = (debit: string, credit: string, amount: Money): Line[] =>
+  isZero(amount)
+    ? []
+    : [
+        { account: debit, side: "debit", amount },
+        { account: credit, side: "credit", amount },
+      ];
+
 export interface Posting {
   /** With sourceId and postingKind: the posting's idempotency key (§5.2). */
   sourceType: string;
@@ -180,7 +189,10 @@ async function earlierEntry(db: Queryable, posting: Posting): Promise<Entry> {
 }
 
 /** Whether an entry has been booked under this key. */
-export async function isBooked(db: Queryable, posting: Posting): Promise<boolean> {
+export async function isBooked(
+  db: Queryable,
+  posting: Pick<Posting, "sourceType" | "sourceId" | "postingKind">,
+): Promise<boolean> {
   const { rowCount } = await db.query(
     "SELECT FROM journal_entries WHERE source_type = $1 AND source_id = $2 AND posting_kind = $3",
     [posting.sourceType, posting.sourceId, posting.postingKind],
@@ -197,22 +209,35 @@ interface BalanceRow {
 }
 
 /**
- * Locks every balance the entry touches and applies it. Rows are locked in
- * one fixed order, so entries that share accounts queue up, never deadlock.
+ * Locks balances until the transaction ends, in one fixed order, so those who
+ * share accounts queue up and never deadlock. Who books several entries in one
+ * transaction locks the balances of all of them first.
  */
-async function applyToBalances(db: Queryable, lines: readonly Line[]): Promise<void> {
-  const key = (account: string, currency: string) => `${account} ${currency}`;
-  const touched = new Map(
-    lines.map((line) => [key(line.account, line.amount.currency), line] as const),
-  );
-  const accounts = [...touched.values()];
+export async function lockBalances(
+  db: Queryable,
+  accounts: readonly { account: string; currency: CurrencyCode }[],
+): Promise<BalanceRow[]> {
   const { rows } = await db.query<BalanceRow>(
     `SELECT b.account_code, b.currency, b.balance, b.may_overdraw, a.normal_side
      FROM account_balances b JOIN accounts a ON a.code = b.account_code
      WHERE (b.account_code, b.currency::text) IN (SELECT * FROM unnest($1::text[], $2::text[]))
      ORDER BY b.account_code, b.currency
      FOR UPDATE OF b`,
-    [accounts.map((l) => l.account), accounts.map((l) => l.amount.currency)],
+    [accounts.map((a) => a.account), accounts.map((a) => a.currency)],
+  );
+  return rows;
+}
+
+/** Locks every balance the entry touches, and applies it. */
+async function applyToBalances(db: Queryable, lines: readonly Line[]): Promise<void> {
+  const key = (account: string, currency: string) => `${account} ${currency}`;
+  const touched = new Map(
+    lines.map((line) => [key(line.account, line.amount.currency), line] as const),
+  );
+  const accounts = [...touched.values()];
+  const rows = await lockBalances(
+    db,
+    accounts.map((l) => ({ account: l.account, currency: l.amount.currency })),
   );
   const locked = new Map(rows.map((row) => [key(row.account_code, row.currency), row]));
   for (const [name, line] of touched) {

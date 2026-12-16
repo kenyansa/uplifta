@@ -1,23 +1,11 @@
 // Gifts become programme money (PLAN 1.8).
-import {
-  DonationDisputeClosedV1,
-  DonationDisputedV1,
-  DonationRefundedV1,
-  DonationSucceededV3,
-  createEvent,
-  donationEvents,
-  encodeEvent,
-  events,
-  uuidV7,
-} from "@uplifta/contracts";
-import { processOnce } from "@uplifta/inbox";
+import { uuidV7 } from "@uplifta/contracts";
 import { createLogger } from "@uplifta/logger";
 import { money, type CurrencyCode } from "@uplifta/money";
 import fc from "fast-check";
 import { beforeEach, describe, expect, inject, it } from "vitest";
-import { getAccount } from "../src/accounts.ts";
+import { reserve } from "../src/funds.ts";
 import {
-  allocate,
   allocateRestricted,
   openProgramme,
   startAllocator,
@@ -25,9 +13,8 @@ import {
 } from "../src/allocations.ts";
 import { LEDGER } from "../src/audit.ts";
 import { checkBalances, checkGifts } from "../src/balance-check.ts";
-import { bookDonation, type DonationEvent } from "../src/donations.ts";
-import type { Restriction } from "../src/gifts.ts";
 import { post } from "../src/posting.ts";
+import { ANYWHERE, FOR, IN, giving } from "./giving.ts";
 import { credit, debit, posting, startLedger, wire, type TestLedger } from "./helpers.ts";
 
 let ledger: TestLedger;
@@ -47,126 +34,9 @@ beforeEach(async () => {
   };
 });
 
-const ANYWHERE: Restriction = { kind: "unrestricted" };
-const IN = (country: Programme["country"]): Restriction => ({ kind: "country", country });
-const FOR = ({ id }: Programme): Restriction => ({ kind: "programme", programme_id: id });
-const finance = { type: "user", id: "finance-1" } as const;
-
-async function programme(country: Programme["country"]): Promise<Programme> {
-  const opened = { id: uuidV7(), country };
-  await openProgramme(ledger.pool, opened, LEDGER);
-  return opened;
-}
-
-let offset = 0n;
-const deliver = (event: DonationEvent) => {
-  const definition = donationEvents.definitions.find(
-    (d) => d.type === event.type && d.version === event.version,
-  );
-  if (definition === undefined) throw new Error("unknown event");
-  return processOnce(ledger.pool, {
-    consumer: "ledger-svc",
-    registry: donationEvents,
-    message: {
-      topic: "donation.events",
-      partition: 0,
-      offset: offset++,
-      value: JSON.stringify(encodeEvent(definition, event as never)),
-      headers: {},
-    },
-    handler: bookDonation,
-  });
-};
-
-const about = (donation_id: string) => ({
-  producer: "donation-svc",
-  trace_id: "0af7651916cd43dd8448eb211c80319c",
-  aggregate_id: donation_id,
-});
-const base = (donation_id: string) => ({
-  donation_id,
-  donor_id: uuidV7(),
-  gateway: "paypal" as const,
-  gateway_reference: "X1",
-});
-async function give(amount: bigint, currency: CurrencyCode, restriction = ANYWHERE) {
-  const id = uuidV7();
-  await deliver(
-    createEvent(DonationSucceededV3, {
-      ...about(id),
-      aggregate_version: 1,
-      payload: {
-        ...base(id),
-        amount: money(amount, currency),
-        fee: money(0n, currency),
-        method: "card",
-        schedule: "one_off",
-        restriction,
-        receipt_number: "UPL-2026-000001",
-      },
-    }),
-  );
-  return id;
-}
-let version = 1;
-const refund = (id: string, amount: bigint, currency: CurrencyCode, refund_id = uuidV7()) =>
-  deliver(
-    createEvent(DonationRefundedV1, {
-      ...about(id),
-      aggregate_version: ++version,
-      payload: {
-        ...base(id),
-        refund_id,
-        amount: money(amount, currency),
-        fee_returned: money(0n, currency),
-      },
-    }),
-  );
-const dispute = (id: string, dispute_id: string, amount: bigint, currency: CurrencyCode) =>
-  deliver(
-    createEvent(DonationDisputedV1, {
-      ...about(id),
-      aggregate_version: ++version,
-      payload: { ...base(id), dispute_id, amount: money(amount, currency) },
-    }),
-  );
-const win = (id: string, dispute_id: string, amount: bigint, currency: CurrencyCode) =>
-  deliver(
-    createEvent(DonationDisputeClosedV1, {
-      ...about(id),
-      aggregate_version: ++version,
-      payload: {
-        ...base(id),
-        dispute_id,
-        outcome: "won",
-        reinstated: money(amount, currency),
-      },
-    }),
-  );
-
-const held = async (account: string, currency: CurrencyCode = "USD") =>
-  (await getAccount(ledger.pool, account)).balances.find((b) => b.currency === currency)?.amount;
-const fund = ({ id }: Programme) => held(`programme_fund:${id}`);
-const left = async (id: string) => {
-  const { rows } = await ledger.pool.query<{ available: bigint; allocated: bigint }>(
-    "SELECT available, allocated FROM gifts WHERE donation_id = $1",
-    [id],
-  );
-  return rows[0];
-};
-const byHand = (to: Programme, amount: bigint, currency: CurrencyCode, id = uuidV7()) =>
-  allocate(
-    ledger.pool,
-    { id, programmeId: to.id, amount: money(amount, currency), reason: "Needed this month" },
-    finance,
-  );
-const sent = async (topic: string) => {
-  const { rows } = await ledger.pool.query<{ payload: unknown }>(
-    "SELECT payload FROM outbox WHERE topic = $1 ORDER BY seq",
-    [topic],
-  );
-  return rows.map(({ payload }) => events.parse(payload));
-};
+const { programme, give, refund, dispute, win, held, fund, left, byHand, sent } = giving(
+  () => ledger,
+);
 
 describe("a restricted gift goes by itself", () => {
   it("a GBP gift for Malawi lands in Malawi's fund in USD, with its rate", async () => {
@@ -377,27 +247,39 @@ describe("finance allocates the rest", () => {
   });
 });
 
-describe("money that is with a programme stays there (D22)", () => {
+describe("what beneficiaries have does not go back by itself (D22)", () => {
+  /** Payouts need everything the programme has. */
+  const use = async (programme: Programme) => {
+    const amount = money((await fund(programme)) ?? 0n, "USD");
+    await reserve(
+      ledger.pool,
+      { reservationId: uuidV7(), programmeId: programme.id, amount },
+      LEDGER,
+    );
+  };
+
   const refused = {
     name: "PoisonMessageError",
     message: expect.stringContaining("gift_already_allocated") as string,
   };
 
-  it("a refund is refused, though other gifts could pay for it", async () => {
+  it("a refund made at PayPal is refused, though other gifts could pay for it", async () => {
     const malawi = await programme("MW");
     const spent = await give(1000n, "USD", IN("MW"));
     const other = await give(5000n, "USD");
     await allocateRestricted(ledger.pool, logger);
+    await use(malawi);
     await expect(refund(spent, 1000n, "USD")).rejects.toMatchObject(refused);
     expect(await left(other)).toEqual({ available: 5000n, allocated: 0n });
     expect(await held("unallocated_donations:USD")).toBe(5000n);
-    expect(await fund(malawi)).toBe(1000n);
+    expect(await held(`payout_reserved:${malawi.id}`)).toBe(1000n);
   });
 
-  it("of a gift allocated in part, the rest can go back, and no more", async () => {
+  it("of a gift used in part, the rest can go back, and no more", async () => {
     const malawi = await programme("MW");
     const id = await give(1000n, "USD");
     await byHand(malawi, 600n, "USD");
+    await use(malawi);
     await expect(refund(id, 401n, "USD")).rejects.toMatchObject(refused);
     const refundId = uuidV7();
     await refund(id, 400n, "USD", refundId);
@@ -550,7 +432,7 @@ it("property: whatever happens at once, no cent is lost and no restriction is br
   // Each fund holds what its gifts were worth, one by one.
   for (const p of programmes) {
     const { rows } = await pool.query<{ total: bigint }>(
-      `SELECT coalesce(sum(m.fund_amount), 0)::bigint AS total FROM gift_movements m
+      `SELECT coalesce(sum(m.fund_amount * -sign(m.change)), 0)::bigint AS total FROM gift_movements m
        JOIN allocations a ON a.id = m.allocation_id WHERE a.programme_id = $1`,
       [p.id],
     );

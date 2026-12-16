@@ -17,6 +17,10 @@ const STATUS = {
   programme_conflict: 409,
   /** That money is with a programme, and other gifts do not pay for it (D22). */
   gift_already_allocated: 409,
+  /** Beneficiaries have it, or are about to. Only the reserve can pay this back (ADR-0007). */
+  gift_disbursed: 409,
+  /** A refund is not what was held for it, or not what is left of the gift. */
+  refund_mismatch: 409,
   /** Money cannot come back from a dispute that never took it. */
   dispute_not_booked: 409,
   /** The fund or float does not hold enough (LED-6). */

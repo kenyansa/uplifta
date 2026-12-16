@@ -21,6 +21,7 @@ import { release, reserve, settle } from "./funds.ts";
 import { waitingGifts } from "./gifts.ts";
 import { latestRate, rateById, type RateSnapshot } from "./fx.ts";
 import { post, type Posted } from "./posting.ts";
+import { COVERAGE_SOURCES, giftStatus, holdRefund } from "./refunds.ts";
 
 const currencyCode = z.enum(CURRENCY_CODES as [CurrencyCode, ...CurrencyCode[]]);
 const snakeCase = z.string().regex(/^[a-z][a-z_]*$/);
@@ -55,6 +56,28 @@ const allocation = z.object({
   fx_rate_id: z.string().nullable(),
   reason: z.string().nullable(),
   created_at: z.string(),
+});
+
+const disbursement = z.enum(["not_started", "pending", "disbursed"]);
+const giftBody = z.object({
+  donation_id: z.string(),
+  available: moneyWire,
+  disbursement: disbursement.nullable(),
+  parts: z.array(
+    z.object({
+      allocation_id: z.string(),
+      programme_id: z.string(),
+      country: payoutCountry,
+      amount: moneyWire,
+      fund_amount: moneyWire,
+      disbursement,
+    }),
+  ),
+});
+const holdBody = z.object({
+  refund_id: z.string(),
+  from_gift: moneyWire,
+  from_reserve: moneyWire,
 });
 
 const account = z.object({
@@ -113,6 +136,7 @@ const MOVE_PAYOUT_FUNDS: Access = { services: ["payout-svc"] };
  */
 const ALLOCATE: Access = { users: ["finance_maker", "finance_approver"] };
 const READ_WAITING: Access = { users: ["finance_maker", "finance_approver", "auditor"] };
+const REFUNDS: Access = { services: ["donation-svc"] };
 const OPEN_PROGRAMMES: Access = { services: ["registry-svc"] };
 const READ_BOOKS: Access = {
   users: ["finance_maker", "finance_approver", "auditor"],
@@ -159,7 +183,9 @@ export function registerRoutes(app: App, pool: Pool): void {
         throw new LedgerError("reserved_account", "Use /funds to move reserved payout money.");
       }
       // And this one is always some donor's gift (gifts.ts).
-      if (body.lines.some((line) => line.account.startsWith("unallocated_donations:"))) {
+      if (
+        body.lines.some((line) => /^(unallocated_donations|refund_clearing):/.test(line.account))
+      ) {
         throw new LedgerError("reserved_account", "Gifts are booked from events and /allocations.");
       }
       const { status, body: result } = answer(
@@ -361,6 +387,63 @@ export function registerRoutes(app: App, pool: Pool): void {
         oldest_at: oldestAt.toISOString(),
       })),
     }),
+  );
+
+  // Where a gift is, for the donor who wonders if it can still go back.
+  app.get(
+    "/gifts/:donation_id",
+    {
+      config: { access: REFUNDS },
+      schema: { params: z.object({ donation_id: uuidV7String }), response: { 200: giftBody } },
+    },
+    async (request) => {
+      const { donation_id } = request.params;
+      const status = await giftStatus(pool, donation_id);
+      if (status === undefined) {
+        throw new LedgerError("gift_not_found", `There is no gift ${donation_id}.`);
+      }
+      return {
+        donation_id,
+        available: status.available,
+        disbursement: status.disbursement,
+        parts: status.parts.map((part) => ({
+          allocation_id: part.allocationId,
+          programme_id: part.programmeId,
+          country: part.country,
+          amount: part.amount,
+          fund_amount: part.fundAmount,
+          disbursement: part.disbursement,
+        })),
+      };
+    },
+  );
+
+  // Sets a gift's money aside before the gateway is asked to give it back (ADR-0007).
+  app.post(
+    "/refund-holds",
+    {
+      config: { access: REFUNDS },
+      schema: {
+        body: z.strictObject({
+          refund_id: uuidV7String,
+          donation_id: uuidV7String,
+          amount: positive,
+          coverage_source: z.enum(COVERAGE_SOURCES).nullable().default(null),
+        }),
+        response: { 200: holdBody, 201: holdBody },
+      },
+    },
+    async (request, reply) => {
+      const { refund_id, donation_id, amount, coverage_source } = request.body;
+      const { hold, created } = await holdRefund(
+        pool,
+        { refundId: refund_id, donationId: donation_id, amount, coverage: coverage_source },
+        principalOf(request),
+      );
+      return reply
+        .code(created ? 201 : 200)
+        .send({ refund_id, from_gift: hold.fromGift, from_reserve: hold.fromReserve });
+    },
   );
 
   const byCode = z.object({ code: accountCode });
