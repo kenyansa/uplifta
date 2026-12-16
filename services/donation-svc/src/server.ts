@@ -16,6 +16,7 @@ import type { PaymentGateway } from "./gateway.ts";
 import { httpLedger } from "./ledger.ts";
 import { checkDisputes, startJobs } from "./jobs.ts";
 import { payPal } from "./paypal.ts";
+import { httpRisk } from "./risk.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
   outboxMigrations,
@@ -82,12 +83,20 @@ export async function start(telemetry: Telemetry): Promise<void> {
   const gateways = { paypal: payPalFrom(process.env), daraja: darajaFrom(process.env) };
   const refundWindowHours = refundWindowFrom(process.env);
   const sealer = sealerFrom("DONATION_SEALING_KEY", "receipt-email");
+  const fingerprints = sealerFrom("DONATION_SEALING_KEY", "fingerprint");
   const payPalClientId = process.env["PAYPAL_CLIENT_ID"]?.trim() ?? "";
   const tokens = serviceTokens("donation-svc");
-  const ledgerUrl = process.env["LEDGER_SVC_URL"]?.trim() ?? "";
+  const urlOf = (variable: string, local: string) => {
+    const url = process.env[variable]?.trim() ?? "";
+    return url === "" ? local : url;
+  };
   const ledger = httpLedger({
-    baseUrl: ledgerUrl === "" ? "http://127.0.0.1:4002" : ledgerUrl,
+    baseUrl: urlOf("LEDGER_SVC_URL", "http://127.0.0.1:4002"),
     token: () => tokens.for("ledger-svc"),
+  });
+  const risk = httpRisk({
+    baseUrl: urlOf("RISK_SVC_URL", "http://127.0.0.1:4003"),
+    token: () => tokens.for("risk-svc"),
   });
   await runService({
     ...config,
@@ -108,7 +117,16 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
-      const engine = { pool, gateways, logger, ledger, sealer, refundWindowHours };
+      const engine = {
+        pool,
+        gateways,
+        logger,
+        ledger,
+        sealer,
+        risk,
+        fingerprints,
+        refundWindowHours,
+      };
       const jobs = startJobs(engine);
       onShutdown("payment jobs", () => jobs.stop());
       const disputes = startDaily(DISPUTES_HOUR_UTC, async () => {

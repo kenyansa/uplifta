@@ -3,7 +3,7 @@
 Takes gifts (spec §6). Runs on port 4001 with its own database, `donation_svc`. Cards go through PayPal, gifts in KES through M-Pesa (Safaricom's Daraja), both in their sandboxes. `src/gateway.ts` says what a payment gateway must do.
 
 ```sh
-npm run dev -w @uplifta/donation-svc   # needs `npm run infra:up`, PayPal's and Daraja's keys in .env, and ledger-svc for refunds
+npm run dev -w @uplifta/donation-svc   # needs `npm run infra:up`, PayPal's and Daraja's keys in .env, and ledger-svc for refunds and risk-svc
 npm test -- --project donation-svc     # needs Docker; both gateways are stand-ins
 npm run test:paypal                    # the same gifts in PayPal's real sandbox
 npm run test:daraja                    # an M-Pesa prompt in Safaricom's real sandbox
@@ -44,6 +44,18 @@ It differs from a card gift in four ways:
 - **The callback decides**, because it knows the amount and the receipt, and the status query does not. It is not signed, so every gift has its own callback address with a secret in it. The amount and the payment must be those we asked for.
 - **Safaricom's id for a payment ends with the donor's phone number.** It is stored encrypted, and events carry another id.
 - **No monthly gifts**, because each payment needs the PIN, and **no refunds from here yet**: those need the reversal API and its operator credentials (PLAN 2.7).
+
+## Is it safe to take?
+
+We ask `risk-svc` twice (spec §6.3): when a gift is made, before the payment provider hears of it; and at each `confirm`, when the card or phone is known but no money has moved. Its answer can let the gift go on, have the donor's bank check the card's owner (3-D Secure whatever the amount), or end the gift as `not_accepted`.
+
+- **It gets keyed hashes** of the donor's network, email, and card or phone, made with `DONATION_SEALING_KEY`. PayPal gives no id for a card, so ours is its first six digits, last four and expiry (D21). Hashes are deleted here once there is an answer.
+- **From about 1,000 dollars a gift needs the donor's name**, for the sanctions list (`src/limits.ts`). The name goes to `risk-svc` and is stored nowhere.
+- **If `risk-svc` does not answer**, a smaller gift goes ahead and is asked about later; a large one waits (§5.7). A late "block" does not undo a payment: a risk analyst sees it, and finance can refund it.
+- **Declined payments are announced** as `donation.payment_declined`, so that card testing shows.
+- Monthly charges of a saved card are not asked about again.
+
+`RISK_SVC_URL` says where it is (`http://127.0.0.1:4003`).
 
 ## Giving a gift back
 

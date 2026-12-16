@@ -4,12 +4,13 @@
 //
 // Nothing here believes a browser, and webhooks are only a reason to look,
 // unless they know more than the gateway can be asked (M-Pesa). What happened
-// is applied by `sync`, under a lock on the gift. So it does not matter which news comes first, twice, or
-// not at all.
+// is applied by `sync`, under a lock on the gift. So it does not matter which news
+// comes first, twice, or not at all.
 import { recordAudit } from "@uplifta/audit-client";
 import {
   DonationDisputeClosedV1,
   DonationDisputedV1,
+  DonationPaymentDeclinedV1,
   DonationRefundFailedV1,
   DonationRefundedV1,
   DonationSucceededV3,
@@ -45,6 +46,8 @@ import {
 import { LedgerRefusal, LedgerUnclear, type CoverageSource, type Ledger } from "./ledger.ts";
 import { monthlyGiftPaid, monthlyGiftUnpaid, startMonthlyGift } from "./monthly.ts";
 import { decide } from "./refunds.ts";
+import type { Risk } from "./risk.ts";
+import { NOT_ACCEPTED, planScreening, screenGift, screenPayer } from "./screening.ts";
 
 const PRODUCER = "donation-svc";
 
@@ -292,6 +295,10 @@ export interface NewGift {
   gateway: GatewayName;
   /** Where the receipt goes, if the donor wants one. */
   receiptEmail: string | null;
+  /** For the sanctions list. Asked of large givers only, and not stored. */
+  donorName: string | null;
+  /** A keyed hash of where the request came from. */
+  network: string | null;
   requestKey: string;
   requestHash: string;
 }
@@ -323,6 +330,9 @@ export interface Engine {
   ledger: Ledger;
   /** For donors' email addresses. */
   sealer: Sealer;
+  risk: Risk;
+  /** For keyed hashes of cards, phones, emails and networks (D21). */
+  fingerprints: Sealer;
   /** How long a donor can take back a gift that no programme has yet. */
   refundWindowHours: number;
 }
@@ -365,6 +375,7 @@ export async function createDonation(engine: Engine, gift: NewGift): Promise<Don
     }
     const created = await locked(client, id);
     await audit(client, "donation.created", null, created, actor);
+    await planScreening(client, id, "gift", gift.network);
     return created;
   });
   if (donation.requestHash !== gift.requestHash) {
@@ -376,10 +387,13 @@ export async function createDonation(engine: Engine, gift: NewGift): Promise<Don
   }
   if (donation.status !== "created") return donation;
 
+  const verdict = await screenGift(engine, donation, "gift", { name: gift.donorName ?? undefined });
+  if (verdict === "block") return fail(pool, donation, NOT_ACCEPTED);
   const { reference } = await gateway.createIntent({
     donationId: donation.id,
     amount: donation.amount,
     saveCard: donation.schedule === "monthly",
+    verifyCard: verdict === "verify",
   });
   const ready = await withTransaction(pool, (client) =>
     move(client, donation, "requires_action", actor, {
@@ -390,7 +404,7 @@ export async function createDonation(engine: Engine, gift: NewGift): Promise<Don
   return ready ?? (await reload(pool, donation.id));
 }
 
-async function reload(db: Queryable, id: string): Promise<Donation> {
+export async function reload(db: Queryable, id: string): Promise<Donation> {
   const donation = await findDonation(db, "id", id);
   if (donation === undefined) throw new Error(`donation ${id} is gone`);
   return donation;
@@ -404,13 +418,15 @@ export async function confirmDonation(
   engine: Engine,
   donation: Donation,
   actor: Actor,
-  phone?: string,
+  { phone, network }: { phone?: string | undefined; network: string | null },
 ): Promise<Donation> {
   if (donation.status !== "requires_action") return donation;
   // Only one request gets past this, so a double click pays once.
-  const processing = await withTransaction(engine.pool, (client) =>
-    move(client, donation, "processing", actor, { checkIn: CONFIRMING_S }),
-  );
+  const processing = await withTransaction(engine.pool, async (client) => {
+    const after = await move(client, donation, "processing", actor, { checkIn: CONFIRMING_S });
+    if (after !== undefined) await planScreening(client, donation.id, "payment", network);
+    return after;
+  });
   if (processing === undefined) return reload(engine.pool, donation.id);
   return takePayment(engine, processing, phone);
 }
@@ -440,10 +456,12 @@ async function takePayment(engine: Engine, donation: Donation, phone?: string): 
       reference: donation.order ?? undefined,
       savedCard,
       phone,
+      screen: screenPayer(engine, donation),
     });
   } catch (error) {
-    if (error instanceof GatewayRefusal) answer = { outcome: "refused", code: error.code } as const;
-    else if (error instanceof GatewayUnclear) {
+    if (error instanceof GatewayRefusal) {
+      answer = { outcome: "refused", code: error.code, declined: false } as const;
+    } else if (error instanceof GatewayUnclear) {
       // It may have gone through. It stays `processing` until we know.
       logger.warn({ err: error, donation_id: donation.id }, "payment outcome unknown");
       return donation;
@@ -460,24 +478,34 @@ async function takePayment(engine: Engine, donation: Donation, phone?: string): 
       );
       return donation;
     case "refused":
-      return fail(pool, donation, answer.code);
+      return fail(pool, donation, answer.code, answer.declined);
     case "not_ready": {
-      const { code } = answer;
-      const back = await withTransaction(pool, (client) =>
-        move(client, donation, "requires_action", ITSELF, {
+      const { code, declined = false } = answer;
+      const back = await withTransaction(pool, async (client) => {
+        const after = await move(client, donation, "requires_action", ITSELF, {
           failureCode: code,
           checkIn: ABANDONED_AFTER_S,
-        }),
-      );
+        });
+        if (after !== undefined && declined) await tellDeclined(client, after, code);
+        return after;
+      });
       return back ?? reload(pool, donation.id);
     }
   }
 }
 
-async function fail(pool: Pool, donation: Donation, failureCode: string): Promise<Donation> {
+async function fail(
+  pool: Pool,
+  donation: Donation,
+  failureCode: string,
+  declined = false,
+): Promise<Donation> {
   const failed = await withTransaction(pool, async (client) => {
     const after = await move(client, donation, "failed", ITSELF, { failureCode });
-    if (after !== undefined) await monthlyGiftUnpaid(client, after);
+    if (after !== undefined) {
+      await monthlyGiftUnpaid(client, after);
+      if (declined) await tellDeclined(client, after, failureCode);
+    }
     return after;
   });
   return failed ?? reload(pool, donation.id);
@@ -489,6 +517,30 @@ const eventFields = (donation: Donation) => ({
   aggregate_id: donation.id,
   aggregate_version: donation.version,
 });
+
+/** Says that a try to pay was turned down, and which one it was. */
+async function tellDeclined(db: Queryable, donation: Donation, code: string): Promise<void> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT id FROM screenings WHERE donation_id = $1 AND stage = 'payment'
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [donation.id],
+  );
+  await enqueue(
+    db,
+    DonationPaymentDeclinedV1,
+    createEvent(DonationPaymentDeclinedV1, {
+      ...eventFields(donation),
+      payload: {
+        donation_id: donation.id,
+        donor_id: donation.donorId,
+        gateway: donation.gateway,
+        amount: donation.amount,
+        screening_id: rows[0]?.id ?? null,
+        failure_code: code,
+      },
+    }),
+  );
+}
 
 const reversalFields = (donation: Donation, reference: string) => ({
   donation_id: donation.id,
@@ -690,14 +742,16 @@ async function applyStatus(
   if (donation.status === "processing") {
     if (payment.state === "pending") return donation;
     if (payment.state === "failed") {
+      const failureCode = payment.failureCode ?? "declined";
       const failed = await move(client, donation, "failed", ITSELF, {
         order: reference,
         payment: payment.reference,
-        failureCode: payment.failureCode ?? "declined",
+        failureCode,
         card,
       });
       if (failed === undefined) throw new Error(`donation ${id} changed under its lock`);
       await monthlyGiftUnpaid(client, failed);
+      await tellDeclined(client, failed, failureCode);
       return failed;
     }
     const { currency } = donation.amount;
@@ -1071,6 +1125,8 @@ export async function advance(engine: Engine, id: string): Promise<void> {
         donationId: id,
         amount: donation.amount,
         saveCard: false,
+        // The donor is not there to answer their bank.
+        verifyCard: false,
       });
       // The card is saved, so there is nothing for the donor to do.
       const processing = await withTransaction(pool, (client) =>

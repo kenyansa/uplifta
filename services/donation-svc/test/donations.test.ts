@@ -105,7 +105,7 @@ describe("a card gift", () => {
     expect(await kinds(id)).toEqual(["donation.succeeded"]);
   });
 
-  it("declined: failed, with a reason, and nothing announced", async () => {
+  it("declined: failed, with a reason, and announced as that", async () => {
     const id = await pay({ name: "CCREJECT-BANK_ERROR" });
     await svc.deliver(paypal.captureWebhook(id));
     expect(await svc.see(id)).toMatchObject({
@@ -113,7 +113,7 @@ describe("a card gift", () => {
       failure_code: "processor_5100",
       receipt_number: null,
     });
-    expect(await kinds(id)).toEqual([]);
+    expect(await kinds(id)).toEqual(["donation.payment_declined"]);
   });
 
   it("with 3-D Secure not passed, no money is taken, and the donor can try again", async () => {

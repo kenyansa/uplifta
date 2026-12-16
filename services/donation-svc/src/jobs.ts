@@ -1,9 +1,10 @@
 // What happens without anybody asking: charging monthly gifts, and finding
 // out about payments whose webhook never came.
 import { setTimeout as sleep } from "node:timers/promises";
-import { advance, sendRefund, syncDispute, type Engine } from "./donations.ts";
+import { advance, reload, sendRefund, syncDispute, type Engine } from "./donations.ts";
 import type { GatewayName } from "./gateway.ts";
 import { nextDueDonation } from "./monthly.ts";
+import { screenLate } from "./screening.ts";
 
 const BATCH = 10;
 /** Waits between looks at one thing: 30 s, then twice as long each time, up to an hour. */
@@ -11,7 +12,10 @@ const NEXT_CHECK = `now() + make_interval(secs => least(30 * 2 ^ least(checks, 1
 /** A paid gift is only checked again for its saved card. If none comes, stop. */
 const CHECKS_WHEN_PAID = 10;
 
-async function claim(engine: Engine, table: "donations" | "refunds"): Promise<string[]> {
+async function claim(
+  engine: Engine,
+  table: "donations" | "refunds" | "screenings",
+): Promise<string[]> {
   // Claiming sets the next check, so a crash or another instance neither
   // loses the work nor does it at the same time.
   const { rows } = await engine.pool.query<{ id: string }>(
@@ -57,6 +61,9 @@ export async function runDue(engine: Engine): Promise<void> {
     await attempt("refund", id, async () => {
       await sendRefund(engine, id);
     });
+  }
+  for (const id of await claim(engine, "screenings")) {
+    await attempt("screening", id, () => screenLate(engine, id, (gift) => reload(pool, gift)));
   }
   await forgetCards(engine);
 }

@@ -23,7 +23,15 @@ interface Order {
   invoice_id: string;
   amount: Amount;
   vault: boolean;
-  card?: { name: string; last_digits: string; shift?: string; challenge?: boolean };
+  verification: string;
+  card?: {
+    name: string;
+    last_digits: string;
+    bin?: string;
+    expiry?: string;
+    shift?: string;
+    challenge?: boolean;
+  };
   token?: string;
   captures: Capture[];
   refunds: { id: string; status: string; amount: Amount; invoice_id?: string }[];
@@ -71,7 +79,10 @@ export async function startFakePayPal() {
     payment_source: order.card && {
       card: {
         brand: "VISA",
+        name: order.card.name,
         last_digits: order.card.last_digits,
+        expiry: order.card.expiry ?? "2030-12",
+        bin_details: { bin: order.card.bin ?? "40055192" },
         ...(order.card.shift === undefined
           ? {}
           : {
@@ -103,6 +114,7 @@ export async function startFakePayPal() {
         invoice_id: unit.invoice_id,
         amount: unit.amount,
         vault: raw.includes("store_in_vault"),
+        verification: /"method":"(\w+)"/.exec(raw)?.[1] ?? "",
         captures: [],
         refunds: [],
       };
@@ -248,10 +260,7 @@ export async function startFakePayPal() {
     orders,
     find,
     /** What PayPal's card fields do in the donor's browser. */
-    enterCard(
-      donationId: string,
-      card: { name?: string; shift?: string; challenge?: boolean } = {},
-    ) {
+    enterCard(donationId: string, card: Partial<NonNullable<Order["card"]>> = {}) {
       find(donationId).card = { name: "Test Donor", last_digits: "0004", ...card };
     },
     /** The webhook for what has become of a gift. */

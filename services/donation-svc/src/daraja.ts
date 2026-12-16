@@ -230,13 +230,15 @@ export function daraja(options: DarajaOptions): PaymentGateway {
       return Promise.resolve({ reference: undefined });
     },
 
-    async confirm({ donationId, amount, reference, phone }): Promise<Confirmation> {
+    async confirm({ donationId, amount, reference, phone, screen }): Promise<Confirmation> {
       if (reference !== undefined) return { outcome: "accepted" };
       const shillings = wholeShillings(amount);
       if (shillings === undefined) return { outcome: "refused", code: "not_whole_shillings" };
       if (phone === undefined) return { outcome: "not_ready", code: "phone_required" };
       if (normalPhone(phone) !== TEST_PHONE)
         return { outcome: "not_ready", code: "test_phone_only" };
+      const stop = await screen({ instrument: `phone:${normalPhone(phone)}` });
+      if (stop !== undefined) return stop;
       let token: string;
       try {
         token = await accessToken();

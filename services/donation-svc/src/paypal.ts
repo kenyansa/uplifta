@@ -65,8 +65,11 @@ const order = z.object({
     .object({
       card: z
         .object({
+          name: z.string().optional(),
           brand: z.string().optional(),
           last_digits: z.string().optional(),
+          expiry: z.string().optional(),
+          bin_details: z.object({ bin: z.string().optional() }).optional(),
           attributes: z
             .object({ vault: z.object({ id: z.string().optional() }).optional() })
             .optional(),
@@ -137,6 +140,22 @@ const codeOf = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .slice(0, 60);
+
+/**
+ * PayPal gives no id for a card, so this is ours (D21): the first six digits,
+ * the last four and the expiry date. Only its keyed hash is ever kept.
+ */
+const instrumentOf = (card: {
+  last_digits?: string | undefined;
+  expiry?: string | undefined;
+  bin_details?: { bin?: string | undefined } | undefined;
+}) =>
+  [
+    "card",
+    (card.bin_details?.bin ?? "").slice(0, 6),
+    card.last_digits ?? "",
+    card.expiry ?? "",
+  ].join(":");
 
 /** A state PayPal has added since: nobody may guess what it means for the money. */
 function known<T>(states: Record<string, T>, state: string, what: string): T {
@@ -258,7 +277,7 @@ export function payPal(options: PayPalOptions): PaymentGateway {
     // It takes about ten seconds in the sandbox.
     askAfterS: 8,
 
-    async createIntent({ donationId, amount: gift, saveCard }) {
+    async createIntent({ donationId, amount: gift, saveCard, verifyCard }) {
       const body = JSON.stringify({
         intent: "CAPTURE",
         purchase_units: [
@@ -272,7 +291,7 @@ export function payPal(options: PayPalOptions): PaymentGateway {
         payment_source: {
           card: {
             attributes: {
-              verification: { method: "SCA_WHEN_REQUIRED" },
+              verification: { method: verifyCard ? "SCA_ALWAYS" : "SCA_WHEN_REQUIRED" },
               ...(saveCard ? { vault: { store_in_vault: "ON_SUCCESS" } } : {}),
             },
             ...(saveCard
@@ -291,7 +310,7 @@ export function payPal(options: PayPalOptions): PaymentGateway {
       return { reference: id };
     },
 
-    async confirm({ donationId, reference, savedCard }): Promise<Confirmation> {
+    async confirm({ donationId, reference, savedCard, screen }): Promise<Confirmation> {
       if (reference === undefined) throw new Error(`donation ${donationId} has no PayPal order`);
       if (savedCard === undefined) {
         const { status, payment_source } = await getOrder(reference);
@@ -299,7 +318,7 @@ export function payPal(options: PayPalOptions): PaymentGateway {
         if (status === "COMPLETED") return { outcome: "accepted" };
         const result = payment_source?.card?.authentication_result;
         if (result !== undefined && !mayCharge(result)) {
-          return { outcome: "not_ready", code: "authentication_failed" };
+          return { outcome: "not_ready", code: "authentication_failed", declined: true };
         }
         // PayPal takes the money even while its 3-D Secure question is still
         // open, so whoever holds a stolen card could skip it by coming here
@@ -307,6 +326,9 @@ export function payPal(options: PayPalOptions): PaymentGateway {
         if (result === undefined && status !== "APPROVED") {
           return { outcome: "not_ready", code: "not_approved" };
         }
+        const card = payment_source?.card ?? {};
+        const stop = await screen({ instrument: instrumentOf(card), name: card.name });
+        if (stop !== undefined) return stop;
       }
       const body =
         savedCard === undefined
@@ -336,7 +358,11 @@ export function payPal(options: PayPalOptions): PaymentGateway {
         if (code === "duplicate_invoice_id") {
           throw new GatewayUnclear("PayPal has a payment for this gift under another order");
         }
-        return { outcome: savedCard === undefined ? "not_ready" : "refused", code };
+        return {
+          outcome: savedCard === undefined ? "not_ready" : "refused",
+          code,
+          declined: code !== "order_not_approved",
+        };
       }
     },
 

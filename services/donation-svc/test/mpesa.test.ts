@@ -113,7 +113,7 @@ describe("an M-Pesa gift", () => {
     safaricom.donorAnswers(id, code);
     expect(await svc.deliver(safaricom.callback(id))).toBe(200);
     expect(await svc.see(id)).toMatchObject({ status: "failed", failure_code });
-    expect(await kinds(id)).toEqual([]);
+    expect(await kinds(id)).toEqual(["donation.payment_declined"]);
   });
 });
 

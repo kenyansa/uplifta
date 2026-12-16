@@ -57,7 +57,21 @@ export interface GatewayDispute {
  * - refused: no money moved, and none will.
  */
 export type Confirmation =
-  { outcome: "accepted"; reference?: string } | { outcome: "not_ready" | "refused"; code: string };
+  | { outcome: "accepted"; reference?: string }
+  | {
+      outcome: "not_ready" | "refused";
+      code: string;
+      /** The bank said no to this card. Many of those mean stolen cards (§6.3). */
+      declined?: boolean;
+    };
+
+/** Who is about to pay, as far as the gateway tells us. Never stored or logged. */
+export interface Payer {
+  /** One card or phone, always written the same way. */
+  instrument: string;
+  /** As the donor typed it beside the card. */
+  name?: string | undefined;
+}
 
 /**
  * What a webhook is about. It says where to look; `fetchStatus` says what is
@@ -83,6 +97,8 @@ export interface PaymentGateway {
     amount: Money;
     /** Keep the card for charging it every month. */
     saveCard: boolean;
+    /** Have the bank check that it is the card's owner, whatever the amount. */
+    verifyCard: boolean;
   }): Promise<{ reference: string | undefined }>;
   /** Takes the money: from the card the donor has just entered, a saved one, or a phone. */
   confirm(gift: {
@@ -92,6 +108,11 @@ export interface PaymentGateway {
     savedCard?: string | undefined;
     /** As the donor typed it. Passed on and never stored. */
     phone?: string | undefined;
+    /**
+     * Called when it is known who pays, and before any money moves. What it
+     * returns is the answer; undefined means go on. Not for saved cards.
+     */
+    screen: (payer: Payer) => Promise<Confirmation | undefined>;
   }): Promise<Confirmation>;
   fetchStatus(reference: string): Promise<PaymentStatus>;
   /** Gives the money back. Repeating it with one refundId gives it back once. */

@@ -16,6 +16,7 @@ import {
 } from "../src/ledger.ts";
 import { runDue } from "../src/jobs.ts";
 import { payPal } from "../src/paypal.ts";
+import { RiskUnclear, type RiskOutcome, type RiskQuestion } from "../src/risk.ts";
 import { migrationSets } from "../src/server.ts";
 
 export interface DonationBody {
@@ -61,6 +62,20 @@ function standInLedger() {
   };
 }
 
+/** risk-svc's answers, as a test sets them. The real rules: risk-svc/test. */
+function standInRisk() {
+  return {
+    asked: [] as RiskQuestion[],
+    down: false,
+    decide: (() => "allow") as (question: RiskQuestion) => RiskOutcome,
+    screen(question: RiskQuestion) {
+      if (this.down) return Promise.reject(new RiskUnclear("down"));
+      this.asked.push(question);
+      return Promise.resolve(this.decide(question));
+    },
+  };
+}
+
 /** For tests that do not use it: nobody answers there. */
 const unused = { baseUrl: "http://127.0.0.1:1" };
 
@@ -91,7 +106,18 @@ export async function startDonations(
   });
   const ledger = standInLedger();
   const sealer = createSealer("k".repeat(32), "receipt-email");
-  const engine = { pool, gateways, logger, ledger, sealer, refundWindowHours: 48 };
+  const risk = standInRisk();
+  const fingerprints = createSealer("k".repeat(32), "fingerprint");
+  const engine = {
+    pool,
+    gateways,
+    logger,
+    ledger,
+    sealer,
+    risk,
+    fingerprints,
+    refundWindowHours: 48,
+  };
   const app = buildApp({
     ...engine,
     version: "test",
@@ -119,13 +145,18 @@ export async function startDonations(
     });
     return { status: response.statusCode, body: response.json<DonationBody>() };
   };
-  const give = (who: Parameters<typeof call>[0], gift: object = {}, key: string = randomUUID()) =>
+  const give = (
+    who: Parameters<typeof call>[0],
+    gift: object = {},
+    key: string = randomUUID(),
+    headers: Record<string, string> = {},
+  ) =>
     call(
       who,
       "POST",
       "/donations",
       { amount: { amount_minor: "1200", currency: "GBP" }, ...gift },
-      { "idempotency-key": key },
+      { "idempotency-key": key, ...headers },
     );
   const deliver = async (webhook: {
     headers: Record<string, string>;
@@ -145,7 +176,7 @@ export async function startDonations(
     ).statusCode;
   /** Lets time pass: everything waiting is due now. */
   const later = async () => {
-    for (const table of ["donations", "refunds"]) {
+    for (const table of ["donations", "refunds", "screenings"]) {
       await pool.query(
         `UPDATE ${table} SET check_after = now() - interval '1 s' WHERE check_after IS NOT NULL`,
       );
@@ -170,6 +201,7 @@ export async function startDonations(
     pool,
     engine,
     ledger,
+    risk,
     lines,
     call,
     give,
@@ -178,8 +210,11 @@ export async function startDonations(
     eventsOf,
     see: async (donationId: string, who: Parameters<typeof call>[0] = "guest") =>
       (await call(who, "GET", `/donations/${donationId}`)).body,
-    confirm: (donationId: string, who: Parameters<typeof call>[0] = "guest") =>
-      call(who, "POST", `/donations/${donationId}/confirm`),
+    confirm: (
+      donationId: string,
+      who: Parameters<typeof call>[0] = "guest",
+      headers: Record<string, string> = {},
+    ) => call(who, "POST", `/donations/${donationId}/confirm`, undefined, headers),
     close: async () => {
       await app.close();
       await pool.end();

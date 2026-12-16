@@ -1,6 +1,7 @@
 // Giving, as the gateway offers it under /api (services/api-gateway/src/routes.ts).
 import { createHash } from "node:crypto";
-import type { Access, Principal } from "@uplifta/auth";
+import type { IncomingHttpHeaders } from "node:http";
+import { CLIENT_NETWORK, type Access, type Principal } from "@uplifta/auth";
 import { giftRestriction, moneyWire, uuidV7String } from "@uplifta/contracts";
 import { compare, format, money, type CurrencyCode, type Money } from "@uplifta/money";
 import { HttpProblem, principalOf, type App } from "@uplifta/service";
@@ -29,6 +30,7 @@ import {
   type PaymentGateway,
 } from "./gateway.ts";
 import { COVERAGE_SOURCES, LedgerUnclear } from "./ledger.ts";
+import { LIMITS, isLarge } from "./limits.ts";
 import { cancelMonthlyGift, monthlyGiftsOf, type MonthlyGift } from "./monthly.ts";
 
 import {
@@ -39,22 +41,7 @@ import {
   openRequests,
   type RefundRequest,
 } from "./refunds.ts";
-
-/**
- * What a gift may be, in minor units. Less, and the fee eats it; more, and it
- * needs a conversation. KES is paid by M-Pesa, which takes at most 250,000
- * shillings at once; the others by card (D17).
- */
-export const LIMITS: Partial<Record<CurrencyCode, { min: bigint; max: bigint }>> = {
-  USD: { min: 100n, max: 1_000_000n },
-  GBP: { min: 100n, max: 1_000_000n },
-  EUR: { min: 100n, max: 1_000_000n },
-  CAD: { min: 100n, max: 1_000_000n },
-  AUD: { min: 100n, max: 1_000_000n },
-  CHF: { min: 100n, max: 1_000_000n },
-  JPY: { min: 100n, max: 1_500_000n },
-  KES: { min: 1_000n, max: 25_000_000n },
-};
+import { RiskUnclear } from "./risk.ts";
 
 const gatewayFor = (currency: CurrencyCode): GatewayName =>
   currency === "KES" ? "daraja" : "paypal";
@@ -217,6 +204,8 @@ async function whileGatewayAnswers<T>(work: Promise<T>): Promise<T> {
     if (error instanceof GatewayUnclear || error instanceof GatewayRefusal) {
       throw new HttpProblem(503, "payment_provider_unavailable", undefined);
     }
+    // Only a large gift waits for risk-svc.
+    if (error instanceof RiskUnclear) throw new HttpProblem(503, "try_again_later");
     if (error instanceof LedgerUnclear) throw new HttpProblem(503, "ledger_unavailable");
     throw error;
   }
@@ -224,6 +213,11 @@ async function whileGatewayAnswers<T>(work: Promise<T>): Promise<T> {
 
 export function registerRoutes(app: App, engine: Engine, payPalClientId: string): void {
   const { pool, gateways } = engine;
+  /** Where the donor is, as the gateway saw it. Hashed at once, and only the hash is used. */
+  const networkIn = (headers: IncomingHttpHeaders): string | null => {
+    const network = headers[CLIENT_NETWORK];
+    return typeof network === "string" ? engine.fingerprints.index(`network:${network}`) : null;
+  };
 
   // What the website may offer, so that it has no rules of its own.
   app.get(
@@ -238,6 +232,8 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
                 currency: z.string(),
                 min_minor: z.string(),
                 max_minor: z.string(),
+                /** From this amount on a gift needs the donor's name. */
+                name_from_minor: z.string(),
                 method: z.enum(["card", "mpesa"]),
                 monthly: z.boolean(),
               }),
@@ -257,6 +253,7 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
             currency,
             min_minor: limits.min.toString(),
             max_minor: limits.max.toString(),
+            name_from_minor: limits.large.toString(),
             method: gateway.name === "daraja" ? ("mpesa" as const) : ("card" as const),
             monthly: gateway.can.monthly,
           },
@@ -278,14 +275,19 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
           restriction: giftRestriction.default({ kind: "unrestricted" }),
           /** For the receipt. It is never shown again, also not to the donor. */
           receipt_email: z.email().max(254).optional(),
+          /** Large gifts only: looked up in the sanctions list, and not kept. */
+          donor_name: z.string().trim().min(2).max(200).regex(/\p{L}/u).optional(),
         }),
         response: { 201: donationBody },
       },
     },
     async (request, reply) => {
       const donor = donorIn(principalOf(request));
-      const { amount, schedule, restriction, receipt_email } = request.body;
+      const { amount, schedule, restriction, receipt_email, donor_name } = request.body;
       checkAmount(amount);
+      if (isLarge(amount) && donor_name === undefined) {
+        throw new HttpProblem(422, "donor_name_required", "We need a name for a gift this large.");
+      }
       const gateway = gatewayFor(amount.currency);
       if (schedule === "monthly" && !gateways[gateway].can.monthly) {
         throw new HttpProblem(
@@ -311,6 +313,8 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
           restriction,
           gateway,
           receiptEmail: receipt_email ?? null,
+          donorName: donor_name ?? null,
+          network: networkIn(request.headers),
           requestKey: hash(donor?.id ?? "", request.headers["idempotency-key"]),
           requestHash: hash(
             amount.amount.toString(),
@@ -320,6 +324,7 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
             restriction.kind === "country" ? restriction.country : "",
             restriction.kind === "programme" ? restriction.programme_id : "",
             receipt_email === undefined ? "" : engine.sealer.index(receipt_email),
+            donor_name === undefined ? "" : engine.sealer.index(donor_name),
           ),
         }),
       );
@@ -343,7 +348,10 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
       const principal = principalOf(request);
       const donation = visible(await findDonation(pool, "id", request.params.id), principal);
       return show(
-        await confirmDonation(engine, donation, donorIn(principal) ?? ITSELF, request.body?.phone),
+        await confirmDonation(engine, donation, donorIn(principal) ?? ITSELF, {
+          phone: request.body?.phone,
+          network: networkIn(request.headers),
+        }),
       );
     },
   );

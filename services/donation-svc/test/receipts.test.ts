@@ -97,10 +97,18 @@ it("tells the website what may be given, and how", async () => {
         currency: "KES",
         min_minor: "1000",
         max_minor: "25000000",
+        name_from_minor: "13000000",
         method: "mpesa",
         monthly: false,
       },
-      { currency: "JPY", min_minor: "100", max_minor: "1500000", method: "card", monthly: true },
+      {
+        currency: "JPY",
+        min_minor: "100",
+        max_minor: "1500000",
+        name_from_minor: "150000",
+        method: "card",
+        monthly: true,
+      },
     ]),
   );
 });
