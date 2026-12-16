@@ -59,3 +59,24 @@ export const AllocationMadeV1 = defineEvent({
       "the gifts must add up to the allocation",
     ),
 });
+
+/**
+ * A gift has left a programme again because it is being refunded, before any
+ * of it was paid out. The programme is short of `fund_amount` once more.
+ */
+export const AllocationReversedV1 = defineEvent({
+  type: "allocation.reversed",
+  version: 1,
+  topic: "allocation.events",
+  payload: z.strictObject({
+    allocation_id: uuidV7String,
+    programme_id: uuidV7String,
+    country: payoutCountry,
+    donation_id: uuidV7String,
+    refund_id: uuidV7String,
+    amount: given.refine(isPositive, "must be more than zero"),
+    fund_amount: inFund.refine((m) => !isNegative(m), "must not be below zero"),
+    /** The rate it was allocated at: it goes back at the same one. */
+    fx_rate_id: z.string().min(1).max(100).nullable(),
+  }),
+});

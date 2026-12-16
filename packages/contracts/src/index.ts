@@ -29,9 +29,11 @@ export {
 } from "./event.ts";
 export {
   AllocationMadeV1,
+  AllocationReversedV1,
   AuditRecordedV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,
+  DonationRefundFailedV1,
   DonationRefundedV1,
   DonationSucceededV1,
   DonationSucceededV2,

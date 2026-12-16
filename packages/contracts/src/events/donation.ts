@@ -94,6 +94,23 @@ export const DonationRefundedV1 = defineEvent({
   }),
 });
 
+/**
+ * The gateway will not give this refund, so the money the ledger held for it
+ * (ADR-0007) is free again.
+ */
+export const DonationRefundFailedV1 = defineEvent({
+  type: "donation.refund_failed",
+  version: 1,
+  topic: "donation.events",
+  payload: z.strictObject({
+    donation_id: gift.donation_id,
+    donor_id: gift.donor_id,
+    gateway,
+    refund_id: uuidV7String,
+    amount: gift.amount,
+  }),
+});
+
 /** The donor's bank or PayPal questions a gift. Until it is settled, `amount` is not ours to spend. */
 export const DonationDisputedV1 = defineEvent({
   type: "donation.disputed",

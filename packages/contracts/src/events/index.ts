@@ -1,9 +1,10 @@
 import { createRegistry } from "../event.ts";
-import { AllocationMadeV1 } from "./allocation.ts";
+import { AllocationMadeV1, AllocationReversedV1 } from "./allocation.ts";
 import { AuditRecordedV1 } from "./audit.ts";
 import {
   DonationDisputeClosedV1,
   DonationDisputedV1,
+  DonationRefundFailedV1,
   DonationRefundedV1,
   DonationSucceededV1,
   DonationSucceededV2,
@@ -13,9 +14,11 @@ import { LedgerEntryPostedV1 } from "./ledger.ts";
 
 export {
   AllocationMadeV1,
+  AllocationReversedV1,
   AuditRecordedV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,
+  DonationRefundFailedV1,
   DonationRefundedV1,
   DonationSucceededV1,
   DonationSucceededV2,
@@ -29,6 +32,7 @@ export const donationEvents = createRegistry([
   DonationSucceededV2,
   DonationSucceededV3,
   DonationRefundedV1,
+  DonationRefundFailedV1,
   DonationDisputedV1,
   DonationDisputeClosedV1,
 ]);
@@ -39,6 +43,7 @@ export { ledgerLines } from "./ledger.ts";
 export const events = createRegistry([
   ...donationEvents.definitions,
   AllocationMadeV1,
+  AllocationReversedV1,
   LedgerEntryPostedV1,
   AuditRecordedV1,
 ]);
