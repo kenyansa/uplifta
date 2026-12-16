@@ -12,6 +12,7 @@ import {
   createDonation,
   donationsOf,
   findDonation,
+  receiptEmailOf,
   refundDonation,
   sync,
   syncDispute,
@@ -55,6 +56,9 @@ export const LIMITS: Partial<Record<CurrencyCode, { min: bigint; max: bigint }>>
   KES: { min: 1_000n, max: 25_000_000n },
 };
 
+const gatewayFor = (currency: CurrencyCode): GatewayName =>
+  currency === "KES" ? "daraja" : "paypal";
+
 /** Donors, and guests, for whom the gateway speaks. */
 const GIVE: Access = { users: ["donor"], services: ["api-gateway"] };
 const DONORS: Access = { users: ["donor"] };
@@ -64,6 +68,8 @@ const SEE: Access = {
 };
 const REFUND: Access = { users: ["finance_approver"] };
 const READ_REQUESTS: Access = { users: ["finance_maker", "finance_approver", "auditor"] };
+/** The only one who learns a donor's address. */
+const RECEIPTS: Access = { services: ["notify-svc"] };
 const WEBHOOKS: Access = { services: ["api-gateway"] };
 
 const donationBody = z.object({
@@ -216,8 +222,49 @@ async function whileGatewayAnswers<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-export function registerRoutes(app: App, engine: Engine): void {
+export function registerRoutes(app: App, engine: Engine, payPalClientId: string): void {
   const { pool, gateways } = engine;
+
+  // What the website may offer, so that it has no rules of its own.
+  app.get(
+    "/giving-options",
+    {
+      config: { access: GIVE },
+      schema: {
+        response: {
+          200: z.object({
+            currencies: z.array(
+              z.object({
+                currency: z.string(),
+                min_minor: z.string(),
+                max_minor: z.string(),
+                method: z.enum(["card", "mpesa"]),
+                monthly: z.boolean(),
+              }),
+            ),
+            paypal_client_id: z.string(),
+          }),
+        },
+      },
+    },
+    () => ({
+      currencies: (Object.keys(LIMITS) as CurrencyCode[]).flatMap((currency) => {
+        const limits = LIMITS[currency];
+        if (limits === undefined) return [];
+        const gateway = gateways[gatewayFor(currency)];
+        return [
+          {
+            currency,
+            min_minor: limits.min.toString(),
+            max_minor: limits.max.toString(),
+            method: gateway.name === "daraja" ? ("mpesa" as const) : ("card" as const),
+            monthly: gateway.can.monthly,
+          },
+        ];
+      }),
+      paypal_client_id: payPalClientId,
+    }),
+  );
 
   app.post(
     "/donations",
@@ -229,15 +276,17 @@ export function registerRoutes(app: App, engine: Engine): void {
           amount: moneyWire,
           schedule: z.enum(["one_off", "monthly"]).default("one_off"),
           restriction: giftRestriction.default({ kind: "unrestricted" }),
+          /** For the receipt. It is never shown again, also not to the donor. */
+          receipt_email: z.email().max(254).optional(),
         }),
         response: { 201: donationBody },
       },
     },
     async (request, reply) => {
       const donor = donorIn(principalOf(request));
-      const { amount, schedule, restriction } = request.body;
+      const { amount, schedule, restriction, receipt_email } = request.body;
       checkAmount(amount);
-      const gateway: GatewayName = amount.currency === "KES" ? "daraja" : "paypal";
+      const gateway = gatewayFor(amount.currency);
       if (schedule === "monthly" && !gateways[gateway].can.monthly) {
         throw new HttpProblem(
           422,
@@ -261,6 +310,7 @@ export function registerRoutes(app: App, engine: Engine): void {
           schedule,
           restriction,
           gateway,
+          receiptEmail: receipt_email ?? null,
           requestKey: hash(donor?.id ?? "", request.headers["idempotency-key"]),
           requestHash: hash(
             amount.amount.toString(),
@@ -269,6 +319,7 @@ export function registerRoutes(app: App, engine: Engine): void {
             restriction.kind,
             restriction.kind === "country" ? restriction.country : "",
             restriction.kind === "programme" ? restriction.programme_id : "",
+            receipt_email === undefined ? "" : engine.sealer.index(receipt_email),
           ),
         }),
       );
@@ -302,6 +353,22 @@ export function registerRoutes(app: App, engine: Engine): void {
     { config: { access: SEE }, schema: { params: byId, response: { 200: donationBody } } },
     async (request) =>
       show(visible(await findDonation(pool, "id", request.params.id), principalOf(request))),
+  );
+
+  app.get(
+    "/donations/:id/receipt",
+    {
+      config: { access: RECEIPTS },
+      schema: {
+        params: byId,
+        response: { 200: z.object({ donation: donationBody, email: z.string().nullable() }) },
+      },
+    },
+    async (request) => {
+      const donation = await findDonation(pool, "id", request.params.id);
+      if (donation === undefined) throw new HttpProblem(404, "not_found");
+      return { donation: show(donation), email: await receiptEmailOf(engine, donation.id) };
+    },
   );
 
   app.get(

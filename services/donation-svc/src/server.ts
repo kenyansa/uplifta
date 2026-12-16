@@ -4,6 +4,7 @@ import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import {
   authenticatorFor,
   runService,
+  sealerFrom,
   serviceConfig,
   serviceTokens,
   startDaily,
@@ -80,6 +81,8 @@ export async function start(telemetry: Telemetry): Promise<void> {
   const authenticate = authenticatorFor(config);
   const gateways = { paypal: payPalFrom(process.env), daraja: darajaFrom(process.env) };
   const refundWindowHours = refundWindowFrom(process.env);
+  const sealer = sealerFrom("DONATION_SEALING_KEY", "receipt-email");
+  const payPalClientId = process.env["PAYPAL_CLIENT_ID"]?.trim() ?? "";
   const tokens = serviceTokens("donation-svc");
   const ledgerUrl = process.env["LEDGER_SVC_URL"]?.trim() ?? "";
   const ledger = httpLedger({
@@ -105,7 +108,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       relay.start();
       onShutdown("outbox relay", () => relay.stop());
 
-      const engine = { pool, gateways, logger, ledger, refundWindowHours };
+      const engine = { pool, gateways, logger, ledger, sealer, refundWindowHours };
       const jobs = startJobs(engine);
       onShutdown("payment jobs", () => jobs.stop());
       const disputes = startDaily(DISPUTES_HOUR_UTC, async () => {
@@ -114,7 +117,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         });
       });
       onShutdown("dispute check", () => disputes.stop());
-      return buildApp({ ...engine, version: config.version, authenticate });
+      return buildApp({ ...engine, payPalClientId, version: config.version, authenticate });
     },
   });
 }

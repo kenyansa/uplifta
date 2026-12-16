@@ -3,6 +3,7 @@ import { createTestAuth } from "@uplifta/auth/testing";
 import { donationEvents, type EventOf } from "@uplifta/contracts";
 import { createPool, migrate } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
+import { createSealer } from "@uplifta/service";
 import { createTestDatabase } from "@uplifta/test-utils";
 import { buildApp } from "../src/app.ts";
 import { daraja } from "../src/daraja.ts";
@@ -89,10 +90,12 @@ export async function startDonations(
     destination: { write: (line: string) => lines.push(line) },
   });
   const ledger = standInLedger();
-  const engine = { pool, gateways, logger, ledger, refundWindowHours: 48 };
+  const sealer = createSealer("k".repeat(32), "receipt-email");
+  const engine = { pool, gateways, logger, ledger, sealer, refundWindowHours: 48 };
   const app = buildApp({
     ...engine,
     version: "test",
+    payPalClientId: "client-id",
     authenticate: auth.authenticatorOf("donation-svc"),
   });
 

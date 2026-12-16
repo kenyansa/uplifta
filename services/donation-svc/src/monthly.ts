@@ -142,8 +142,9 @@ export async function startMonthlyGift(
   const id = uuidV7();
   await db.query(
     `INSERT INTO monthly_gifts (id, donor_id, amount, currency, restriction, gateway, card_token,
-                                card_brand, card_last4, started_on, period)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, current_date, current_date)`,
+                                card_brand, card_last4, started_on, period, receipt_email)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, current_date, current_date,
+             (SELECT receipt_email FROM donations WHERE id = $10))`,
     [
       id,
       donation.donorId,
@@ -154,6 +155,7 @@ export async function startMonthlyGift(
       card.token,
       card.brand,
       card.last4,
+      donation.id,
     ],
   );
   await db.query(
@@ -244,9 +246,11 @@ export async function nextDueDonation(pool: Pool): Promise<string | undefined> {
       const donationId = uuidV7();
       const { rowCount } = await client.query(
         `INSERT INTO donations (id, donor_id, amount, currency, schedule, restriction, gateway,
-                              card_brand, card_last4, monthly_gift_id, period, check_after)
+                              card_brand, card_last4, monthly_gift_id, period, receipt_email,
+                              check_after)
        SELECT $2, donor_id, amount, currency, 'monthly', restriction, gateway,
-              card_brand, card_last4, id, period, now() + interval '2 minutes'
+              card_brand, card_last4, id, period, receipt_email,
+              now() + interval '2 minutes'
        FROM monthly_gifts WHERE id = $1
        ON CONFLICT DO NOTHING`,
         [giftId, donationId],

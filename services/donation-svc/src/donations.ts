@@ -31,7 +31,7 @@ import {
   type Money,
 } from "@uplifta/money";
 import { enqueue } from "@uplifta/outbox";
-import { HttpProblem } from "@uplifta/service";
+import { HttpProblem, type Sealer } from "@uplifta/service";
 import type { z } from "zod";
 import {
   GatewayRefusal,
@@ -290,8 +290,20 @@ export interface NewGift {
   schedule: Donation["schedule"];
   restriction: Restriction;
   gateway: GatewayName;
+  /** Where the receipt goes, if the donor wants one. */
+  receiptEmail: string | null;
   requestKey: string;
   requestHash: string;
+}
+
+/** Where a gift's receipt goes; null if the donor gave no address. */
+export async function receiptEmailOf(engine: Engine, id: string): Promise<string | null> {
+  const { rows } = await engine.pool.query<{ receipt_email: string | null }>(
+    "SELECT receipt_email FROM donations WHERE id = $1",
+    [id],
+  );
+  const sealed = rows[0]?.receipt_email ?? null;
+  return sealed === null ? null : engine.sealer.open(sealed);
 }
 
 /** A donor's row, made at their first gift. Guests get one per gift. */
@@ -309,6 +321,8 @@ export interface Engine {
   gateways: Readonly<Record<GatewayName, PaymentGateway>>;
   logger: Logger;
   ledger: Ledger;
+  /** For donors' email addresses. */
+  sealer: Sealer;
   /** How long a donor can take back a gift that no programme has yet. */
   refundWindowHours: number;
 }
@@ -328,8 +342,8 @@ export async function createDonation(engine: Engine, gift: NewGift): Promise<Don
     const donorId = await donorFor(client, gift.donor?.id ?? null);
     const { rowCount } = await client.query(
       `INSERT INTO donations (id, donor_id, amount, currency, schedule, restriction, gateway,
-                              request_key, request_hash, check_after)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, now() + interval '1 hour')
+                              request_key, request_hash, receipt_email, check_after)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, now() + interval '1 hour')
        ON CONFLICT (request_key) DO NOTHING`,
       [
         id,
@@ -341,6 +355,7 @@ export async function createDonation(engine: Engine, gift: NewGift): Promise<Don
         gateway.name,
         gift.requestKey,
         gift.requestHash,
+        gift.receiptEmail === null ? null : engine.sealer.seal(gift.receiptEmail),
       ],
     );
     if (rowCount === 0) {
