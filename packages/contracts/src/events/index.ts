@@ -1,4 +1,5 @@
 import { createRegistry } from "../event.ts";
+import { AllocationMadeV1 } from "./allocation.ts";
 import { AuditRecordedV1 } from "./audit.ts";
 import {
   DonationDisputeClosedV1,
@@ -11,6 +12,7 @@ import {
 import { LedgerEntryPostedV1 } from "./ledger.ts";
 
 export {
+  AllocationMadeV1,
   AuditRecordedV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,
@@ -36,6 +38,7 @@ export { ledgerLines } from "./ledger.ts";
 /** Every event Uplifta knows. Add a definition here when it is created. */
 export const events = createRegistry([
   ...donationEvents.definitions,
+  AllocationMadeV1,
   LedgerEntryPostedV1,
   AuditRecordedV1,
 ]);

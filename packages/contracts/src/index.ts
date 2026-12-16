@@ -28,6 +28,7 @@ export {
   type WireEventOf,
 } from "./event.ts";
 export {
+  AllocationMadeV1,
   AuditRecordedV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,

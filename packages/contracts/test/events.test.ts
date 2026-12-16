@@ -134,6 +134,7 @@ describe("the event registry", () => {
       ["donation.refunded", 1, "donation.events"],
       ["donation.disputed", 1, "donation.events"],
       ["donation.dispute_closed", 1, "donation.events"],
+      ["allocation.made", 1, "allocation.events"],
       ["ledger.entry.posted", 1, "ledger.entries"],
       ["audit.recorded", 1, "audit.events"],
     ]);
