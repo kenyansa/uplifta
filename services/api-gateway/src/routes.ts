@@ -69,6 +69,31 @@ export const ROUTES: readonly ProxyRoute[] = [
   },
   {
     method: "GET",
+    path: "/api/donations/:id/refund-request",
+    service: "donation-svc",
+    upstream: "/donations/:id/refund-request",
+  },
+  {
+    method: "POST",
+    path: "/api/donations/:id/refund-request",
+    service: "donation-svc",
+    upstream: "/donations/:id/refund-request",
+    timeoutMs: PAYMENT_TIMEOUT_MS,
+  },
+  {
+    method: "GET",
+    path: "/api/refund-requests",
+    service: "donation-svc",
+    upstream: "/refund-requests",
+  },
+  {
+    method: "POST",
+    path: "/api/refund-requests/:id/decline",
+    service: "donation-svc",
+    upstream: "/refund-requests/:id/decline",
+  },
+  {
+    method: "GET",
     path: "/api/monthly-gifts",
     service: "donation-svc",
     upstream: "/monthly-gifts",
