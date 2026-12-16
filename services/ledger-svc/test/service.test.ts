@@ -63,7 +63,7 @@ it("books a posting over HTTP, sends its event to Kafka, and stops cleanly", asy
         posting_kind: "received",
         lines: [
           { account: "gateway_receivable:JPY", side: "debit", amount: wire(1000, "JPY") },
-          { account: "unallocated_donations:JPY", side: "credit", amount: wire(1000, "JPY") },
+          { account: "fx_gain_loss", side: "credit", amount: wire(1000, "JPY") },
         ],
       }),
     });

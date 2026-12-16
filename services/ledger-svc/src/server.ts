@@ -5,6 +5,7 @@ import { createKafkaConsumer, inboxMigrations } from "@uplifta/inbox";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
+import { startAllocator } from "./allocations.ts";
 import { buildApp } from "./app.ts";
 import { LEDGER } from "./audit.ts";
 import { CHART, openAccounts } from "./chart.ts";
@@ -69,6 +70,9 @@ export async function start(telemetry: Telemetry): Promise<void> {
       });
       onShutdown("kafka consumer", () => consumer.stop());
       await consumer.start();
+
+      const allocator = startAllocator(pool, logger);
+      onShutdown("allocator", () => allocator.stop());
 
       const app = buildApp({ version: config.version, logger, pool, authenticate });
       const nightly = startDaily(

@@ -1,15 +1,24 @@
 // The ledger's HTTP API. Only services change the books, each through its own
 // endpoints; finance and auditors read them.
 import type { Access } from "@uplifta/auth";
-import { accountCode, ledgerLines, moneyWire, uuidV7String } from "@uplifta/contracts";
+import {
+  accountCode,
+  giftRestriction,
+  ledgerLines,
+  moneyWire,
+  payoutCountry,
+  uuidV7String,
+} from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
 import { CURRENCY_CODES, isPositive, type CurrencyCode } from "@uplifta/money";
 import { principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import { getAccount, getStatement } from "./accounts.ts";
-import { openAccounts, programmeAccounts } from "./chart.ts";
+import { allocate, openProgramme } from "./allocations.ts";
+import { programmeAccounts } from "./chart.ts";
 import { LedgerError } from "./errors.ts";
 import { release, reserve, settle } from "./funds.ts";
+import { waitingGifts } from "./gifts.ts";
 import { latestRate, rateById, type RateSnapshot } from "./fx.ts";
 import { post, type Posted } from "./posting.ts";
 
@@ -36,6 +45,16 @@ const entry = z.object({
   fx_rate_id: z.string().nullable(),
   posted_at: z.string(),
   lines: z.array(z.object({ account: z.string(), side, amount: moneyWire })),
+});
+
+const allocation = z.object({
+  allocation_id: z.string(),
+  programme_id: z.string(),
+  amount: moneyWire,
+  fund_amount: moneyWire,
+  fx_rate_id: z.string().nullable(),
+  reason: z.string().nullable(),
+  created_at: z.string(),
 });
 
 const account = z.object({
@@ -88,6 +107,12 @@ const cursor = z
 /** Corrections and bank movements. Gifts arrive as events, payouts through /funds. */
 const POST_ENTRIES: Access = { services: ["recon-svc"] };
 const MOVE_PAYOUT_FUNDS: Access = { services: ["payout-svc"] };
+/**
+ * Gifts to programmes. One person may do it: the money stays with us, the
+ * donors' restrictions hold, and paying it out takes two (§5.4).
+ */
+const ALLOCATE: Access = { users: ["finance_maker", "finance_approver"] };
+const READ_WAITING: Access = { users: ["finance_maker", "finance_approver", "auditor"] };
 const OPEN_PROGRAMMES: Access = { services: ["registry-svc"] };
 const READ_BOOKS: Access = {
   users: ["finance_maker", "finance_approver", "auditor"],
@@ -132,6 +157,10 @@ export function registerRoutes(app: App, pool: Pool): void {
       // Reserved money moves only through /funds, which ends each attempt once.
       if (body.lines.some((line) => line.account.startsWith("payout_reserved:"))) {
         throw new LedgerError("reserved_account", "Use /funds to move reserved payout money.");
+      }
+      // And this one is always some donor's gift (gifts.ts).
+      if (body.lines.some((line) => line.account.startsWith("unallocated_donations:"))) {
+        throw new LedgerError("reserved_account", "Gifts are booked from events and /allocations.");
       }
       const { status, body: result } = answer(
         await post(
@@ -253,17 +282,85 @@ export function registerRoutes(app: App, pool: Pool): void {
       config: { access: OPEN_PROGRAMMES },
       schema: {
         params: z.object({ programme_id: uuidV7String }),
+        body: z.strictObject({ country: payoutCountry }),
         response: { 200: z.object({ accounts: z.array(account) }) },
       },
     },
     async (request) => {
-      const specs = programmeAccounts(request.params.programme_id);
-      await openAccounts(pool, specs, principalOf(request));
+      const { programme_id: id } = request.params;
+      await openProgramme(pool, { id, country: request.body.country }, principalOf(request));
+      const specs = programmeAccounts(id);
       const accounts = await Promise.all(specs.map((spec) => getAccount(pool, spec.code)));
       return {
         accounts: accounts.map(({ normalSide, ...rest }) => ({ ...rest, normal_side: normalSide })),
       };
     },
+  );
+
+  app.post(
+    "/allocations",
+    {
+      config: { access: ALLOCATE },
+      schema: {
+        body: z.strictObject({
+          allocation_id: uuidV7String,
+          programme_id: uuidV7String,
+          amount: positive,
+          reason: z.string().trim().min(5).max(500),
+        }),
+        response: { 200: allocation, 201: allocation },
+      },
+    },
+    async (request, reply) => {
+      const { body } = request;
+      const { allocation: made, created } = await allocate(
+        pool,
+        {
+          id: body.allocation_id,
+          programmeId: body.programme_id,
+          amount: body.amount,
+          reason: body.reason,
+        },
+        principalOf(request),
+      );
+      return reply.code(created ? 201 : 200).send({
+        allocation_id: made.id,
+        programme_id: made.programmeId,
+        amount: made.amount,
+        fund_amount: made.fundAmount,
+        fx_rate_id: made.fxRateId,
+        reason: made.reason,
+        created_at: made.createdAt.toISOString(),
+      });
+    },
+  );
+
+  // What waits for a decision, and where its donors allow it to go.
+  app.get(
+    "/allocations/waiting",
+    {
+      config: { access: READ_WAITING },
+      schema: {
+        response: {
+          200: z.object({
+            waiting: z.array(
+              z.object({
+                restriction: giftRestriction,
+                amount: moneyWire,
+                gifts: z.number(),
+                oldest_at: z.string(),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async () => ({
+      waiting: (await waitingGifts(pool)).map(({ oldestAt, ...rest }) => ({
+        ...rest,
+        oldest_at: oldestAt.toISOString(),
+      })),
+    }),
   );
 
   const byCode = z.object({ code: accountCode });

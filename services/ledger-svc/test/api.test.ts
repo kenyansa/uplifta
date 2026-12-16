@@ -75,17 +75,17 @@ describe("POST /postings", () => {
     posting_kind: "received",
     lines: [
       { account: "gateway_receivable:GBP", side: "debit", amount: wire(amount, "GBP") },
-      { account: "unallocated_donations:GBP", side: "credit", amount: wire(amount, "GBP") },
+      { account: "fx_gain_loss", side: "credit", amount: wire(amount, "GBP") },
     ],
   });
 
   it("books the entry, its balances and its event together", async () => {
-    const before = await balance("unallocated_donations:GBP", "GBP");
+    const before = await balance("fx_gain_loss", "GBP");
     const response = await send("POST", "/postings", gift(uuidV7()));
     expect(response.statusCode).toBe(201);
     const entry = response.json<{ entry_id: string; lines: unknown }>();
     expect(entry).toMatchObject({ source_type: "donation", fx_rate_id: null });
-    expect(await balance("unallocated_donations:GBP", "GBP")).toBe(before + 5000n);
+    expect(await balance("fx_gain_loss", "GBP")).toBe(before + 5000n);
 
     const [event, ...more] = await eventsFor(entry.entry_id);
     expect(more).toEqual([]);
@@ -100,24 +100,24 @@ describe("POST /postings", () => {
   it("answers a repeat with the same entry, and books nothing", async () => {
     const body = gift(uuidV7());
     const first = await send("POST", "/postings", body);
-    const before = await balance("unallocated_donations:GBP", "GBP");
+    const before = await balance("fx_gain_loss", "GBP");
     const again = await send("POST", "/postings", body);
     expect([first.statusCode, again.statusCode]).toEqual([201, 200]);
     expect(again.json()).toEqual(first.json());
-    expect(await balance("unallocated_donations:GBP", "GBP")).toBe(before);
+    expect(await balance("fx_gain_loss", "GBP")).toBe(before);
     expect(await eventsFor(first.json<{ entry_id: string }>().entry_id)).toHaveLength(1);
   });
 
   it("books once when the same posting arrives many times at once", async () => {
     const body = gift(uuidV7());
-    const before = await balance("unallocated_donations:GBP", "GBP");
+    const before = await balance("fx_gain_loss", "GBP");
     const responses = await Promise.all(
       Array.from({ length: 20 }, () => send("POST", "/postings", body)),
     );
     expect(responses.filter((r) => r.statusCode === 201)).toHaveLength(1);
     expect(responses.filter((r) => r.statusCode === 200)).toHaveLength(19);
     expect(new Set(responses.map((r) => r.json<{ entry_id: string }>().entry_id)).size).toBe(1);
-    expect(await balance("unallocated_donations:GBP", "GBP")).toBe(before + 5000n);
+    expect(await balance("fx_gain_loss", "GBP")).toBe(before + 5000n);
   });
 
   it("refuses a different entry under the same key", async () => {
@@ -365,7 +365,7 @@ describe("reserve, settle, release (LED-5)", () => {
 describe("accounts", () => {
   it("opens a programme's accounts, once", async () => {
     const id = uuidV7();
-    const first = await send("PUT", `/programmes/${id}/accounts`);
+    const first = await send("PUT", `/programmes/${id}/accounts`, { country: "MW" });
     expect(first.statusCode).toBe(200);
     expect(first.json()).toEqual({
       accounts: [programmeFund(id), payoutReserved(id)].map((code) => ({
@@ -375,7 +375,9 @@ describe("accounts", () => {
         balances: [wire(0, "USD")],
       })),
     });
-    expect((await send("PUT", `/programmes/${id}/accounts`)).json()).toEqual(first.json());
+    expect((await send("PUT", `/programmes/${id}/accounts`, { country: "MW" })).json()).toEqual(
+      first.json(),
+    );
   });
 
   it("answers 404 for an account that is not open", async () => {

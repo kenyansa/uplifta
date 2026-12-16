@@ -18,6 +18,8 @@ const RULES: Record<string, { users: Role[]; services: ServiceName[] }> = {
   "POST /funds/release": { users: [], services: ["payout-svc"] },
   "POST /funds/settle": { users: [], services: ["payout-svc"] },
   "PUT /programmes/:programme_id/accounts": { users: [], services: ["registry-svc"] },
+  "POST /allocations": { users: ["finance_maker", "finance_approver"], services: [] },
+  "GET /allocations/waiting": { users: FINANCE, services: [] },
   "GET /accounts/:code": { users: FINANCE, services: ["payout-svc", "recon-svc"] },
   "GET /accounts/:code/statement": { users: FINANCE, services: ["payout-svc", "recon-svc"] },
   "GET /fx-rates/latest": { users: FINANCE, services: ["payout-svc"] },
@@ -60,7 +62,7 @@ it("the audit trail names the service that called, not the ledger", async () => 
   };
 
   const programmeId = uuidV7();
-  await send("registry-svc", "PUT", `/programmes/${programmeId}/accounts`);
+  await send("registry-svc", "PUT", `/programmes/${programmeId}/accounts`, { country: "KE" });
   expect(await actorsOf(`programme_fund:${programmeId}`)).toEqual([
     { type: "service", id: "registry-svc" },
   ]);
