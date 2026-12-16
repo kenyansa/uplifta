@@ -201,6 +201,16 @@ describe("testing stolen cards", () => {
     expect(allowed).toHaveLength(LIMITS.unpaidCards - 1);
   });
 
+  it("is not what a few declined gifts of an ordinary size are", async () => {
+    const network_hash = hash("family");
+    for (let n = 0; n <= LIMITS.smallDeclines; n++) {
+      const amount = { amount_minor: "5000", currency: "GBP" };
+      const asked = question({ network_hash, amount });
+      expect((await ask(asked)).outcome).toBe("allow");
+      await hear(declined(asked));
+    }
+  });
+
   it("is also seen on one gift, and one email address, from many networks", async () => {
     for (const shared of [{ donor_id: uuidV7() }, { email_hash: hash("bot@example.org") }]) {
       let last;
@@ -243,6 +253,9 @@ describe("testing stolen cards", () => {
     expect((await asUser("risk_analyst", "POST", lift, { reason })).statusCode).toBe(204);
     expect((await asUser("risk_analyst", "POST", lift, { reason })).statusCode).toBe(404);
 
+    const left = await asUser("auditor", "GET", "/blocks");
+    expect(left.json()).toEqual({ blocks: [] });
+
     const after = [];
     for (let n = 100; n < 110; n++) after.push(await tryCard(n));
     expect(after.filter((outcome) => outcome === "allow")).toHaveLength(LIMITS.smallDeclines);
@@ -273,6 +286,16 @@ describe("velocity", () => {
     const answers = await Promise.all(asked.map(ask));
     expect(answers.filter(({ outcome }) => outcome === "allow")).toHaveLength(limit);
     expect(answers.find(({ outcome }) => outcome === "block")?.rules).toEqual([rule]);
+  });
+
+  it("does not count the tries it blocked, so that waiting always helps", async () => {
+    const fields = { stage: "gift", email_hash: hash("keen@example.org"), instrument_hash: null };
+    for (let n = 0; n < LIMITS.withEmail; n++) await ask(question(fields));
+    // Those were nearly an hour ago. The donor has kept trying ever since.
+    await pool.query("UPDATE screenings SET created_at = created_at - interval '59 minutes'");
+    for (let n = 0; n < 15; n++) expect((await ask(question(fields))).outcome).toBe("block");
+    await pool.query("UPDATE screenings SET created_at = created_at - interval '2 minutes'");
+    expect((await ask(question(fields))).outcome).toBe("allow");
   });
 
   it("is over after an hour", async () => {
