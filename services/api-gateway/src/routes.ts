@@ -17,7 +17,8 @@ export interface ProxyRoute {
   anonymous?: boolean;
   /**
    * A provider's webhook: no user, no Idempotency-Key. The service checks its
-   * signature and recognises repeats. Names the headers to pass on for that.
+   * signature, or the secret in its address, and recognises repeats. Names the
+   * headers to pass on for that.
    */
   webhook?: readonly string[];
   timeoutMs?: number;
@@ -91,6 +92,14 @@ export const ROUTES: readonly ProxyRoute[] = [
       "paypal-transmission-time",
     ],
     timeoutMs: PAYMENT_TIMEOUT_MS,
+  },
+  {
+    // Not signed: the secret in the address is the proof (donation-svc).
+    method: "POST",
+    path: "/api/webhooks/daraja/:id/:secret",
+    service: "donation-svc",
+    upstream: "/webhooks/daraja/:id/:secret",
+    webhook: [],
   },
   {
     method: "GET",
