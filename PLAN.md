@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.2 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.3 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -161,10 +161,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** stored rows contain no readable PII; a caller not on the allow-list is refused; blind-index lookup finds a match without decrypting; key rotation re-wraps data keys.
 - **Notes:** The four proofs pass against a real Vault, and all 21 planted bugs are caught, one of them after correcting a test. How it works, and who may read which field: `services/vault-svc/README.md`. Proven live: after `infra:rotate-key`, `infra:down` and `infra:up`, an older phone number still opens, its key is re-wrapped, and each read is audited. The local Vault now keeps its keys on disk (D25), so **`.env` must be kept**: it holds the unseal key. Which staff roles may read which field was not in the spec and is a first choice. For 2.2: `registry-svc` sends values to `POST /tokens` and stores only the tokens. For 3.3: names have no index, so fuzzy matching of names needs a design, because the registry does not hold them. For 3.7: photos need storage of their own; `vault-svc` takes short texts only. Retention periods per field and the purge job (§5.5) are in no step yet.
 
-### ☐ 2.2 Registry, minimal
+### ☑ 2.2 Registry, minimal
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** `registry-svc` with programmes, cycles, beneficiaries (tokens only) and payout instruments, plus a seed script, so payouts can be built before full KYB in Phase 3.
 - **Prove:** seed creates two programmes (Kenya, Malawi) with approved beneficiaries.
+- **Notes:** Proven live against the real Vault and ledger: `npm run seed:demo` makes both programmes with 30 and 20 approved beneficiaries, and seven in other states that must never be paid; a second run adds nothing. All 20 planted bugs are caught, one after adding to a test. How it works: `services/registry-svc/README.md`. The service has **no way to add a beneficiary or a payout number**, because it would skip the checks of 3.1 and 3.2; only the seed can. For 2.3: `payout-svc` reads `GET /cycles/:id` and its payees, and keeps its own copy. For 2.9: the Malawian beneficiaries' language is Chichewa (`ny`), and messages are planned in English and Swahili only. `npm run dev` now allows more than ten programs at once. Also fixed: `vault-svc` tries its daily upkeep again if Vault is slow at the start.
 
 ### ☐ 2.3 Payout batches with maker-checker
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/07-ledger.md`
@@ -362,3 +363,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-16 | 1.9 | `connect-web`, `signin-svc` and `notify-svc`: giving by card and M-Pesa, sign-in by emailed link, receipts, giving history and monthly gifts, tested in a real browser and with PayPal's real card fields. |
 | 2026-12-16 | 1.10 | `risk-svc`: rules for how often a network, card, phone or address may try, card testing, large first gifts and a mock sanctions list; asked before any money is taken, and every decision audited. |
 | 2026-12-16 | 2.1 | `vault-svc`: beneficiaries' data encrypted with a key per value, wrapped by Vault; lookups without decrypting; reading by field, role and country, always audited. The local Vault keeps its keys on disk (D25). |
+| 2026-12-16 | 2.2 | `registry-svc`: programmes, cycles, and beneficiaries as tokens only; `npm run seed:demo` with a Kenyan and a Malawian programme. `npm test` takes one project at a time. |
