@@ -61,9 +61,11 @@ beforeAll(async () => {
       "url.path": "/lookup/+254712345678",
       "url.query": "name=Jane&otp=991122",
       "url.full": "https://rail.example/v1/pay?msisdn=254712345678&key=abc",
+      "http.url": `http://donation-svc/webhooks/daraja/1/cbs_${"ab12".repeat(16)}`,
       "http.route": "/lookup/:id",
       "http.response.status_code": 200,
     });
+    span.setAttribute("provider.id", "ws_CO_161220260833476708374149");
     span.recordException(new Error("no account for jane@example.org"));
     span.setStatus({ code: SpanStatusCode.ERROR, message: "failed for +254712345678" });
     span.end();
@@ -122,6 +124,13 @@ describe("spans exported over OTLP", () => {
     expect(body).not.toContain("Jane");
     expect(body).not.toContain("key=abc");
     expect(body).toContain("https://rail.example/v1/pay");
+  });
+
+  it("carry no callback secret, nor the phone number at the end of an M-Pesa id", () => {
+    const body = bodies.get("/v1/traces") ?? "";
+    expect(body).toContain("/webhooks/daraja/1/[REDACTED:secret]");
+    expect(body).not.toContain("ab12ab12");
+    expect(body).not.toContain("708374149");
   });
 
   it("keep everything else", () => {

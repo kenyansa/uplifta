@@ -44,6 +44,10 @@ const RULES: Rule[] = [
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, label("secret")],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, (_m, scheme = "") => `${scheme} [REDACTED:secret]`],
   [/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|\bwhsec_[A-Za-z0-9]+/g, label("secret")],
+  // The secret part of a provider's callback address, e.g. /webhooks/daraja/<id>/cbs_...
+  [/\bcbs_[A-Za-z0-9]+/g, label("secret")],
+  // M-Pesa's CheckoutRequestID ends with the payer's phone number.
+  [/\bws_CO_\d+/g, label("phone")],
   // Email
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, label("email")],
   // National IDs with a distinctive shape: Tanzania NIDA (20 digits), Uganda NIN
