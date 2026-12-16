@@ -106,6 +106,15 @@ describe("donation events in the books", () => {
     expect(await balances("GBP")).toEqual({ receivable: 4825n, unallocated: 5000n, fees: 175n });
   });
 
+  it("an M-Pesa gift, whose fee is not known: the gift alone", async () => {
+    await deliver(gift(150_000n, 0n, "KES").succeeded());
+    expect(await balances("KES")).toEqual({
+      receivable: 150_000n,
+      unallocated: 150_000n,
+      fees: 0n,
+    });
+  });
+
   it("a second event for one gift books nothing twice, even with another event id", async () => {
     const g = gift(1200n, 98n, "JPY");
     const first = g.succeeded();
