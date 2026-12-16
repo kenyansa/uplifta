@@ -56,6 +56,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D21 | 2026-12-16 | **Card fingerprint is our own:** a keyed hash of the card's first digits (BIN), last four and expiry, because PayPal supplies none (§5.4, §6.3). Built in step 1.10. |
 | D22 | 2026-12-16 | **A refund or dispute of a gift whose money is already allocated is refused by the ledger** and set aside for a person (`dlq.ledger-svc`). For now; to be revisited. Since D23 only for disputes, and for refunds made in the gateway's dashboard after a payout used the gift. |
 | D23 | 2026-12-16 | **Refunds depend on how far the gift has come** (ADR-0007). Not used for payouts: it goes back, taken from its programme under lock first; donors may do it themselves (48 hours while unallocated). Reserved or paid out: donors get a request for review, finance needs `override_disbursed`, a reason and a `coverage_source`. The ledger holds the money before the gateway is asked. |
+| D24 | 2026-12-16 | **Donors sign in by an emailed link from our own `signin-svc`** (ADR-0008), because Keycloak has none. It can sign in donors only; staff stay with Keycloak. It keeps donors' sessions as hashes, behind an HttpOnly cookie. |
 
 ---
 
@@ -91,6 +92,7 @@ A small set of services, split only where a **trust or failure boundary** justif
 | `recon-svc` | Pay | Batch jobs: statement ingest, matching, exception cases. |
 | `audit-svc` | Trace | Consumes every event; writes and verifies the hash-chained log. |
 | `notify-svc` | Beneficiary | SMS, USSD sessions (Africa's Talking sandbox), donor emails. |
+| `signin-svc` | Connect | Signs donors in by emailed link (D24). Its key can make a donor, never staff. |
 | `insights-svc` | Insights | Read models built from events for dashboards. No writes to other services' data. |
 | `rail-simulator` | — | Imitates mobile-money and bank APIs for rails with no public sandbox, and for chaos tests. |
 
@@ -129,7 +131,8 @@ uplifta/
     connect-web/  admin-web/  field-app/
   services/
     api-gateway/  donation-svc/  ledger-svc/  risk-svc/  payout-svc/  registry-svc/
-    vault-svc/  recon-svc/  audit-svc/  notify-svc/  insights-svc/  rail-simulator/
+    vault-svc/  recon-svc/  audit-svc/  notify-svc/  insights-svc/  signin-svc/
+    rail-simulator/
   packages/
     money/  contracts/  db/  outbox/  inbox/  idempotency/  logger/  service/  auth/  ui/  rails/
     test-utils/

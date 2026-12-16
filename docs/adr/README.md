@@ -17,3 +17,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0005](0005-unknown-outcome-rule.md)                 | A payout with an unknown outcome is never retried until its status is known | Accepted |
 | [ADR-0006](0006-users-are-checked-at-the-edge.md)        | Check users at the gateway, and pass a signed context to services           | Accepted |
 | [ADR-0007](0007-refunds-are-held-by-the-ledger-first.md) | Hold a refund in the ledger before asking the gateway for it                | Accepted |
+| [ADR-0008](0008-donors-sign-in-by-emailed-link.md)       | Sign donors in by an emailed link, from a service of our own                | Accepted |
