@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4012"
+    ],
+    "labels": {
+      "job": "signin-svc"
+    }
+  }
+]
