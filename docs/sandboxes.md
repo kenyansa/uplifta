@@ -58,15 +58,23 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
 1. Sign up at <https://developer.safaricom.co.ke> and confirm the email. The docs need two-factor login (unconfirmed).
 2. In **My Apps**, create a sandbox app and tick every sandbox product, at least _Lipa na M-Pesa Sandbox_ (donations) and _M-Pesa Sandbox_ (payouts).
 3. Copy the app's keys to `DARAJA_CONSUMER_KEY` and `DARAJA_CONSUMER_SECRET`.
-4. From the portal's **test credentials** page, copy the shortcode, passkey, initiator name and initiator password to `DARAJA_SHORTCODE`, `DARAJA_PASSKEY`, `DARAJA_INITIATOR_NAME` and `DARAJA_INITIATOR_PASSWORD`. The check does not test these four; steps 1.7 and 2.7 do.
+4. From the portal's **test credentials** page, copy the shortcode, passkey, initiator name and initiator password to `DARAJA_SHORTCODE`, `DARAJA_PASSKEY`, `DARAJA_INITIATOR_NAME` and `DARAJA_INITIATOR_PASSWORD`. The check does not test these four; `npm run test:daraja` tests the first two, and step 2.7 the others.
 
 - **Callbacks:** results arrive only by callback, at URLs sent with each request. Use HTTPS. Avoid the words "mpesa" and "safaricom" in the path; developers report these are rejected (unconfirmed).
 - **Limits:**
   - Access tokens last one hour.
   - The B2C payout URL is `/mpesa/b2c/v3/paymentrequest`. It takes our own `OriginatorConversationID`, which prevents double payment and works for status queries (§8.3).
   - The response table gives that ID as under 20 characters, but the docs' own examples are longer. Our UUIDs are 36, so step 2.7 must test this.
-  - The sandbox almost always reports success and sometimes drops connections (unconfirmed). Failure cases therefore need the simulator.
-  - Commonly used test values are shortcode `174379` for donations and phone `254708374149` (unconfirmed).
+  - The test values are shortcode `174379` for donations and phone `254708374149`. **Uplifta sends prompts to that number only**: any other may belong to somebody, and developers report that sandbox prompts reach real phones and take real money (unconfirmed).
+  - Seen on 2026-12-16 with M-Pesa Express (STK push), and partly checked by `npm run test:daraja`:
+    - **The test number never pays.** All thirteen prompts whose end we saw were `1032`, "cancelled by user", within 30 seconds. A paid gift is therefore tested against a stand-in built from Safaricom's documentation.
+    - **A repeated request prompts the donor again.** Two requests with the same `AccountReference` were both accepted. Sent at the same moment to one phone, neither ever ended: the status stayed `4999`, "still under processing".
+    - **Callbacks are not signed.** They come as a plain POST, so our callback address holds a secret for each gift.
+    - **`CheckoutRequestID` ends with the payer's phone number.** We store it encrypted and never log it. `MerchantRequestID` is harmless.
+    - The status query tells neither amount nor receipt, only a result code. For an id it does not know it answers HTTP 500.
+    - A callback address that does not exist is accepted; an empty one is refused. So are an amount of zero and a malformed number, but **an amount with cents is accepted**. We send whole shillings only.
+    - No fee is reported anywhere. The ledger books none; what Safaricom charges has to come from its statement.
+  - A developer reports that the sandbox's status query calls paid gifts failed (unconfirmed). The callback therefore decides, and the query is only for when none came.
 
 ## MTN MoMo (Uganda)
 
