@@ -141,6 +141,7 @@ describe("the event registry", () => {
       ["ledger.entry.posted", 1, "ledger.entries"],
       ["audit.recorded", 1, "audit.events"],
       ["risk.decision_made", 1, "risk.decisions"],
+      ["payout.batch_changed", 1, "payout.batch.events"],
     ]);
   });
 

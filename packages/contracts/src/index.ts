@@ -44,10 +44,12 @@ export {
   DonationSucceededV2,
   DonationSucceededV3,
   LedgerEntryPostedV1,
+  PayoutBatchChangedV1,
   RiskDecisionMadeV1,
   donationEvents,
   events,
   giftRestriction,
   ledgerLines,
+  payoutBatchStatus,
 } from "./events/index.ts";
 export { eventJsonSchema, renderSchema, schemaFileName } from "./json-schema.ts";
