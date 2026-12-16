@@ -139,6 +139,8 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/02-product.md`, `docs/spec/11-brand.md`
 - **Build:** `connect-web`: landing (styled per CLAUDE.md §11), give flow (amount, currency picker, one-off/monthly, restriction), PayPal card fields, M-Pesa for KES, thank-you + receipt, donor sign-in by magic link, giving history, manage monthly gift. `notify-svc` v1: receipt emails (Mailpit locally).
 - **Prove:** Playwright: full give flow with a test card; double-clicking "Donate" charges once; receipt email arrives; pages pass an axe accessibility scan; mobile layout checked at 375 px.
+- **Done so far (2026-12-16), refunds (D23, ADR-0007):** the ledger holds a gift's money before PayPal is asked, under the lock a payout's reservation takes. Donors get back what no payout has used; otherwise finance reviews their request, and needs `override_disbursed`, a reason and `coverage_source`. Proven live in PayPal's sandbox: a donor's GBP 20.00 gift left Malawi's fund and was refunded; one reserved for a payout was refused, then refunded from the reserve while the families' money stayed. 19 planted bugs were caught.
+- **Still to do:** `connect-web`, `notify-svc`, sign-in by magic link. For later: 4.1 fills `general_reserve` from the bank statement; nobody carries out a donor's wish to help elsewhere yet; disputes keep rule D22.
 
 ### ☐ 1.10 Donor risk rules v1
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
@@ -353,3 +355,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.6 | `donation-svc` with PayPal: card gifts, monthly gifts, refunds and disputes, booked by the ledger from events. |
 | 2026-12-16 | 1.7 | M-Pesa gifts in KES: one prompt per gift, a secret callback address for each, the status query when no callback comes, and no phone number stored. |
 | 2026-12-16 | 1.8 | Gifts become programme money: each gift followed on its own, restricted ones allocated by themselves, the rest by finance, in US dollars at a recorded rate. |
+| 2026-12-16 | 1.9 | Refunds by how far a gift has come: held by the ledger first, taken back from the programme, or reviewed by finance. The donor website is still to do. |
