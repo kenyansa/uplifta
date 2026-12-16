@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 1.8 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 1.9 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -127,10 +127,13 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Proven:** in the real sandbox, through the tunnel: prompt, callback and end in 6 s; without a callback, the status query settles it (`npm run test:daraja`). **The sandbox's test number never pays**, so a paid gift is proven only with a stand-in for Safaricom, through every service: five callbacks booked it once, and with no callback at all it was booked after 94 s. Fifteen planted bugs are all caught.
 - **Left for 2.7:** refunds of M-Pesa gifts (reversal API, operator credentials); until then they answer `refund_not_supported`. M-Pesa's fee is not reported, so the ledger books none.
 
-### ☐ 1.8 Allocation to programmes
+### ☑ 1.8 Allocation to programmes
 - **Read:** `docs/spec/07-ledger.md`, `docs/spec/06-donations.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** programme fund accounts; allocation of unallocated donations to programmes at a locked FX rate; restricted gifts auto-allocate to their programme; admin endpoint for manual allocation (finance roles only, audited).
 - **Prove:** a GBP gift restricted to Malawi lands in the Malawi programme fund in USD reporting terms with the rate ID recorded; rounding goes to `fx_rounding`; totals reconcile.
+- **Notes:** The ledger now follows each gift, not only the pool per currency: a pool cannot tell a gift for Malawi from one for Kenya, and would have paid the refund of an allocated gift with other donors' money. A country's gifts go by themselves only while it has exactly one programme; otherwise finance decides. Finance uses `POST /api/ledger/allocations` and `GET /api/ledger/allocations/waiting`; restrictions hold for them too. Each gift is worth its own conversion and the cents that differ from the total go to `fx_rounding`.
+- **Proven:** live, a GBP 50.00 gift for Malawi through PayPal was USD 64.10 in Malawi's fund 2.8 s after it was paid, with its rate id. A property test runs random gifts, refunds, disputes and allocations at once: no cent lost, no restriction broken. Sixteen planted bugs are all caught. A dispute that was refused and later won brings nothing back. The nightly check compares all gifts with the pool.
+- **For later:** registry-svc (2.2) must open programmes with their country: `PUT /programmes/:id/accounts` `{ country }`. Restricted gifts are allocated within seconds, so most of their refunds and disputes are refused by the ledger (D22), while the provider has paid the donor back. Until D22 is revisited, each needs a person.
 
 ### ☐ 1.9 Uplifta Connect (donor web)
 - **Read:** `docs/spec/06-donations.md`, `docs/spec/02-product.md`, `docs/spec/11-brand.md`
@@ -349,3 +352,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-15 | 1.5 | `api-gateway` and `packages/idempotency`: listed routes only, users checked at the edge and passed on in a signed context, rate limits, and each keyed request carried out once. |
 | 2026-12-15 | 1.6 | `donation-svc` with PayPal: card gifts, monthly gifts, refunds and disputes, booked by the ledger from events. |
 | 2026-12-16 | 1.7 | M-Pesa gifts in KES: one prompt per gift, a secret callback address for each, the status query when no callback comes, and no phone number stored. |
+| 2026-12-16 | 1.8 | Gifts become programme money: each gift followed on its own, restricted ones allocated by themselves, the rest by finance, in US dollars at a recorded rate. |
