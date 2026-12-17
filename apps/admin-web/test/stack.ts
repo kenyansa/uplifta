@@ -1,0 +1,205 @@
+// Admin as staff get it: the built pages with their security policy, in front
+// of the real gateway and services, with the demo's programmes and people.
+// Only the sign-in server is a stand-in, and the rails are our simulator.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { SERVICE_NAMES, type ServiceName } from "@uplifta/auth";
+import { TOPICS } from "@uplifta/contracts";
+import { createPool } from "@uplifta/db";
+import { createLogger } from "@uplifta/logger";
+import { money } from "@uplifta/money";
+import {
+  createTopics,
+  freePort,
+  startRabbitMq,
+  startServices,
+  startVault,
+  type Services,
+} from "@uplifta/test-utils";
+import { build, preview } from "vite";
+import { openVault, provisionVault } from "../../../scripts/lib/vault.ts";
+import { seedFloats } from "../../../services/ledger-svc/seed/floats.ts";
+import { programmeFund } from "../../../services/ledger-svc/src/chart.ts";
+import { post } from "../../../services/ledger-svc/src/posting.ts";
+import { DEMO } from "../../../services/registry-svc/seed/people.ts";
+import { seedRegistry } from "../../../services/registry-svc/seed/seed.ts";
+import { httpLedger } from "../../../services/registry-svc/src/ledger.ts";
+import { httpVault } from "../../../services/registry-svc/src/vault.ts";
+import { headersFor } from "../csp.ts";
+import { startSignInServer, type SignInServer } from "./sign-in-server.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+const everywhere = { countries: ["*"], programmes: ["*"] };
+export const USERS = {
+  maker: { id: "0a000000-0000-4000-8000-00000000000a", roles: ["finance_maker"], ...everywhere },
+  approver: {
+    id: "0b000000-0000-4000-8000-00000000000b",
+    roles: ["finance_approver"],
+    ...everywhere,
+  },
+  second: {
+    id: "0c000000-0000-4000-8000-00000000000c",
+    roles: ["finance_approver"],
+    ...everywhere,
+  },
+  /** May prepare and approve, but never the same batch. */
+  both: {
+    id: "0d000000-0000-4000-8000-00000000000d",
+    roles: ["finance_maker", "finance_approver"],
+    ...everywhere,
+  },
+  manager: {
+    id: "0e000000-0000-4000-8000-00000000000e",
+    roles: ["programme_manager"],
+    countries: ["KE"],
+    programmes: ["*"],
+  },
+  officer: {
+    id: "0f000000-0000-4000-8000-00000000000f",
+    roles: ["field_officer"],
+    countries: ["KE"],
+    programmes: ["*"],
+  },
+  auditor: { id: "1a000000-0000-4000-8000-00000000001a", roles: ["auditor"], ...everywhere },
+  admin: { id: "1b000000-0000-4000-8000-00000000001b", roles: ["admin"], ...everywhere },
+} as const;
+export type UserName = keyof typeof USERS;
+
+export interface Stack {
+  site: string;
+  signIn: SignInServer;
+  services: Services<ServiceName>;
+  close(): Promise<void>;
+}
+
+export async function startStack(at: {
+  pgUrl: string;
+  redisUrl: string;
+  brokers: string[];
+}): Promise<Stack> {
+  const { pgUrl, redisUrl, brokers } = at;
+  const sitePort = await freePort();
+  const site = `http://localhost:${String(sitePort)}`;
+  const [signIn, rabbit, vault, anchors] = await Promise.all([
+    startSignInServer(site, USERS),
+    startRabbitMq(),
+    startVault(),
+    mkdtemp(join(tmpdir(), "admin-web-anchors-")),
+    createTopics(brokers, [...TOPICS, ...SERVICE_NAMES.map((name) => `dlq.${name}`)]),
+  ]);
+  const { auth } = signIn;
+  const { rootToken } = await openVault(vault.url, undefined);
+  const vaultToken = await provisionVault(vault.url, rootToken);
+  const secret = "a secret between payout-svc and the simulator";
+
+  const services = await startServices<ServiceName>({
+    pgUrl,
+    brokers,
+    names: [
+      "api-gateway",
+      "ledger-svc",
+      "risk-svc",
+      "payout-svc",
+      "registry-svc",
+      "vault-svc",
+      "audit-svc",
+      "rail-simulator",
+    ],
+    all: SERVICE_NAMES,
+    keys: auth,
+    env: (urlOf) => {
+      const callbacks = `${urlOf("payout-svc")}/rail-callbacks`;
+      return {
+        "api-gateway": {
+          AUTH_ISSUER: auth.issuer,
+          AUTH_JWKS_URL: signIn.keysUrl,
+          CORS_ORIGINS: site,
+          REDIS_URL: redisUrl,
+        },
+        "payout-svc": {
+          RABBITMQ_URL: rabbit.url,
+          REDIS_URL: redisUrl,
+          RAIL_SIMULATOR_SECRET: secret,
+          RAIL_CALLBACK_BASE_URL: callbacks,
+        },
+        "rail-simulator": { RAIL_SIMULATOR_SECRET: secret, RAIL_CALLBACK_BASE_URL: callbacks },
+        "vault-svc": { VAULT_ADDR: vault.url, VAULT_TOKEN_VAULT_SVC: vaultToken },
+        "audit-svc": { AUDIT_ANCHOR_DIR: anchors },
+      };
+    },
+  });
+  await seed(services, auth);
+
+  const outDir = fileURLToPath(new URL("../build/test", import.meta.url));
+  // Read by vite.config.ts.
+  process.env["AUTH_ISSUER"] = auth.issuer;
+  await build({ root, logLevel: "warn", mode: "production", build: { outDir, emptyOutDir: true } });
+  const server = await preview({
+    root,
+    logLevel: "warn",
+    build: { outDir },
+    preview: {
+      port: sitePort,
+      host: "localhost",
+      open: false,
+      headers: headersFor(auth.issuer),
+      proxy: { "/api": { target: services.urlOf("api-gateway") } },
+    },
+  });
+  return {
+    site,
+    signIn,
+    services,
+    close: async () => {
+      await server.close();
+      services.stop();
+      signIn.close();
+      await Promise.all([rabbit.stop(), vault.stop(), rm(anchors, { recursive: true })]);
+    },
+  };
+}
+
+/** The demo's people, the rails' floats, and 2,000 dollars for each programme. */
+async function seed(services: Services<ServiceName>, auth: SignInServer["auth"]): Promise<void> {
+  const registry = createPool({
+    url: services.databaseOf("registry-svc"),
+    applicationName: "seed",
+  });
+  const ledger = createPool({ url: services.databaseOf("ledger-svc"), applicationName: "seed" });
+  const asRegistry = (to: ServiceName) => ({
+    baseUrl: services.urlOf(to),
+    token: () => auth.serviceToken("registry-svc", to),
+  });
+  try {
+    await seedRegistry({
+      pool: registry,
+      vault: httpVault(asRegistry("vault-svc")),
+      ledger: httpLedger(asRegistry("ledger-svc")),
+      logger: createLogger({ service: "seed", level: "silent" }),
+    });
+    await seedFloats(ledger);
+    for (const { programme } of DEMO) {
+      const amount = money(200_000n, "USD");
+      await post(
+        ledger,
+        {
+          sourceType: "test",
+          sourceId: programme.id,
+          postingKind: "funded",
+          fxRateId: null,
+          lines: [
+            { account: "bank_cash:USD", side: "debit", amount },
+            { account: programmeFund(programme.id), side: "credit", amount },
+          ],
+        },
+        { type: "service", id: "ledger-svc" },
+      );
+    }
+  } finally {
+    await registry.end();
+    await ledger.end();
+  }
+}

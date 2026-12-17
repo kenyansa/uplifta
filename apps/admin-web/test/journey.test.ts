@@ -1,0 +1,532 @@
+// What staff do in Admin, in a real browser, against the real services: a
+// batch from its preparation to the last payment, a payment that needs two
+// people, the kill switches, and what an auditor sees of it all.
+import { mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import type axeCore from "axe-core";
+import { createPool } from "@uplifta/db";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
+import { USERS, startStack, type Stack, type UserName } from "./stack.ts";
+
+type Axe = typeof axeCore;
+const PHONE = { width: 375, height: 740 };
+const DESK = { width: 1280, height: 900 };
+const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+/** Set SCREENSHOTS to a folder to look at every page. */
+const pictures = process.env["SCREENSHOTS"];
+const KENYA = "Kenya – Siaya pilot";
+const MALAWI = "Malawi – Emergency response";
+const shortId = (id: string) => id.slice(-8);
+
+let stack: Stack;
+let browser: Browser;
+const contexts: BrowserContext[] = [];
+/** What the browser complained about: blocked by our policy, or an error in our code. */
+const complaints: string[] = [];
+
+beforeAll(async () => {
+  stack = await startStack({
+    pgUrl: inject("pgUrl"),
+    redisUrl: inject("redisUrl"),
+    brokers: inject("kafkaBrokers"),
+  });
+  browser = await chromium.launch();
+});
+afterAll(async () => {
+  await browser.close();
+  await stack.close();
+});
+afterEach(async () => {
+  await Promise.all(contexts.splice(0).map((context) => context.close()));
+  expect(complaints.splice(0)).toEqual([]);
+});
+/** The test made these on purpose. */
+const expected = (what: string) => {
+  complaints.splice(0, complaints.length, ...complaints.filter((c) => !c.includes(what)));
+};
+
+async function visit(viewport = DESK): Promise<Page> {
+  const context = await browser.newContext({ locale: "en-GB", reducedMotion: "reduce", viewport });
+  contexts.push(context);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => complaints.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      complaints.push(`${message.text()} ${message.location().url}`);
+    }
+  });
+  return page;
+}
+async function signIn(page: Page, user: UserName, path = "/"): Promise<Page> {
+  await page.goto(stack.site + path);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: user, exact: true }).click();
+  await page.getByRole("button", { name: "Sign out" }).waitFor();
+  return page;
+}
+const enter = async (user: UserName, path = "/", viewport = DESK) =>
+  signIn(await visit(viewport), user, path);
+
+async function checkAccess(page: Page, name: string) {
+  await page.evaluate(axe);
+  const found = await page.evaluate(async () => {
+    const { run } = (window as unknown as { axe: Axe }).axe;
+    const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"];
+    const { violations } = await run(document, { runOnly: tags });
+    return violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
+  });
+  expect(found, name).toEqual([]);
+  const width = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.clientWidth,
+  ]);
+  expect(width[0], `${name} scrolls sideways`).toBeLessThanOrEqual(width[1] ?? 0);
+  if (pictures !== undefined) {
+    mkdirSync(pictures, { recursive: true });
+    const size = String(page.viewportSize()?.width);
+    await page.screenshot({ path: `${pictures}/${name}-${size}.png`, fullPage: true });
+  }
+}
+
+/** Calls the API as this user, past the app: what the services say whatever it shows. */
+async function ask(user: UserName, method: string, path: string, body?: object) {
+  const token = await stack.signIn.auth.userToken(USERS[user]);
+  const response = await fetch(`${stack.site}/api${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined
+        ? {}
+        : { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+async function prepare(page: Page, programme: string): Promise<string> {
+  await page.getByRole("link", { name: "Payout batches" }).first().click();
+  await page.getByRole("link", { name: "New batch" }).click();
+  await page.getByLabel("Programme").selectOption({ label: programme });
+  await page.getByLabel("Cycle").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Prepare batch" }).dblclick();
+  await page.getByRole("heading", { name: /^Batch / }).waitFor();
+  await page.getByText("Waiting for approval", { exact: true }).waitFor({ timeout: 30_000 });
+  return page.url().split("/").at(-1) ?? "";
+}
+const approveButton = (page: Page) => page.getByRole("button", { name: "Approve batch" });
+
+/** Kenya's batch, which the first journey makes and the auditor then looks at. */
+let kenya = "";
+
+describe("a payout batch", () => {
+  it("is prepared by one person, approved by two others, and paid while they watch", async () => {
+    const maker = await enter("maker");
+    await maker.getByRole("link", { name: "Programmes" }).first().click();
+    await checkAccess(maker, "programmes");
+    await maker.getByRole("link", { name: KENYA }).click();
+    await maker.getByText("USD 2,000.00").waitFor();
+    await checkAccess(maker, "programme");
+    await maker.getByRole("link", { name: /^New batch/ }).click();
+    await maker.getByText("KES 90,000.00").waitFor();
+    await checkAccess(maker, "new-batch");
+    // Twice in a row is still one batch.
+    await maker.getByRole("button", { name: "Prepare batch" }).dblclick();
+    await maker.getByText("Waiting for approval", { exact: true }).waitFor({ timeout: 30_000 });
+    kenya = maker.url().split("/").at(-1) ?? "";
+    expect((await ask("maker", "GET", "/payout-batches")).body["batches"]).toHaveLength(1);
+    await maker.getByText("0 of 2").waitFor();
+    expect(await approveButton(maker).count()).toBe(0);
+    await checkAccess(maker, "batch-waiting");
+    // From here on nobody touches the maker's page.
+    const seen = new Set<string>();
+    const watch = async () => {
+      seen.add(await maker.locator("main [role=status]").first().innerText());
+    };
+
+    const approver = await enter("approver");
+    await approver.getByRole("link", { name: /Open.*waiting for approval/ }).click();
+    await approver.getByRole("link", { name: `Batch ${shortId(kenya)}` }).click();
+    await approver.getByText("30 people KES 90,000.00 in all, USD 690.98").waitFor();
+    await checkAccess(approver, "batch-to-approve");
+    await approveButton(approver).dblclick();
+    await approver.getByText("You have approved this batch").waitFor();
+    await maker.getByText("1 of 2").waitFor();
+    await watch();
+
+    const second = await enter("second", `/pay/batches/${kenya}`);
+    await approveButton(second).click();
+    await expect
+      .poll(
+        async () => {
+          await watch();
+          return maker.getByText("30 of 30 paid").count();
+        },
+        { timeout: 90_000, interval: 150 },
+      )
+      .toBe(1);
+    await maker.getByText("Every payment was made and booked").waitFor({ timeout: 60_000 });
+    await watch();
+    expect([...seen]).toEqual(expect.arrayContaining(["Waiting for approval", "Being paid"]));
+    expect(seen).toContain("Completed");
+    await checkAccess(maker, "batch-completed");
+
+    await maker
+      .getByRole("link", { name: /^Payment / })
+      .first()
+      .click();
+    await maker.getByText("Every attempt").waitFor();
+    await maker.getByText("Paid and booked").waitFor();
+    await checkAccess(maker, "payment");
+  });
+
+  it("cannot be approved by whoever prepared it, in the app or past it", async () => {
+    const page = await enter("both");
+    const id = await prepare(page, MALAWI);
+    await page.getByText("You prepared this batch, so somebody else must approve it.").waitFor();
+    expect(await approveButton(page).count()).toBe(0);
+
+    const { body: batch } = await ask("both", "GET", `/payout-batches/${id}`);
+    const approval = { version: batch["version"] };
+    const approve = (user: UserName) =>
+      ask(user, "POST", `/payout-batches/${id}/approve`, approval);
+    expect(await approve("both")).toMatchObject({ status: 403, body: { code: "own_batch" } });
+    // Nor by somebody who only prepares, or runs the platform.
+    expect((await approve("maker")).status).toBe(403);
+    expect((await approve("admin")).status).toBe(403);
+    const { body: after } = await ask("both", "GET", `/payout-batches/${id}`);
+    expect(after).toMatchObject({ status: "risk_screened", approvals: [] });
+
+    // The same role lets them approve what somebody else prepared: the button is there for others.
+    const other = await enter("approver", `/pay/batches/${id}`);
+    await approveButton(other).waitFor();
+    await page.getByRole("button", { name: "Cancel batch" }).click();
+    await page.getByLabel("Why is it cancelled?").fill("Prepared twice");
+    await checkAccess(page, "batch-cancel");
+    await page.getByRole("button", { name: "Cancel batch" }).click();
+    await page.getByText("Nobody was paid").waitFor();
+    await other.getByText("Nobody was paid").waitFor();
+  });
+
+  it("is prepared once when the answer is lost and they try again", async () => {
+    const page = await enter("maker", "/pay/batches/new");
+    await page.getByLabel("Programme").selectOption({ label: MALAWI });
+    await page.getByLabel("Cycle").selectOption({ index: 1 });
+    const many = async () =>
+      ((await ask("maker", "GET", "/payout-batches")).body["batches"] as unknown[]).length;
+    const before = await many();
+    await page.route(
+      /\/api\/payout-batches$/,
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Prepare batch" }).click();
+    await page.getByText("Trying again is safe").waitFor();
+    expect(await many()).toBe(before + 1);
+    await page.getByRole("button", { name: "Prepare batch" }).click();
+    await page.getByRole("heading", { name: /^Batch / }).waitFor();
+    expect(await many()).toBe(before + 1);
+    expected("ERR_FAILED");
+
+    await page.getByRole("button", { name: "Cancel batch" }).click();
+    await page.getByLabel("Why is it cancelled?").fill("Only a test");
+    await page.getByRole("button", { name: "Cancel batch" }).click();
+    await page.getByText("Nobody was paid").waitFor();
+  });
+});
+
+describe("payments that do not go by themselves", () => {
+  it("wait while they are stopped, and need two people when the outcome is odd", async () => {
+    // TNM knows none of the numbers: no reason to try again by itself.
+    const settings = async () =>
+      (
+        (await ask("admin", "GET", "/rail-simulator/settings")).body["rails"] as {
+          rail: string;
+          settings: object;
+        }[]
+      ).find(({ rail }) => rail === "mpamba-mw")?.settings;
+    const normal = await settings();
+    expect(normal).toBeDefined();
+    const set = (changed: object) =>
+      ask("admin", "PUT", "/rail-simulator/settings/mpamba-mw", { ...normal, ...changed });
+    expect((await set({ unknown_accounts: 100 })).status).toBe(200);
+
+    const admin = await enter("admin", "/pay/stops");
+    await admin.getByText("Nothing is stopped").waitFor();
+    await admin.getByLabel("Stop what").selectOption("country");
+    await admin.getByLabel("Which one").selectOption("Malawi");
+    await admin.getByLabel("Why?").fill("Reports of fraud in Nsanje");
+    await admin.getByRole("button", { name: "Stop payments now" }).click();
+    await admin.getByRole("rowheader", { name: "Malawi" }).waitFor();
+    await checkAccess(admin, "stops");
+    // Stopping is for many, letting go on is not.
+    expect(await admin.getByRole("button", { name: "Let payments go on" }).count()).toBe(0);
+
+    const maker = await enter("maker");
+    const id = await prepare(maker, MALAWI);
+    const approver = await enter("approver", `/pay/batches/${id}`);
+    await approveButton(approver).click();
+    await maker.getByText("0 of 20 paid").waitFor();
+    await maker.getByText("Being paid").first().waitFor({ timeout: 30_000 });
+    await maker.waitForTimeout(3000);
+    await maker.getByText("0 of 20 paid").waitFor();
+
+    await approver.getByRole("link", { name: "Kill switches" }).first().click();
+    await approver.getByRole("button", { name: "Let payments go on" }).click();
+    await approver.getByLabel("Why can they go on?").fill("It was a false alarm");
+    await approver.getByRole("button", { name: "Let payments go on" }).click();
+    await approver.getByText("Nothing is stopped").waitFor();
+    await maker.getByText("10 of 20 paid").waitFor({ timeout: 60_000 });
+
+    await maker.getByRole("link", { name: "Needs a person" }).first().click();
+    await expect
+      .poll(() => maker.getByRole("link", { name: /^Payment / }).count(), { timeout: 60_000 })
+      .toBe(10);
+    await checkAccess(maker, "reviews");
+    await maker
+      .getByRole("link", { name: /^Payment / })
+      .first()
+      .click();
+    await maker.getByRole("heading", { name: "What happened to this payment?" }).waitFor();
+    await checkAccess(maker, "payment-review");
+    const payment = maker.url();
+    await maker.getByLabel(/Not paid: pay again/).check();
+    await maker.getByLabel("How do you know?").fill("The provider has registered the number");
+    await maker.getByRole("button", { name: "Propose" }).click();
+    await maker.getByText("Waiting for a second person").waitFor();
+    await maker.getByText("You proposed this, so somebody else must agree.").waitFor();
+    expect(await maker.getByRole("button", { name: "Agree" }).count()).toBe(0);
+    await checkAccess(maker, "payment-proposed");
+
+    expect((await set({})).status).toBe(200);
+    await approver.goto(payment);
+    await approver.getByRole("button", { name: "Agree" }).click();
+    await approver.getByText("Paid and booked").waitFor({ timeout: 60_000 });
+    expect(await approver.getByRole("table").getByRole("rowheader").count()).toBe(2);
+    await checkAccess(approver, "payment-resolved");
+  });
+});
+
+describe("an auditor", () => {
+  it("follows a batch through the trail and the ledger", async () => {
+    const page = await enter("auditor", `/trace/audit?record=${kenya}`);
+    const did = page.locator("tbody tr td:nth-child(4)");
+    await expect
+      .poll(
+        // What risk-svc says comes by another way, so its place among these varies.
+        async () => (await did.allInnerTexts()).filter((what) => !what.includes("risk decided")),
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        "Payout batch completed",
+        "Payout batch dispatching",
+        "Payout batch funded",
+        "Payout batch approved",
+        "Payout batch approval given",
+        "Payout batch approval given",
+        "Payout batch risk screened",
+        "Payout batch created",
+      ]);
+    await page
+      .getByRole("link", { name: shortId(USERS.maker.id) })
+      .first()
+      .waitFor();
+    await checkAccess(page, "trail");
+
+    await page.getByRole("link", { name: "Ledger" }).first().click();
+    await page.getByRole("link", { name: `Programme fund, ${KENYA}` }).waitFor();
+    await checkAccess(page, "ledger");
+    await page.getByRole("link", { name: `Programme fund, ${KENYA}` }).click();
+    await page.getByText("USD 690.98").first().waitFor();
+    await checkAccess(page, "statement");
+    await page.getByRole("link", { name: "Funds reserved" }).click();
+    await page.getByRole("heading", { name: /^Entry / }).waitFor();
+    await page.getByRole("link", { name: `Reserved for payouts, ${KENYA}` }).waitFor();
+    await checkAccess(page, "entry");
+    await page.getByRole("link", { name: "Open the batch" }).click();
+    await page.getByRole("heading", { name: `Batch ${shortId(kenya)}` }).waitFor();
+    // They look and change nothing.
+    expect(await page.getByRole("button", { name: /Approve|Cancel|Ask/ }).count()).toBe(0);
+  });
+
+  it("checks the chain, and is told which row somebody changed", async () => {
+    const page = await enter("auditor", "/trace/audit");
+    await page.getByRole("button", { name: "Check the chain" }).click();
+    await page.getByText(/The chain is unbroken\. Checked: [\d,]+ rows/).waitFor();
+    await checkAccess(page, "trail-intact");
+
+    // Somebody with the database's owner account, who switches its protection off.
+    const owner = createPool({
+      url: stack.services.databaseOf("audit-svc", "owner"),
+      applicationName: "a forger",
+    });
+    const change = async (reason: string) => {
+      await owner.query("ALTER TABLE audit_events DISABLE TRIGGER append_only");
+      await owner.query("UPDATE audit_events SET reason = $1 WHERE seq = 5", [reason]);
+      await owner.query("ALTER TABLE audit_events ENABLE TRIGGER append_only");
+    };
+    await change("nothing to see here");
+    await owner.end();
+    await page.getByRole("button", { name: "Check the chain" }).click();
+    await page.getByText("The chain is broken at row 5.").waitFor();
+    await checkAccess(page, "trail-broken");
+  });
+});
+
+describe("each role", () => {
+  const menu = async (page: Page) =>
+    (await page.getByRole("navigation", { name: "Modules" }).getByRole("link").allInnerTexts()).map(
+      (name) => name.replace(/\s+Later$/, ""),
+    );
+  it("sees the modules that are theirs", async () => {
+    const all = async (user: UserName) => menu(await enter(user));
+    const pay = ["Payout batches", "Needs a person", "Kill switches"];
+    expect(await all("maker")).toEqual(["Overview", "Programmes", ...pay, "Ledger", "Insights"]);
+    expect(await all("manager")).toEqual([
+      "Overview",
+      "Programmes",
+      "Registry",
+      ...pay,
+      "Insights",
+    ]);
+    expect(await all("officer")).toEqual(["Overview", "Programmes", "Registry", "Insights"]);
+    expect(await all("admin")).toEqual([
+      "Overview",
+      "Programmes",
+      "Kill switches",
+      "Insights",
+      "Settings",
+    ]);
+    expect(await all("auditor")).toEqual([
+      "Overview",
+      "Programmes",
+      "Registry",
+      "Verify",
+      ...pay,
+      "Audit trail",
+      "Ledger",
+      "Insights",
+    ]);
+  });
+
+  it("is told so on a page that is not theirs, and works only in their own countries", async () => {
+    const page = await enter("officer", "/pay/batches");
+    await page.getByRole("heading", { name: "Not a page for your role" }).waitFor();
+    await page.getByRole("link", { name: "Programmes" }).first().click();
+    await page.getByRole("link", { name: KENYA }).waitFor();
+    expect(await page.getByText(MALAWI).count()).toBe(0);
+
+    const manager = await enter("manager", "/pay/stops");
+    await manager.getByLabel("Stop what").selectOption("country");
+    expect(await manager.getByLabel("Which one").locator("option").allInnerTexts()).toEqual([
+      "Choose…",
+      "Kenya",
+    ]);
+  });
+});
+
+describe("a session", () => {
+  it("outlives a reload, though no token is ever stored, and ends everywhere", async () => {
+    const page = await enter("maker", "/pay/batches?status=completed");
+    await page.getByRole("link", { name: `Batch ${shortId(kenya)}` }).waitFor();
+    expect(new URL(page.url()).search).toBe("?status=completed");
+    const kept = await page.evaluate(() =>
+      JSON.stringify([
+        Object.entries(localStorage),
+        Object.entries(sessionStorage),
+        document.cookie,
+      ]),
+    );
+    expect(kept).toBe('[[],[["uplifta.signed-in","yes"]],""]');
+    await page.reload();
+    await page.getByRole("link", { name: `Batch ${shortId(kenya)}` }).waitFor();
+    expect(page.url()).toBe(`${stack.site}/pay/batches?status=completed`);
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("heading", { name: "Sign in to Uplifta Admin" }).waitFor();
+    await checkAccess(page, "sign-in");
+    // The next person here has to say who they are.
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("link", { name: "maker", exact: true }).waitFor();
+  });
+
+  it("gets new tokens without a word, and says so when it is over", async () => {
+    stack.signIn.lifetime = 21; // Renewed with 20 seconds left, so after one.
+    const page = await enter("approver", `/pay/batches/${kenya}`);
+    const before = stack.signIn.refreshes;
+    await page.waitForTimeout(1500);
+    // Several requests at once need one renewal: a refresh token works once.
+    await page.getByRole("link", { name: "Overview" }).click();
+    await page.getByRole("heading", { name: "Payments that need a person" }).waitFor();
+    await page.getByRole("link", { name: "Payout batches" }).first().click();
+    await page.getByRole("link", { name: `Batch ${shortId(kenya)}` }).waitFor();
+    expect(stack.signIn.refreshes).toBeGreaterThan(before);
+
+    stack.signIn.endSessions();
+    await page.getByText("Your session has ended").waitFor({ timeout: 20_000 });
+    stack.signIn.lifetime = 300;
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("link", { name: "approver", exact: true }).click();
+    await page.getByRole("heading", { name: "Payout batches" }).waitFor();
+    expected("400");
+  });
+
+  it("cannot be started with an answer nobody here asked for", async () => {
+    const page = await visit();
+    await page.goto(`${stack.site}/auth/callback?code=somebody-elses&state=made-up`);
+    await page.getByText("The sign-in did not work").waitFor();
+    expect(page.url()).toBe(`${stack.site}/`);
+
+    // Nor while they are signing in themselves: the code is not even tried.
+    let tried = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/token")) tried += 1;
+    });
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("link", { name: "maker", exact: true }).waitFor();
+    await page.goto(`${stack.site}/auth/callback?code=somebody-elses&state=made-up`);
+    await page.getByText("The sign-in did not work").waitFor();
+    expect(tried).toBe(0);
+  });
+});
+
+it("fits a phone 375 pixels wide", async () => {
+  const page = await enter("auditor", "/", PHONE);
+  for (const [path, name] of [
+    ["/", "home"],
+    ["/programmes", "programmes"],
+    ["/pay/batches", "batches"],
+    [`/pay/batches/${kenya}`, "batch"],
+    ["/pay/stops", "stops"],
+    ["/trace/audit", "trail"],
+    ["/trace/ledger", "ledger"],
+    ["/registry", "later"],
+    ["/nowhere", "not-found"],
+  ] as const) {
+    await page.goto(stack.site + path);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+    await expect.poll(() => page.getByText("One moment…").count(), { timeout: 15_000 }).toBe(0);
+    await checkAccess(page, name);
+  }
+});
+
+it("runs no script that is not ours, and cannot be framed", async () => {
+  const page = await visit();
+  const response = await page.goto(stack.site);
+  const policy = response?.headers()["content-security-policy"] ?? "";
+  expect(policy).toContain("frame-ancestors 'none'");
+  expect(policy).toContain("script-src 'self';");
+  expect(policy).not.toContain("unsafe");
+  const ran = await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.injected = true";
+    document.head.append(script);
+    return "injected" in window;
+  });
+  expect(ran).toBe(false);
+  expected("Content Security Policy");
+});
