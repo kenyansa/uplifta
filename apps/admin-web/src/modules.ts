@@ -1,0 +1,92 @@
+// The modules of §2 and who sees them. This only decides what is shown: the
+// services decide what somebody may do, whatever this says.
+import type { Staff } from "./auth.ts";
+
+export const FINANCE = ["finance_maker", "finance_approver"];
+export const READ_PAYOUTS = [...FINANCE, "programme_manager", "risk_analyst", "auditor"];
+/** Stopping is the safe side, so many may (payout-svc). */
+export const STOP_PAYOUTS = [...FINANCE, "programme_manager", "risk_analyst", "admin"];
+const STAFF = [...READ_PAYOUTS, "field_officer", "verifier", "admin"];
+
+export interface PageLink {
+  id:
+    | "programmes"
+    | "batches"
+    | "reviews"
+    | "stops"
+    | "trail"
+    | "ledger"
+    | "registry"
+    | "verify"
+    | "insights"
+    | "settings";
+  path: string;
+  roles: readonly string[];
+  /** Comes with a later step of PLAN.md. */
+  later?: true;
+}
+export interface Module {
+  id: "programmes" | "registry" | "verify" | "pay" | "insights" | "trace" | "admin";
+  pages: readonly PageLink[];
+}
+
+export const MODULES: readonly Module[] = [
+  { id: "programmes", pages: [{ id: "programmes", path: "/programmes", roles: STAFF }] },
+  {
+    id: "registry",
+    pages: [
+      {
+        id: "registry",
+        path: "/registry",
+        roles: ["programme_manager", "field_officer", "verifier", "risk_analyst", "auditor"],
+        later: true,
+      },
+    ],
+  },
+  {
+    id: "verify",
+    pages: [
+      {
+        id: "verify",
+        path: "/verify",
+        roles: ["verifier", "risk_analyst", "auditor"],
+        later: true,
+      },
+    ],
+  },
+  {
+    id: "pay",
+    pages: [
+      { id: "batches", path: "/pay/batches", roles: READ_PAYOUTS },
+      { id: "reviews", path: "/pay/reviews", roles: READ_PAYOUTS },
+      { id: "stops", path: "/pay/stops", roles: [...STOP_PAYOUTS, "auditor"] },
+    ],
+  },
+  {
+    id: "trace",
+    pages: [
+      { id: "trail", path: "/trace/audit", roles: ["auditor"] },
+      { id: "ledger", path: "/trace/ledger", roles: [...FINANCE, "auditor"] },
+    ],
+  },
+  { id: "insights", pages: [{ id: "insights", path: "/insights", roles: STAFF, later: true }] },
+  { id: "admin", pages: [{ id: "settings", path: "/admin", roles: ["admin"], later: true }] },
+];
+
+export const hasRole = (staff: Pick<Staff, "roles">, roles: readonly string[]): boolean =>
+  staff.roles.some((role) => roles.includes(role));
+
+/** The modules somebody sees, each with the pages they see. */
+export const modulesFor = (staff: Pick<Staff, "roles">): Module[] =>
+  MODULES.map((module) => ({
+    ...module,
+    pages: module.pages.filter(({ roles }) => hasRole(staff, roles)),
+  })).filter(({ pages }) => pages.length > 0);
+
+/** Admins run the platform and never approve payments, whatever else they are (§5.4). */
+export const mayApprove = (staff: Pick<Staff, "roles">): boolean =>
+  hasRole(staff, ["finance_approver"]) && !hasRole(staff, ["admin"]);
+
+/** Whether somebody works there. `*` is everywhere. */
+export const covers = (allowed: readonly string[], wanted: string): boolean =>
+  allowed.includes("*") || allowed.includes(wanted);
