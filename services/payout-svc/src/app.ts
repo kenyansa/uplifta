@@ -39,8 +39,20 @@ import {
 } from "./batches.ts";
 import { Refusal } from "./http.ts";
 import type { Cycle, Ledger, Registry } from "./peers.ts";
+import {
+  OUTCOMES,
+  attemptsOf,
+  decide,
+  propose,
+  resolutionById,
+  resolutionsOf,
+  reviews,
+  transferById,
+  type PastAttempt,
+  type Resolution,
+} from "./reviews.ts";
 import { activeStops, liftStop, stopById, stopPayouts, type Stop } from "./stops.ts";
-import { hearFromRail } from "./transfers.ts";
+import { hearFromRail, type Transfer } from "./transfers.ts";
 
 export interface Dependencies {
   version: string;
@@ -73,8 +85,16 @@ const reason = z.string().trim().min(5).max(500);
 const railName = z.enum(Object.keys(RAILS) as [Rail, ...Rail[]]);
 const stopOf = { stop_id: uuidV7String, reason };
 const newStop = z.discriminatedUnion("kind", [
-  z.strictObject({ ...stopOf, kind: z.literal("programme"), subject: uuidV7String }),
-  z.strictObject({ ...stopOf, kind: z.literal("country"), subject: payoutCountry }),
+  z.strictObject({
+    ...stopOf,
+    kind: z.literal("programme"),
+    subject: uuidV7String,
+  }),
+  z.strictObject({
+    ...stopOf,
+    kind: z.literal("country"),
+    subject: payoutCountry,
+  }),
   z.strictObject({ ...stopOf, kind: z.literal("rail"), subject: railName }),
 ]);
 const stopView = z.object({
@@ -97,11 +117,99 @@ const showStop = (stop: Stop) => ({
   lifted_by: stop.liftedBy,
   lifted_at: stop.liftedAt?.toISOString() ?? null,
 });
+
+const newResolution = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    resolution_id: uuidV7String,
+    reason,
+    outcome: z.literal("paid"),
+    /** The rail's own id of the payment, from its portal or statement. */
+    rail_id: z.string().trim().min(1).max(100),
+  }),
+  z.strictObject({
+    resolution_id: uuidV7String,
+    reason,
+    outcome: z.enum(["pay_again", "not_paid"]),
+  }),
+]);
+const resolutionView = z.object({
+  resolution_id: z.string(),
+  transfer_id: z.string(),
+  outcome: z.enum(OUTCOMES),
+  rail_id: z.string().nullable(),
+  reason: z.string(),
+  proposed_by: z.string(),
+  proposed_at: z.string(),
+  decision: z.enum(["approved", "rejected"]).nullable(),
+  decided_by: z.string().nullable(),
+  decided_at: z.string().nullable(),
+});
+const showResolution = (resolution: Resolution) => ({
+  resolution_id: resolution.id,
+  transfer_id: resolution.transferId,
+  outcome: resolution.outcome,
+  rail_id: resolution.railId,
+  reason: resolution.reason,
+  proposed_by: resolution.proposedBy,
+  proposed_at: resolution.proposedAt.toISOString(),
+  decision: resolution.decision,
+  decided_by: resolution.decidedBy,
+  decided_at: resolution.decidedAt?.toISOString() ?? null,
+});
+const transferView = z.object({
+  transfer_id: z.string(),
+  batch_id: z.string(),
+  programme_id: z.string(),
+  country: payoutCountry,
+  beneficiary_id: z.string(),
+  rail: z.string(),
+  amount: moneyWire,
+  status: payoutTransferStatus,
+  reason: z.string().nullable(),
+});
+const showTransfer = (transfer: Transfer) => ({
+  transfer_id: transfer.id,
+  batch_id: transfer.batchId,
+  programme_id: transfer.programmeId,
+  country: transfer.country,
+  beneficiary_id: transfer.beneficiaryId,
+  rail: transfer.rail,
+  amount: transfer.amount,
+  status: transfer.status,
+  reason: transfer.reason,
+});
+const attemptView = z.object({
+  attempt_id: z.string(),
+  number: z.number(),
+  /** What the rail knows it by: look for this in its portal. */
+  reference: z.string(),
+  status: z.string(),
+  submitted_at: z.string().nullable(),
+  ended_at: z.string().nullable(),
+  rail_id: z.string().nullable(),
+  failure_code: z.string().nullable(),
+  /** How often the rail was asked what became of it. */
+  asks: z.number(),
+});
+const showAttempt = (attempt: PastAttempt) => ({
+  attempt_id: attempt.id,
+  number: attempt.number,
+  reference: attempt.reference,
+  status: attempt.status,
+  submitted_at: attempt.submittedAt?.toISOString() ?? null,
+  ended_at: attempt.endedAt?.toISOString() ?? null,
+  rail_id: attempt.railId,
+  failure_code: attempt.failureCode,
+  asks: attempt.asks,
+});
+
 /** Where somebody has to work to stop this. */
 const reachOf = ({ kind, subject }: Pick<Stop, "kind" | "subject">) =>
   kind === "programme"
     ? { programmeId: subject }
-    : { country: kind === "country" ? subject : RAILS[subject as Rail].country };
+    : {
+        country: kind === "country" ? subject : RAILS[subject as Rail].country,
+      };
 
 const byId = z.object({ id: uuidV7String });
 const view = z.object({
@@ -182,7 +290,10 @@ export function buildApp(dependencies: Dependencies): App {
     authenticate,
     checks: { postgres: () => pool.query("SELECT 1"), ...dependencies.checks },
   });
-  const scopeOf = ({ country, programmeId }: Batch | Cycle) => ({ country, programmeId });
+  const scopeOf = ({ country, programmeId }: Batch | Cycle | Transfer) => ({
+    country,
+    programmeId,
+  });
 
   // The caller picks the id, so a repeat makes nothing twice: 200 instead of 201.
   app.post(
@@ -190,7 +301,10 @@ export function buildApp(dependencies: Dependencies): App {
     {
       config: { access: MAKE },
       schema: {
-        body: z.strictObject({ batch_id: uuidV7String, cycle_id: uuidV7String }),
+        body: z.strictObject({
+          batch_id: uuidV7String,
+          cycle_id: uuidV7String,
+        }),
         response: { 200: view, 201: view },
       },
     },
@@ -232,13 +346,18 @@ export function buildApp(dependencies: Dependencies): App {
         status: request.query.status ?? null,
         limit: request.query.limit,
       });
-      return { batches: found.filter((batch) => inScope(caller, scopeOf(batch))).map(show) };
+      return {
+        batches: found.filter((batch) => inScope(caller, scopeOf(batch))).map(show),
+      };
     },
   );
 
   app.get(
     "/batches/:id",
-    { config: { access: READ }, schema: { params: byId, response: { 200: view } } },
+    {
+      config: { access: READ },
+      schema: { params: byId, response: { 200: view } },
+    },
     async (request) => {
       const batch = await batchById(pool, request.params.id);
       requireScope(request, scopeOf(batch));
@@ -336,7 +455,10 @@ export function buildApp(dependencies: Dependencies): App {
 
   app.post(
     "/batches/:id/fund",
-    { config: { access: FINANCE }, schema: { params: byId, response: { 200: view } } },
+    {
+      config: { access: FINANCE },
+      schema: { params: byId, response: { 200: view } },
+    },
     async (request) => {
       const { id } = request.params;
       requireScope(request, scopeOf(await batchById(pool, id)));
@@ -346,6 +468,116 @@ export function buildApp(dependencies: Dependencies): App {
       return show(batch);
     },
   );
+
+  // Payments that need a person (ADR-0005), the oldest first.
+  app.get(
+    "/reviews",
+    {
+      config: { access: READ },
+      schema: {
+        querystring: z.strictObject({
+          after: uuidV7String.optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+        }),
+        response: {
+          200: z.object({
+            transfers: z.array(transferView),
+            next: z.string().nullable(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { after, limit } = request.query;
+      // READ lets only people in.
+      const caller = principalOf(request) as UserPrincipal;
+      const found = await reviews(pool, {
+        countries: limitTo(caller.countries),
+        programmes: limitTo(caller.programmes),
+        after: after ?? null,
+        limit: limit + 1,
+      });
+      const page = found.slice(0, limit);
+      return {
+        transfers: page.map(showTransfer),
+        next: found.length > limit ? (page.at(-1)?.id ?? null) : null,
+      };
+    },
+  );
+
+  app.get(
+    "/transfers/:id",
+    {
+      config: { access: READ },
+      schema: {
+        params: byId,
+        response: {
+          200: transferView.extend({
+            attempts: z.array(attemptView),
+            resolutions: z.array(resolutionView),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const transfer = await transferById(pool, request.params.id);
+      requireScope(request, scopeOf(transfer));
+      return {
+        ...showTransfer(transfer),
+        attempts: (await attemptsOf(pool, transfer.id)).map(showAttempt),
+        resolutions: (await resolutionsOf(pool, transfer.id)).map(showResolution),
+      };
+    },
+  );
+
+  app.post(
+    "/transfers/:id/resolutions",
+    {
+      config: { access: FINANCE },
+      schema: {
+        params: byId,
+        body: newResolution,
+        response: { 200: resolutionView },
+      },
+    },
+    async (request) => {
+      const { body } = request;
+      const caller = principalOf(request);
+      refuseAdmins(caller);
+      const transfer = await transferById(pool, request.params.id);
+      requireScope(request, scopeOf(transfer));
+      const wanted = {
+        id: body.resolution_id,
+        transferId: transfer.id,
+        outcome: body.outcome,
+        railId: body.outcome === "paid" ? body.rail_id : null,
+        reason: body.reason,
+      };
+      return showResolution(await propose(pool, wanted, caller.id));
+    },
+  );
+
+  for (const [path, decision, access] of [
+    ["approve", "approved", APPROVE],
+    ["reject", "rejected", FINANCE],
+  ] as const) {
+    app.post(
+      `/resolutions/:id/${path}`,
+      {
+        config: { access },
+        schema: { params: byId, response: { 200: resolutionView } },
+      },
+      async (request) => {
+        const caller = principalOf(request);
+        refuseAdmins(caller);
+        const { id, transferId } = await resolutionById(pool, request.params.id);
+        requireScope(request, scopeOf(await transferById(pool, transferId)));
+        const decided = await decide(pool, id, decision, caller.id);
+        wake();
+        return showResolution(decided);
+      },
+    );
+  }
 
   app.get(
     "/stops",
@@ -358,7 +590,10 @@ export function buildApp(dependencies: Dependencies): App {
 
   app.post(
     "/stops",
-    { config: { access: STOP }, schema: { body: newStop, response: { 200: stopView } } },
+    {
+      config: { access: STOP },
+      schema: { body: newStop, response: { 200: stopView } },
+    },
     async (request) => {
       const { stop_id: id, kind, subject, reason: why } = request.body;
       requireScope(request, reachOf({ kind, subject }));
@@ -371,7 +606,11 @@ export function buildApp(dependencies: Dependencies): App {
     "/stops/:id/lift",
     {
       config: { access: APPROVE },
-      schema: { params: byId, body: z.strictObject({ reason }), response: { 200: stopView } },
+      schema: {
+        params: byId,
+        body: z.strictObject({ reason }),
+        response: { 200: stopView },
+      },
     },
     async (request) => {
       const caller = principalOf(request);
@@ -405,7 +644,10 @@ export function buildApp(dependencies: Dependencies): App {
       if (adapter === undefined) throw new HttpProblem(404, "not_found");
       let heard: ReturnType<PayoutRail["parseCallback"]>;
       try {
-        heard = adapter.parseCallback({ params, body: JSON.stringify(request.body) });
+        heard = adapter.parseCallback({
+          params,
+          body: JSON.stringify(request.body),
+        });
       } catch (error) {
         if (error instanceof CallbackRefused) {
           request.log.warn({ rail, why: error.message }, "refused a callback");

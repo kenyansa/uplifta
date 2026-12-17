@@ -1,9 +1,11 @@
 // The saga of one payment (spec §8.2): where it stands, and what news from a
 // rail does to it. Everything that changes one locks its row first.
+import { randomUUID } from "node:crypto";
 import { prepareAudit } from "@uplifta/audit-client";
 import {
   PayoutTransferChangedV1,
   createEvent,
+  uuidV7,
   type PayoutCountry,
   type Rail,
 } from "@uplifta/contracts";
@@ -56,9 +58,17 @@ export interface Attempt {
   status: AttemptStatus;
   submittedAt: Date | null;
   railId: string | null;
+  failureCode: string | null;
+  /** When to ask the rail about it; null if there is no need. */
+  askAt: Date | null;
+  /** How often it was asked. */
+  asks: number;
 }
 
-type Row = Omit<Transfer, "amount"> & { amount: bigint; currency: CurrencyCode };
+type Row = Omit<Transfer, "amount"> & {
+  amount: bigint;
+  currency: CurrencyCode;
+};
 const TRANSFER = `t.id, t.batch_id AS "batchId", t.cycle_id AS "cycleId",
     b.programme_id AS "programmeId", b.country, t.beneficiary_id AS "beneficiaryId",
     t.instrument_id AS "instrumentId", t.rail, t.number_token AS "numberToken",
@@ -84,6 +94,9 @@ type AttemptRow = Row & {
   attemptStatus: AttemptStatus;
   submittedAt: Date | null;
   railId: string | null;
+  failureCode: string | null;
+  askAt: Date | null;
+  asks: number;
 };
 export interface Pair {
   transfer: Transfer;
@@ -100,14 +113,16 @@ async function readAttempt(
       : ["a.rail = $1 AND a.reference = $2", [by.rail, by.reference]];
   const { rows } = await db.query<AttemptRow>(
     `SELECT ${TRANSFER}, a.id AS "attemptId", a.number, a.reference, a.status AS "attemptStatus",
-            a.submitted_at AS "submittedAt", a.rail_id AS "railId"
+            a.submitted_at AS "submittedAt", a.rail_id AS "railId",
+            a.failure_code AS "failureCode", a.ask_at AS "askAt", a.asks
        FROM transfer_attempts a JOIN transfers t ON t.id = a.transfer_id
        JOIN payout_batches b ON b.id = t.batch_id
       WHERE ${where} ${lock}`,
     values,
   );
   if (rows[0] === undefined) return undefined;
-  const { attemptId, number, reference, attemptStatus, submittedAt, railId, ...row } = rows[0];
+  const { attemptId, number, reference, attemptStatus, submittedAt, railId, ...more } = rows[0];
+  const { failureCode, askAt, asks, ...row } = more;
   return {
     transfer: toTransfer(row),
     attempt: {
@@ -119,6 +134,9 @@ async function readAttempt(
       status: attemptStatus,
       submittedAt,
       railId,
+      failureCode,
+      askAt,
+      asks,
     },
   };
 }
@@ -213,35 +231,112 @@ export const moveTransfer = (
   reason: string | null = null,
 ): Promise<void> => moveTransfers(client, [transfer], [to], reason);
 
-/** Certain that it failed, or certain that it never left. */
+/** How often one payment is tried. After that a person has to look. */
+export const MAX_ATTEMPTS = 3;
+/** These pass by themselves: the float is filled up, the limit is a new day's. */
+const PASSING = new Set([
+  "insufficient_float",
+  "limit_reached",
+  "expired",
+  "not_received",
+  // Not why, as in Airtel's callbacks. Asked again, it may say.
+  "refused",
+]);
+
+/**
+ * Certain that it failed, or certain that it never left. What may work later
+ * stays `failed` until the rail has said so once more; then a new attempt is
+ * made (`tryAgain`). Everything else needs a person: nobody is left unpaid
+ * without somebody knowing.
+ */
 export async function failAttempt(
   client: PoolClient,
   { transfer, attempt }: Pair,
   code: string,
-  to: "failed" | "manual_review" = "failed",
 ): Promise<void> {
-  await client.query(
-    `UPDATE transfer_attempts SET status = 'failed', failure_code = $2, ended_at = now()
-      WHERE id = $1`,
-    [attempt.id, code],
-  );
+  const later = PASSING.has(code) && attempt.submittedAt !== null && attempt.number < MAX_ATTEMPTS;
   // Once a person has it, it stays with them.
-  if (transfer.status !== "manual_review") await moveTransfer(client, transfer, to, code);
+  const theirs = transfer.status === "manual_review";
+  await client.query(
+    `UPDATE transfer_attempts SET status = 'failed', failure_code = $2, ended_at = now(),
+            ask_at = CASE WHEN $3 THEN now() + number * interval '2 minutes' END
+      WHERE id = $1`,
+    [attempt.id, code, later && !theirs],
+  );
+  if (theirs) return;
+  await moveTransfers(client, [transfer], later ? ["failed"] : ["failed", "manual_review"], code);
+}
+
+/** A new attempt, with a reference of its own. The dispatcher sends it. */
+export async function addAttempt(client: PoolClient, transfer: Transfer): Promise<void> {
+  await client.query(
+    `INSERT INTO transfer_attempts (id, transfer_id, number, rail, reference)
+     SELECT $1, $2, max(number) + 1, $3, $4 FROM transfer_attempts WHERE transfer_id = $2`,
+    [uuidV7(), transfer.id, transfer.rail, randomUUID()],
+  );
+}
+
+/**
+ * The rail said no, and said it again when we asked. Only then a new attempt
+ * is made (§8.3), unless it now names a reason that will not pass.
+ */
+async function tryAgain(
+  client: PoolClient,
+  logger: Logger,
+  { transfer, attempt }: Pair,
+  code: string,
+): Promise<void> {
+  if (!PASSING.has(code)) {
+    await client.query("UPDATE transfer_attempts SET failure_code = $2 WHERE id = $1", [
+      attempt.id,
+      code,
+    ]);
+    await toReview(client, logger, transfer, code);
+    return;
+  }
+  await client.query("UPDATE transfer_attempts SET ask_at = NULL WHERE id = $1", [attempt.id]);
+  await addAttempt(client, transfer);
+  await moveTransfer(client, transfer, "funds_reserved", "trying_again");
 }
 
 const advance = async (client: PoolClient, attempt: Attempt, to: "accepted_by_rail" | "unknown") =>
   client.query(
-    `UPDATE transfer_attempts SET status = $2, submitted_at = coalesce(submitted_at, now())
+    `UPDATE transfer_attempts SET status = $2, submitted_at = coalesce(submitted_at, now()),
+            ask_at = CASE WHEN $2 = 'unknown' THEN now() END
       WHERE id = $1`,
     [attempt.id, to],
   );
 
-/** The rail's answer never came, or made no sense. Only for what is still `submitted`. */
+/** No answer came, or none that makes sense, or the callback is overdue. */
 export async function setUnknown(client: PoolClient, { transfer, attempt }: Pair): Promise<void> {
-  // A callback may have been faster than the answer.
-  if (attempt.status !== "submitted") return;
+  // A callback may have been faster.
+  if (attempt.status !== "submitted" && attempt.status !== "accepted_by_rail") return;
   await advance(client, attempt, "unknown");
   if (transfer.status !== "manual_review") await moveTransfer(client, transfer, "unknown");
+}
+
+/** Hands it to a person, and keeps whatever has not left yet from leaving. */
+export async function toReview(
+  client: PoolClient,
+  logger: Logger,
+  transfer: Transfer,
+  reason: string,
+): Promise<void> {
+  await client.query(
+    `UPDATE transfer_attempts SET status = 'failed', failure_code = 'superseded', ended_at = now()
+      WHERE transfer_id = $1 AND status = 'queued'`,
+    [transfer.id],
+  );
+  await client.query("UPDATE transfer_attempts SET ask_at = NULL WHERE transfer_id = $1", [
+    transfer.id,
+  ]);
+  if (transfer.status === "manual_review") return;
+  if (transfer.status === "confirmed") {
+    // Confirmed is final: reconciliation opens a case (ADR-0005).
+    logger.error({ transfer_id: transfer.id, reason }, "a confirmed payment may be paid twice");
+    return;
+  }
+  await moveTransfer(client, transfer, "manual_review", reason);
 }
 
 /**
@@ -279,6 +374,9 @@ export const hearFromRail = (
     }
     if (news.state === "failed") {
       if (attempt.status !== "failed") await failAttempt(client, locked, news.code);
+      else if (attempt.askAt !== null && attempt.asks > 0 && transfer.status === "failed") {
+        await tryAgain(client, logger, locked, news.code);
+      }
       return true;
     }
 
@@ -291,9 +389,7 @@ export const hearFromRail = (
       logger.error(about, "a rail gave one payment's id to two attempts");
       // Whether this one was paid, nobody knows.
       if (attempt.status !== "failed") await advance(client, attempt, "unknown");
-      if (transfer.status !== "manual_review") {
-        await moveTransfer(client, transfer, "manual_review", "rail_id_reused");
-      }
+      await toReview(client, logger, transfer, "rail_id_reused");
       return true;
     }
     if (attempt.status === "failed") {
@@ -302,13 +398,12 @@ export const hearFromRail = (
         news.railId,
       ]);
       logger.error(about, "a rail paid after it had said that it failed");
-      if (transfer.status === "failed") {
-        await moveTransfer(client, transfer, "manual_review", "paid_after_failure");
-      }
+      // Also if a new attempt is under way by now.
+      await toReview(client, logger, transfer, "paid_after_failure");
       return true;
     }
     await client.query(
-      `UPDATE transfer_attempts SET status = 'confirmed', rail_id = $2, ended_at = now()
+      `UPDATE transfer_attempts SET status = 'confirmed', rail_id = $2, ended_at = now(), ask_at = NULL
         WHERE id = $1`,
       [attempt.id, news.railId],
     );

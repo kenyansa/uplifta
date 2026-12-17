@@ -5,269 +5,48 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Role } from "@uplifta/auth";
-import { createTestAuth, whoMayCall, type TestAuth } from "@uplifta/auth/testing";
-import { uuidV7, type Rail } from "@uplifta/contracts";
-import { createPool, migrate, withTransaction, type Pool } from "@uplifta/db";
+import { whoMayCall } from "@uplifta/auth/testing";
+import { uuidV7 } from "@uplifta/contracts";
+import { withTransaction } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import { money } from "@uplifta/money";
-import { RailUnclear, simulatedRail, type PayoutOrder, type PayoutRail } from "@uplifta/rails";
-import type { App } from "@uplifta/service";
-import { createTestDatabase, startRabbitMq } from "@uplifta/test-utils";
+import { RailUnclear, simulatedRail } from "@uplifta/rails";
 import { connect } from "amqplib";
 import fc from "fast-check";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  inject,
-  it,
-  vi,
-} from "vitest";
-import { buildApp } from "../src/app.ts";
-import { deadQueueOf, queueOf, startCommandQueue, type CommandQueue } from "../src/commands.ts";
-import { createWorker, dispatchRound } from "../src/dispatch.ts";
-import { Refusal } from "../src/http.ts";
-import { createPace, type Pace } from "../src/pace.ts";
-import type { Payee } from "../src/peers.ts";
-import { migrationSets } from "../src/server.ts";
+import { describe, expect, inject, it } from "vitest";
+import { deadQueueOf, queueOf, startCommandQueue } from "../src/commands.ts";
+import { createWorker } from "../src/dispatch.ts";
+import { createPace } from "../src/pace.ts";
 import { hearFromRail } from "../src/transfers.ts";
-
-const SECRET = "a secret for tests that is long enough";
-const PHONE = "+254712345678";
-const AMOUNT = money(300_000n, "KES");
-const lines: string[] = [];
-const logger = createLogger({
-  service: "payout-svc",
-  destination: { write: (line: string) => lines.push(line) },
-});
-
-type Answer = Awaited<ReturnType<PayoutRail["submit"]>>;
-/** A rail that keeps count, and does what it is told. */
-function scripted(name: Rail) {
-  const rail = {
-    orders: [] as PayoutOrder[],
-    perSecond: 1000,
-    answer: (order: PayoutOrder): Answer | Promise<Answer> => ({
-      state: "paid",
-      railId: `R${order.reference.replaceAll("-", "").slice(0, 11)}`,
-      amount: order.amount,
-    }),
-  };
-  const real = simulatedRail(name, {
-    baseUrl: "http://127.0.0.1:1",
-    secret: SECRET,
-    callbackBaseUrl: "http://127.0.0.1:1/rail-callbacks",
-  });
-  const adapter: PayoutRail = {
-    ...real,
-    limits: () => ({ ...real.limits(), perSecond: rail.perSecond }),
-    submit: async (order) => {
-      rail.orders.push(order);
-      return rail.answer(order);
-    },
-  };
-  return Object.assign(rail, { adapter });
-}
-
-let broker: Awaited<ReturnType<typeof startRabbitMq>>;
-let auth: TestAuth;
-let pool: Pool;
-let pace: Pace;
-let app: App;
-let mpesa: ReturnType<typeof scripted>;
-let airtel: ReturnType<typeof scripted>;
-let rails: Map<Rail, PayoutRail>;
-const people = new Map<string, Payee>();
-const registry = {
-  down: false,
-  payee(_cycle: string, id: string): Promise<Payee | null> {
-    if (registry.down) return Promise.reject(new Error("registry down"));
-    return Promise.resolve(people.get(id) ?? null);
-  },
-};
-const vault = {
-  opened: [] as string[],
-  refuses: false,
-  open(token: string, _reason: string): Promise<string> {
-    if (vault.refuses) return Promise.reject(new Refusal("vault-svc", "not_found"));
-    vault.opened.push(token);
-    return Promise.resolve(PHONE);
-  },
-};
-
-beforeAll(async () => {
-  broker = await startRabbitMq();
-  auth = await createTestAuth();
-  const url = await createTestDatabase(inject("pgUrl"), "payout_svc");
-  await migrate({ url, sets: migrationSets });
-  pool = createPool({ url, applicationName: "payout-dispatch-test", max: 40 });
-  pace = createPace(inject("redisUrl"), logger);
-  await vi.waitFor(() => pace.ping(), { timeout: 10_000 });
-  rails = new Map();
-  app = buildApp({
-    version: "test",
-    logger,
-    pool,
-    registry: {
-      ...registry,
-      cycle: () => Promise.reject(new Error("no")),
-      payees: () => Promise.reject(new Error("no")),
-    },
-    ledger: {
-      latestRate: () => Promise.reject(new Error("no")),
-      reserve: () => Promise.reject(new Error("no")),
-    },
-    authenticate: auth.authenticatorOf("payout-svc"),
-    rails,
-    wake: () => undefined,
-  });
-});
-afterAll(async () => {
-  await app.close();
-  pace.close();
-  await pool.end();
-  await broker.stop();
-});
-
-const queues: CommandQueue[] = [];
-/** One copy of the service: it takes commands. */
-async function startCopy(): Promise<CommandQueue> {
-  const queue = startCommandQueue({
-    url: broker.url,
-    logger,
-    rails: new Map([...rails.keys()].map((rail) => [rail, 30])),
-    handle: createWorker({ pool, logger, rails, registry, vault, pace }),
-  });
-  queues.push(queue);
-  await expect
-    .poll(
-      () =>
-        queue.ping().then(
-          () => "up",
-          () => "down",
-        ),
-      { timeout: 10_000 },
-    )
-    .toBe("up");
-  return queue;
-}
-beforeEach(async () => {
-  await pool.query(
-    "TRUNCATE payout_stops, transfer_attempts, transfers, batch_approvals, payout_batches, outbox",
-  );
-  const connection = await connect(broker.url);
-  const channel = await connection.createChannel();
-  for (const rail of ["mpesa-ke", "airtel-ke"] as const) {
-    for (const queue of [queueOf(rail), deadQueueOf(rail)]) {
-      await channel.assertQueue(queue, {
-        durable: true,
-        ...(queue === queueOf(rail)
-          ? { deadLetterExchange: "payout.commands.dead", deadLetterRoutingKey: rail }
-          : {}),
-      });
-      await channel.purgeQueue(queue);
-    }
-  }
-  await connection.close();
-  mpesa = scripted("mpesa-ke");
-  airtel = scripted("airtel-ke");
-  rails.clear();
-  rails.set("mpesa-ke", mpesa.adapter).set("airtel-ke", airtel.adapter);
-  people.clear();
-  registry.down = vault.refuses = false;
-  vault.opened = [];
-  lines.length = 0;
-});
-afterEach(async () => {
-  await Promise.all(queues.splice(0).map((queue) => queue.close()));
-});
-
-/** A funded batch, put straight into the database: how it gets there is batches.test.ts. */
-async function funded(
-  count: number,
-  { rail = "mpesa-ke", programmeId = uuidV7() }: { rail?: Rail; programmeId?: string } = {},
-) {
-  const [id, cycleId] = [uuidV7(), uuidV7()];
-  await pool.query(
-    `INSERT INTO payout_batches (id, cycle_id, programme_id, country, amount, currency, pay_on,
-       created_by, fx_rate_id, fx_numerator, fx_denominator)
-     VALUES ($1, $2, $3, 'KE', $4, 'KES', '2027-01-15', 'mary', 'rate-1', 1, 130)`,
-    [id, cycleId, programmeId, AMOUNT.amount],
-  );
-  const transfers: string[] = [];
-  for (let n = 0; n < count; n++) {
-    const payee: Payee = {
-      beneficiaryId: uuidV7(),
-      language: "sw",
-      instrumentId: uuidV7(),
-      rail,
-      numberToken: `tok_phone_${uuidV7().replaceAll("-", "")}`,
-      bankCode: null,
-      numberChangedAt: null,
-    };
-    people.set(payee.beneficiaryId, payee);
-    const transferId = uuidV7();
-    transfers.push(transferId);
-    await pool.query(
-      `INSERT INTO transfers (id, batch_id, cycle_id, beneficiary_id, instrument_id, rail,
-         number_token, language, fund_amount, screened_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'sw', 2308, now())`,
-      [transferId, id, cycleId, payee.beneficiaryId, payee.instrumentId, rail, payee.numberToken],
-    );
-  }
-  await pool.query(
-    `UPDATE payout_batches SET status = 'risk_screened', payable = $2, held = 0, total = $3,
-       fund_total = $4, approvals_needed = 1 WHERE id = $1`,
-    [id, count, AMOUNT.amount * BigInt(count), 2308n * BigInt(count)],
-  );
-  await pool.query(
-    "INSERT INTO batch_approvals (batch_id, approver_id, maker_id) VALUES ($1, 'amos', 'mary')",
-    [id],
-  );
-  for (const status of ["approved", "funded"]) {
-    await pool.query("UPDATE payout_batches SET status = $2 WHERE id = $1", [id, status]);
-  }
-  return { id, cycleId, programmeId, transfers };
-}
-const round = (queue: Pick<CommandQueue, "publish">, window?: number) =>
-  dispatchRound({ pool, logger, commands: queue, ...(window === undefined ? {} : { window }) });
-const statuses = async (batchId?: string) => {
-  const { rows } = await pool.query<{ status: string; count: number }>(
-    `SELECT status, count(*)::integer AS count FROM transfers
-      WHERE $1::uuid IS NULL OR batch_id = $1 GROUP BY status`,
-    [batchId ?? null],
-  );
-  return Object.fromEntries(rows.map(({ status, count }) => [status, count]));
-};
-const settles = (expected: Record<string, number>, batchId?: string) =>
-  expect.poll(() => statuses(batchId), { timeout: 20_000 }).toEqual(expected);
-const onlyOne = async () => {
-  const { rows } = await pool.query<{
-    status: string;
-    reason: string | null;
-    attempt: string;
-    attempt_id: string;
-    reference: string;
-  }>(
-    `SELECT t.status, t.reason, a.status AS attempt, a.id AS attempt_id, a.reference
-       FROM transfers t JOIN transfer_attempts a ON a.transfer_id = t.id`,
-  );
-  expect(rows).toHaveLength(1);
-  const [row] = rows;
-  if (row === undefined) throw new Error("none");
-  return row;
-};
-async function depth(queue: string): Promise<number> {
-  const connection = await connect(broker.url);
-  const channel = await connection.createChannel();
-  const { messageCount } = await channel.checkQueue(queue);
-  await connection.close();
-  return messageCount;
-}
+import {
+  AMOUNT,
+  PHONE,
+  SECRET,
+  airtel,
+  app,
+  approver,
+  auth,
+  broker,
+  call,
+  depth,
+  funded,
+  lines,
+  logger,
+  mpesa,
+  onlyOne,
+  pace,
+  people,
+  pool,
+  queues,
+  rails,
+  registry,
+  round,
+  settles,
+  startCopy,
+  statuses,
+  vault,
+  type Who,
+} from "./harness.ts";
 
 describe("a funded batch", () => {
   it("is paid on every rail, each person once, and every step is told and audited", async () => {
@@ -277,7 +56,10 @@ describe("a funded batch", () => {
     await settles({ confirmed: 55 });
     expect([mpesa.orders.length, airtel.orders.length]).toEqual([40, 15]);
     expect(new Set(mpesa.orders.map(({ reference }) => reference)).size).toBe(40);
-    expect(mpesa.orders[0]).toMatchObject({ amount: AMOUNT, to: { phone: PHONE } });
+    expect(mpesa.orders[0]).toMatchObject({
+      amount: AMOUNT,
+      to: { phone: PHONE },
+    });
 
     const { rows } = await pool.query<{ topic: string; steps: string[] }>(
       `SELECT topic, array_agg(coalesce(payload->'payload'->>'status',
@@ -287,7 +69,10 @@ describe("a funded batch", () => {
     );
     const steps = ["funds_reserved", "risk_cleared", "submitted", "confirmed"];
     expect(rows).toEqual([
-      { topic: "audit.events", steps: steps.map((step) => `payout_transfer.${step}`) },
+      {
+        topic: "audit.events",
+        steps: steps.map((step) => `payout_transfer.${step}`),
+      },
       { topic: "payout.transfer.events", steps },
     ]);
     const batches = await pool.query("SELECT status FROM payout_batches WHERE id = ANY ($1)", [
@@ -331,7 +116,7 @@ describe("a funded batch", () => {
         return Promise.resolve();
       },
     });
-    const work = createWorker({ pool, logger, rails, registry, vault, pace });
+    const work = createWorker({ pool, logger, rails, registry, vault, pace, reviewAfterMs: 1 });
     const handled = await Promise.all(
       [...ids, ...ids].map((attemptId) => work("mpesa-ke", { attemptId, tries: 0 })),
     );
@@ -390,7 +175,9 @@ describe("nobody is paid twice for a cycle (§5.2)", () => {
          FROM transfers WHERE id = $1`,
       [transfers[0], uuidV7()],
     );
-    await expect(again).rejects.toMatchObject({ constraint: "transfers_once_per_cycle" });
+    await expect(again).rejects.toMatchObject({
+      constraint: "transfers_once_per_cycle",
+    });
   });
 
   it("the database refuses a second attempt while one may still pay, or has", async () => {
@@ -404,7 +191,9 @@ describe("nobody is paid twice for a cycle (§5.2)", () => {
          VALUES ($1, $2, 2, 'mpesa-ke', $3)`,
         [uuidV7(), transfers[0], randomUUID()],
       );
-    await expect(second()).rejects.toMatchObject({ constraint: "transfer_attempts_live" });
+    await expect(second()).rejects.toMatchObject({
+      constraint: "transfer_attempts_live",
+    });
     const { reference } = await onlyOne();
     await hearFromRail(
       pool,
@@ -412,7 +201,9 @@ describe("nobody is paid twice for a cycle (§5.2)", () => {
       { rail: "mpesa-ke", reference },
       { state: "paid", railId: "X1" },
     );
-    await expect(second()).rejects.toMatchObject({ constraint: "transfer_attempts_live" });
+    await expect(second()).rejects.toMatchObject({
+      constraint: "transfer_attempts_live",
+    });
   });
 
   it("and steps that are not in the saga", async () => {
@@ -436,31 +227,13 @@ describe("nobody is paid twice for a cycle (§5.2)", () => {
   });
 });
 
-interface Who {
-  id: string;
-  roles: Role[];
-  countries?: string[];
-  programmes?: string[];
-}
-const approver: Who = { id: "amos", roles: ["finance_approver"] };
-async function call(who: Who, method: "GET" | "POST", url: string, payload?: object) {
-  const token = await auth.userContext(
-    { countries: ["*"], programmes: ["*"], ...who },
-    "payout-svc",
-  );
-  const response = await app.inject({
-    method,
-    url,
-    headers: { authorization: `Bearer ${token}` },
-    ...(payload === undefined ? {} : { payload }),
-  });
-  return {
-    status: response.statusCode,
-    body: response.json<{ code?: string; stop_id: string; stops: { subject: string }[] }>(),
-  };
-}
 const stop = async (kind: string, subject: string, who = approver) =>
-  call(who, "POST", "/stops", { stop_id: uuidV7(), kind, subject, reason: "Something is wrong" });
+  call(who, "POST", "/stops", {
+    stop_id: uuidV7(),
+    kind,
+    subject,
+    reason: "Something is wrong",
+  });
 const lift = (id: string, who = approver) =>
   call(who, "POST", `/stops/${id}/lift`, { reason: "It is fine again" });
 
@@ -534,9 +307,15 @@ describe("kill switches", () => {
     expect((await may("/stops")).users.sort()).toEqual(
       ["admin", "finance_approver", "finance_maker", "programme_manager", "risk_analyst"].sort(),
     );
-    const { body } = await stop("rail", "mpesa-ke", { id: "ann", roles: ["risk_analyst"] });
+    const { body } = await stop("rail", "mpesa-ke", {
+      id: "ann",
+      roles: ["risk_analyst"],
+    });
     expect((await may(`/stops/${body.stop_id}/lift`)).users).toEqual(["finance_approver"]);
-    const both = await lift(body.stop_id, { id: "root", roles: ["admin", "finance_approver"] });
+    const both = await lift(body.stop_id, {
+      id: "root",
+      roles: ["admin", "finance_approver"],
+    });
     expect([both.status, both.body.code]).toEqual([403, "admins_cannot_approve"]);
     expect((await call(approver, "GET", "/stops")).body.stops).toHaveLength(1);
   });
@@ -589,12 +368,15 @@ describe("when something goes wrong", () => {
     expect((await onlyOne()).attempt).toBe("unknown");
   });
 
-  it("a definite no is a failure, with its reason", async () => {
+  it("a definite no that will not pass goes to a person, with its reason", async () => {
     await funded(1);
     mpesa.answer = () => ({ state: "failed", code: "account_not_found" });
     await round(await startCopy());
-    await settles({ failed: 1 });
-    expect(await onlyOne()).toMatchObject({ attempt: "failed", reason: "account_not_found" });
+    await settles({ manual_review: 1 });
+    expect(await onlyOne()).toMatchObject({
+      attempt: "failed",
+      reason: "account_not_found",
+    });
   });
 
   it("what a rail never looked at goes out again later, as the same attempt", async () => {
@@ -618,14 +400,25 @@ describe("when something goes wrong", () => {
     await settles({ confirmed: 2 });
 
     const gone = createPace("redis://127.0.0.1:1", createLogger({ service: "x", level: "silent" }));
-    const work = createWorker({ pool, logger, rails, registry, vault, pace: gone });
+    const work = createWorker({
+      pool,
+      logger,
+      rails,
+      registry,
+      vault,
+      pace: gone,
+      reviewAfterMs: 1,
+    });
     const { transfers } = await funded(1);
     await round({ publish: () => Promise.resolve() });
     const { rows } = await pool.query<{ id: string }>(
       "SELECT id FROM transfer_attempts WHERE transfer_id = $1",
       [transfers[0]],
     );
-    const handled = await work("mpesa-ke", { attemptId: rows[0]?.id ?? "", tries: 0 });
+    const handled = await work("mpesa-ke", {
+      attemptId: rows[0]?.id ?? "",
+      tries: 0,
+    });
     expect(handled).toMatchObject({ again: expect.any(Number) as number });
     expect(mpesa.orders).toHaveLength(2);
     gone.close();
@@ -644,7 +437,7 @@ describe("when something goes wrong", () => {
       numberToken: "tok_phone_new",
     });
     await round(await startCopy());
-    await settles({ confirmed: 1, failed: 3 });
+    await settles({ confirmed: 1, manual_review: 3 });
     expect(mpesa.orders).toHaveLength(1);
     expect(vault.opened).toHaveLength(1);
   });
@@ -754,8 +547,15 @@ describe("news from a rail", () => {
 
   it("a payment of another amount, or with another's id, goes to a person", async () => {
     const { reference } = await accepted();
-    await hear(reference, { state: "paid", railId: "A1", amount: money(1n, "KES") });
-    expect(await onlyOne()).toMatchObject({ status: "manual_review", reason: "amount_mismatch" });
+    await hear(reference, {
+      state: "paid",
+      railId: "A1",
+      amount: money(1n, "KES"),
+    });
+    expect(await onlyOne()).toMatchObject({
+      status: "manual_review",
+      reason: "amount_mismatch",
+    });
 
     await funded(1);
     mpesa.answer = () => ({ state: "paid", railId: "A1" });
@@ -769,7 +569,7 @@ describe("news from a rail", () => {
 
   it("money that arrives after a no goes to a person", async () => {
     const { reference } = await accepted();
-    await hear(reference, { state: "failed", code: "refused" });
+    await hear(reference, { state: "failed", code: "expired" });
     expect((await onlyOne()).status).toBe("failed");
     await hear(reference, { state: "paid", railId: "A2" });
     expect(await onlyOne()).toMatchObject({
@@ -782,7 +582,7 @@ describe("news from a rail", () => {
     const news = fc.constantFrom(
       { state: "pending" } as const,
       { state: "paid", railId: "ONE" } as const,
-      { state: "failed", code: "refused" } as const,
+      { state: "failed", code: "expired" } as const,
     );
     const { attempt_id } = await onlyOneAfter(accepted);
     await fc.assert(
@@ -812,7 +612,7 @@ describe("news from a rail", () => {
       await client.query("UPDATE transfers SET status = 'accepted_by_rail', reason = NULL");
       await client.query(
         `UPDATE transfer_attempts SET status = 'accepted_by_rail', rail_id = NULL,
-           failure_code = NULL, ended_at = NULL WHERE id = $1`,
+           failure_code = NULL, ended_at = NULL, ask_at = NULL WHERE id = $1`,
         [attemptId],
       );
     });

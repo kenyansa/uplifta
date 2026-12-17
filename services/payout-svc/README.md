@@ -7,20 +7,24 @@ npm run dev -w @uplifta/payout-svc   # needs `npm run infra:up`, and registry-, 
 npm test -- --project payout-svc     # needs Docker
 ```
 
-| Path                                     | Who                                                                      | What                                               |
-| ---------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------- |
-| `POST /batches`                          | `finance_maker`                                                          | makes a batch of a programme cycle                 |
-| `GET /batches`, `/:id`, `/:id/transfers` | finance, `programme_manager`, `risk_analyst`, `auditor`, where they work | batches, and who is in them, without their numbers |
-| `POST /batches/:id/approve`              | `finance_approver`                                                       | one yes, to the `version` they looked at           |
-| `POST /batches/:id/cancel`               | finance                                                                  | gives it up, with a reason                         |
-| `POST /batches/:id/fund`                 | finance                                                                  | asks the ledger again after it said no             |
-| `GET /stops`                             | those below, `auditor`                                                   | the kill switches that are on                      |
-| `POST /stops`                            | finance, `programme_manager`, `risk_analyst`, `admin`, where they work   | stops new payments of a programme, country or rail |
-| `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                    |
-| `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                |
-| `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                    |
+| Path                                     | Who                                                                      | What                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `POST /batches`                          | `finance_maker`                                                          | makes a batch of a programme cycle                                         |
+| `GET /batches`, `/:id`, `/:id/transfers` | finance, `programme_manager`, `risk_analyst`, `auditor`, where they work | batches, and who is in them, without their numbers                         |
+| `POST /batches/:id/approve`              | `finance_approver`                                                       | one yes, to the `version` they looked at                                   |
+| `POST /batches/:id/cancel`               | finance                                                                  | gives it up, with a reason                                                 |
+| `POST /batches/:id/fund`                 | finance                                                                  | asks the ledger again after it said no                                     |
+| `GET /reviews`, `GET /transfers/:id`     | who may read batches                                                     | payments that wait for a person; one payment with every attempt            |
+| `POST /transfers/:id/resolutions`        | finance, never with `admin`                                              | says what became of a payment in review: `paid`, `pay_again` or `not_paid` |
+| `POST /resolutions/:id/approve`          | `finance_approver`, not who proposed it                                  | and so it is done                                                          |
+| `POST /resolutions/:id/reject`           | finance                                                                  | or not                                                                     |
+| `GET /stops`                             | those below, `auditor`                                                   | the kill switches that are on                                              |
+| `POST /stops`                            | finance, `programme_manager`, `risk_analyst`, `admin`, where they work   | stops new payments of a programme, country or rail                         |
+| `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                                            |
+| `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                                        |
+| `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                                            |
 
-Through the gateway they are under `/api/payout-batches` and `/api/payout-stops`.
+Through the gateway they are under `/api/payout-batches`, `/api/payout-stops`, `/api/payout-reviews`, `/api/payout-transfers` and `/api/payout-resolutions`.
 
 ## A batch's way
 
@@ -49,7 +53,7 @@ A batch can be `cancelled` until it is funded (D26). Otherwise one made by mista
 
 ```
 pending ─▶ funds_reserved ─▶ risk_cleared ─▶ submitted ─▶ accepted_by_rail ─▶ confirmed | failed
-                 ▲                               │  └─▶ unknown ─▶ (2.6 asks the rail)
+                 ▲                               │  └─▶ unknown ─▶ the rail is asked
                  └──────── never left ───────────┘        anything odd ─▶ manual_review
 ```
 
@@ -65,8 +69,18 @@ pending ─▶ funds_reserved ─▶ risk_cleared ─▶ submitted ─▶ accept
 - **The dead-letter queues** (`payout.<rail>.dead`) get what nobody can do anything with. The payment is then `manual_review`: it certainly never left.
 - **Places at a rail** count for each copy of the service, its pace for all together.
 
+## When nobody knows (§8.3, ADR-0005)
+
+1. **`unknown`**: no clear answer to the request, a crash just after it, or no callback in time (`callbackWithinS`, two minutes; ten seconds for a rail that sends none). The sweeper then has the rail asked, with the attempt's own reference. Kill switches do not stop this.
+2. **The rail says paid or failed:** that is it. "Never heard of it" counts as failed only once the attempt is old enough. Anything else: it is asked again, after half a minute at first and a quarter of an hour at most.
+3. **No clear word for `PAYOUT_REVIEW_AFTER_MINUTES`** (6 hours): `manual_review`.
+4. **`failed`** for a reason that passes (too little float, a limit, expired, never received) or is not given: after two minutes the rail is asked once more, and only if it says no again, and not for a reason that stays, a new attempt is made, with a new reference. At most three attempts. Any other reason goes to a person at once, so that nobody is left unpaid without somebody knowing.
+5. **A person** looks at the rail's portal and proposes what happened; another one approves. Then the payment is `confirmed`, gets a new attempt, or is `failed` for good. If the rail ever gave the payment an id, it cannot be paid again.
+
+The database refuses a new attempt while an older one may still pay or has an id from the rail, and any way out of a review without two people.
+
 ## Speed
 
 One rail, 1000 payments, with the simulator, Postgres and RabbitMQ all on the 4-core development machine: about 30 a second, all confirmed, none twice. The target is 50 (§13). All four cores were busy, and a second copy made it no faster, so it has to be measured again on a bigger machine.
 
-The code: `src/batches.ts` what people do, `src/steps.ts` what happens to a batch by itself, `src/dispatch.ts` dispatcher and worker, `src/transfers.ts` the saga and news from rails, `src/commands.ts` RabbitMQ, `src/pace.ts` Redis, `src/stops.ts` kill switches, `src/peers.ts` the calls to other services.
+The code: `src/batches.ts` what people do, `src/steps.ts` what happens to a batch by itself, `src/dispatch.ts` dispatcher and worker, `src/transfers.ts` the saga and news from rails, `src/commands.ts` RabbitMQ, `src/pace.ts` Redis, `src/stops.ts` kill switches, `src/reviews.ts` payments that need a person, `src/peers.ts` the calls to other services.

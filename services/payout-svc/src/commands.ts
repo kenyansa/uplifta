@@ -13,11 +13,17 @@ export const DEAD = "payout.commands.dead";
 export const queueOf = (rail: Rail) => `payout.${rail}`;
 export const deadQueueOf = (rail: Rail) => `payout.${rail}.dead`;
 
-const command = z.strictObject({ attempt_id: z.uuid(), tries: z.number().int().min(0) });
+const command = z.strictObject({
+  attempt_id: z.uuid(),
+  tries: z.number().int().min(0),
+  ask: z.boolean().default(false),
+});
 export interface Command {
   attemptId: string;
   /** How often it was put off before. */
   tries: number;
+  /** Do not pay: ask the rail what became of it. */
+  ask?: boolean;
 }
 /** `again`: put off by so long. `dead`: nobody can do anything with it. */
 export type Handled = "done" | "dead" | { again: number };
@@ -47,14 +53,18 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
   const tags: string[] = [];
   const isClosed = () => closed;
 
-  async function publish(rail: Rail, { attemptId, tries }: Command, delayMs = 0): Promise<void> {
+  async function publish(
+    rail: Rail,
+    { attemptId, tries, ask = false }: Command,
+    delayMs = 0,
+  ): Promise<void> {
     const open = channel;
     if (open === undefined) throw new Error("RabbitMQ is not connected");
     await new Promise<void>((resolve, reject) => {
       open.publish(
         EXCHANGE,
         rail,
-        Buffer.from(JSON.stringify({ attempt_id: attemptId, tries })),
+        Buffer.from(JSON.stringify({ attempt_id: attemptId, tries, ask })),
         {
           persistent: true,
           contentType: "application/json",
@@ -72,8 +82,10 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
   async function work(rail: Rail, message: ConsumeMessage, on: ConfirmChannel): Promise<void> {
     let read: Command | undefined;
     try {
-      const { attempt_id, tries } = command.parse(JSON.parse(message.content.toString("utf8")));
-      read = { attemptId: attempt_id, tries };
+      const { attempt_id, tries, ask } = command.parse(
+        JSON.parse(message.content.toString("utf8")),
+      );
+      read = { attemptId: attempt_id, tries, ask };
     } catch {
       logger.error({ rail }, "a command that cannot be read");
     }

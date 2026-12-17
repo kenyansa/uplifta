@@ -112,7 +112,7 @@ afterAll(async () => {
 let cycle: Cycle;
 beforeEach(async () => {
   await pool.query(
-    "TRUNCATE transfer_attempts, transfers, batch_approvals, payout_batches, outbox",
+    "TRUNCATE transfer_resolutions, transfer_attempts, transfers, batch_approvals, payout_batches, outbox",
   );
   registry.people = people(10);
   registry.diesAfter = Infinity;

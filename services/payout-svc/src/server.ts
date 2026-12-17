@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { Rail } from "@uplifta/contracts";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { isNegative, parse, type Money } from "@uplifta/money";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
@@ -21,7 +22,10 @@ import { advanceAll } from "./steps.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
   outboxMigrations,
-  { name: "payout_svc", dir: fileURLToPath(new URL("../migrations/", import.meta.url)) },
+  {
+    name: "payout_svc",
+    dir: fileURLToPath(new URL("../migrations/", import.meta.url)),
+  },
 ];
 
 const EVERY_MS = 5000;
@@ -41,6 +45,15 @@ const secret = (name: string) => {
 /** A local service's address, with its password from .env, unless one is given. */
 const address = (name: string, passwordName: string, local: (password: string) => string) =>
   setting(name, "") || local(encodeURIComponent(secret(passwordName)));
+
+/** How long a rail is asked about a payment before a person has to look. */
+function reviewAfterMs(): number {
+  const minutes = Number(setting("PAYOUT_REVIEW_AFTER_MINUTES", "360"));
+  if (!Number.isInteger(minutes) || minutes < 1) {
+    throw new Error("PAYOUT_REVIEW_AFTER_MINUTES must be a whole number of minutes");
+  }
+  return minutes * 60_000;
+}
 
 /** In whole or decimal dollars. The demo's Kenyan batch is worth more, its Malawian one less. */
 export function secondApproverAbove(): Money {
@@ -87,6 +100,8 @@ export async function start(telemetry: Telemetry): Promise<void> {
     "REDIS_PASSWORD",
     (password) => `redis://:${password}@127.0.0.1:16379`,
   );
+  const reviewAfter = reviewAfterMs();
+  const callbackWithinS = (rail: Rail) => rails.get(rail)?.limits().callbackWithinS ?? null;
   await runService({
     ...config,
     telemetry,
@@ -102,7 +117,10 @@ export async function start(telemetry: Telemetry): Promise<void> {
         },
       });
       onShutdown("postgres", () => pool.end());
-      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      const publisher = kafkaPublisher({
+        brokers: config.kafkaBrokers,
+        clientId: config.service,
+      });
       onShutdown("kafka", () => publisher.close());
       const relay = createRelay({ pool, publisher, logger });
       relay.start();
@@ -128,11 +146,19 @@ export async function start(telemetry: Telemetry): Promise<void> {
         url: rabbitUrl,
         logger,
         rails: new Map([...rails].map(([name, rail]) => [name, inHand(rail)])),
-        handle: createWorker({ pool, logger, rails, registry, vault, pace }),
+        handle: createWorker({
+          pool,
+          logger,
+          rails,
+          registry,
+          vault,
+          pace,
+          reviewAfterMs: reviewAfter,
+        }),
       });
       onShutdown("rabbitmq", () => commands.close());
       const dispatching = startRounds(DISPATCH_EVERY_MS, async () => {
-        await dispatchRound({ pool, logger, commands }).catch((error: unknown) => {
+        await dispatchRound({ pool, logger, commands, callbackWithinS }).catch((error: unknown) => {
           logger.error({ err: error }, "could not look for payments to send");
         });
       });

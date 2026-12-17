@@ -26,6 +26,7 @@ import {
   lockAttempt,
   moveTransfer,
   setUnknown,
+  toReview,
   transfersById,
   attemptById,
   moveTransfers,
@@ -40,6 +41,8 @@ export interface DispatchDependencies {
   commands: Pick<CommandQueue, "publish">;
   /** How many commands may wait for one rail. The rest wait in our database. */
   window?: number;
+  /** When a payment without a callback is asked about, in seconds. */
+  callbackWithinS: (rail: Rail) => number | null;
 }
 
 const ALL_RAILS = Object.keys(RAILS) as Rail[];
@@ -50,10 +53,11 @@ const CLAIM_AT_ONCE = 50;
 export async function dispatchRound(dependencies: DispatchDependencies): Promise<void> {
   const { pool, logger } = dependencies;
   await startBatches(pool);
-  await tidyUp(pool, logger);
+  await tidyUp(dependencies);
   await Promise.all(
     ALL_RAILS.map(async (rail) => {
       try {
+        await askAbout(dependencies, rail);
         await fillQueue(dependencies, rail);
       } catch (error) {
         logger.warn({ err: error, rail }, "could not queue payments; will retry");
@@ -75,7 +79,7 @@ async function startBatches(pool: Pool): Promise<void> {
 }
 
 /** After a crash, or a command that RabbitMQ lost. */
-async function tidyUp(pool: Pool, logger: Logger): Promise<void> {
+async function tidyUp({ pool, logger }: DispatchDependencies): Promise<void> {
   await pool.query(
     `UPDATE transfer_attempts SET published_at = NULL
       WHERE status = 'queued' AND greatest(published_at, due_at) < now() - interval '10 minutes'`,
@@ -87,11 +91,60 @@ async function tidyUp(pool: Pool, logger: Logger): Promise<void> {
   );
   for (const { id } of rows) {
     logger.warn({ attempt_id: id }, "a payment was sent, and then we stopped: unknown");
-    await withTransaction(pool, async (client) => {
-      const locked = await lockAttempt(client, { id });
-      if (locked !== undefined) await setUnknown(client, locked);
-    });
+    await makeUnknown(pool, id);
   }
+}
+
+const makeUnknown = (pool: Pool, id: string): Promise<void> =>
+  withTransaction(pool, async (client) => {
+    const locked = await lockAttempt(client, { id });
+    if (locked !== undefined) await setUnknown(client, locked);
+  });
+
+/** A rail that calls nobody back is asked after this. */
+const ASK_AFTER_S = 10;
+/** Each round, so twice a second: about as fast as a rail may be asked. */
+const ASK_AT_ONCE = 25;
+
+/**
+ * The timeout sweeper (§8.3). Payments whose callback is overdue become
+ * `unknown`, and for each that is due a command goes out to ask the rail.
+ * Kill switches do not stop this: nothing stays half sent.
+ */
+async function askAbout(
+  { pool, commands, callbackWithinS }: DispatchDependencies,
+  rail: Rail,
+): Promise<void> {
+  const overdue = await pool.query<{ id: string }>(
+    `SELECT id FROM transfer_attempts
+      WHERE status = 'accepted_by_rail' AND rail = $1
+        AND submitted_at < now() - $2 * interval '1 second'
+      ORDER BY submitted_at LIMIT 100`,
+    [rail, callbackWithinS(rail) ?? ASK_AFTER_S],
+  );
+  for (const { id } of overdue.rows) await makeUnknown(pool, id);
+
+  // The worker asks again by itself. Should that command be lost, we come
+  // back to it here.
+  const due = await pool.query<{ id: string }>(
+    `UPDATE transfer_attempts SET ask_at = now() + interval '30 minutes'
+      WHERE id IN (SELECT id FROM transfer_attempts
+                    WHERE rail = $1 AND ask_at <= now() ORDER BY ask_at LIMIT $2
+                      FOR UPDATE SKIP LOCKED)
+      RETURNING id`,
+    [rail, ASK_AT_ONCE],
+  );
+  const ids = due.rows.map(({ id }) => id);
+  const sent = await Promise.allSettled(
+    ids.map((attemptId) => commands.publish(rail, { attemptId, tries: 0, ask: true })),
+  );
+  const failed = ids.filter((_, n) => sent[n]?.status === "rejected");
+  if (failed.length === 0) return;
+  await pool.query(
+    "UPDATE transfer_attempts SET ask_at = now() WHERE id = ANY ($1::uuid[]) AND ask_at IS NOT NULL",
+    [failed],
+  );
+  throw new Error(`RabbitMQ did not take ${String(failed.length)} questions`);
 }
 
 async function fillQueue(
@@ -190,6 +243,8 @@ export interface WorkerDependencies {
   registry: Pick<Registry, "payee">;
   vault: Vault;
   pace: Pick<Pace, "next">;
+  /** How long to ask about a payment before a person has to look. */
+  reviewAfterMs: number;
 }
 
 /** Enough for a service that is down for a few hours. */
@@ -197,6 +252,10 @@ export const MAX_TRIES = 50;
 /** From 2 seconds to 5 minutes, spread out, so that not all come back at once. */
 export const backoffMs = (tries: number, random = Math.random()) =>
   Math.min(300_000, 2000 * 2 ** Math.min(tries, 10)) * (0.5 + random / 2);
+
+/** From half a minute to a quarter of an hour. */
+export const askAgainMs = (tries: number, random = Math.random()) =>
+  Math.min(900_000, 30_000 * 2 ** Math.min(tries, 10)) * (0.5 + random / 2);
 
 /** Lets only so many do something at once; the others wait their turn. */
 function slots(count: number) {
@@ -220,7 +279,7 @@ export const inHand = (rail: PayoutRail): number => 3 * rail.limits().concurrent
 
 /** Takes one command to its rail. Until `submit` nothing has left, so it can be put off. */
 export function createWorker(dependencies: WorkerDependencies) {
-  const { pool, logger, rails, registry, vault, pace } = dependencies;
+  const { pool, logger, rails, registry, vault, pace, reviewAfterMs } = dependencies;
 
   const places = new Map<Rail, ReturnType<typeof slots>>();
   const placeAt = (rail: Rail, to: PayoutRail) => {
@@ -244,7 +303,7 @@ export function createWorker(dependencies: WorkerDependencies) {
     await withTransaction(pool, async (client) => {
       const locked = await lockAttempt(client, { id: attemptId });
       if (locked?.attempt.status !== "queued") return;
-      await failAttempt(client, locked, code, "manual_review");
+      await failAttempt(client, locked, code);
     });
     return "dead";
   };
@@ -304,7 +363,60 @@ export function createWorker(dependencies: WorkerDependencies) {
       await moveTransfer(client, locked.transfer, "funds_reserved", "not_sent");
     });
 
-  return async function handle(rail: Rail, { attemptId, tries }: Command): Promise<Handled> {
+  /** Asks the rail what became of a payment. Never sends one. */
+  async function ask(rail: Rail, attemptId: string, tries: number): Promise<Handled> {
+    const about = { rail, attempt_id: attemptId };
+    const found = await attemptById(pool, attemptId);
+    const to = rails.get(rail);
+    if (found?.attempt.rail !== rail || to === undefined) {
+      logger.error(about, "a question about a payment we do not know");
+      return "dead";
+    }
+    const { submittedAt, askAt, reference } = found.attempt;
+    // Settled since.
+    if (askAt === null || submittedAt === null) return "done";
+    try {
+      const answer = await placeAt(
+        rail,
+        to,
+      )(async () => {
+        await sleep(await pace.next(rail, to.limits().perSecond));
+        await pool.query("UPDATE transfer_attempts SET asks = asks + 1 WHERE id = $1", [attemptId]);
+        return to.queryStatus({ reference, sentAt: submittedAt });
+      });
+      if (answer.state === "paid" || answer.state === "failed") {
+        await hearFromRail(pool, logger, { rail, reference }, answer);
+        return "done";
+      }
+    } catch (error) {
+      logger.warn({ ...about, err: error, tries }, "a rail could not say what became of a payment");
+    }
+    if (Date.now() - submittedAt.getTime() >= reviewAfterMs) {
+      await withTransaction(pool, async (client) => {
+        const locked = await lockAttempt(client, { id: attemptId });
+        if (locked === undefined || locked.attempt.askAt === null) return;
+        logger.error(about, "nobody could say what became of a payment");
+        const { status } = locked.attempt;
+        const why = status === "failed" ? "failure_not_confirmed" : "still_unknown";
+        await toReview(client, logger, locked.transfer, why);
+      });
+      return "done";
+    }
+    const again = askAgainMs(tries);
+    await pool.query(
+      `UPDATE transfer_attempts SET ask_at = now() + $2 * interval '1 millisecond'
+              + interval '10 minutes'
+        WHERE id = $1 AND ask_at IS NOT NULL`,
+      [attemptId, again],
+    );
+    return { again };
+  }
+
+  return async function handle(
+    rail: Rail,
+    { attemptId, tries, ask: asking = false }: Command,
+  ): Promise<Handled> {
+    if (asking) return ask(rail, attemptId, tries);
     const about = { rail, attempt_id: attemptId };
     const found = await attemptById(pool, attemptId);
     const to = rails.get(rail);
@@ -366,10 +478,7 @@ export function createWorker(dependencies: WorkerDependencies) {
         if (error instanceof RailUnclear) logger.warn(log, "a payment's outcome is unknown");
         else logger.error(log, "an adapter broke: the payment's outcome is unknown");
         return async () => {
-          await withTransaction(pool, async (client) => {
-            const locked = await lockAttempt(client, { id: attemptId });
-            if (locked !== undefined) await setUnknown(client, locked);
-          });
+          await makeUnknown(pool, attemptId);
           return "done";
         };
       }
