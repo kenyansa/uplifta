@@ -310,6 +310,36 @@ export const ROUTES: readonly ProxyRoute[] = [
   },
   {
     method: "GET",
+    path: "/api/payout-reviews",
+    service: "payout-svc",
+    upstream: "/reviews",
+  },
+  {
+    method: "GET",
+    path: "/api/payout-transfers/:id",
+    service: "payout-svc",
+    upstream: "/transfers/:id",
+  },
+  {
+    method: "POST",
+    path: "/api/payout-transfers/:id/resolutions",
+    service: "payout-svc",
+    upstream: "/transfers/:id/resolutions",
+  },
+  {
+    method: "POST",
+    path: "/api/payout-resolutions/:id/approve",
+    service: "payout-svc",
+    upstream: "/resolutions/:id/approve",
+  },
+  {
+    method: "POST",
+    path: "/api/payout-resolutions/:id/reject",
+    service: "payout-svc",
+    upstream: "/resolutions/:id/reject",
+  },
+  {
+    method: "GET",
     path: "/api/payout-stops",
     service: "payout-svc",
     upstream: "/stops",
