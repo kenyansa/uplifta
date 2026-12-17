@@ -312,6 +312,21 @@ describe("making a batch", () => {
     ]);
   });
 
+  it("shares it out the same in parts, as a batch of 100,000 is", async () => {
+    cycle.amount = money(100_000n, "KES");
+    steps.priceAtOnce = 3;
+    try {
+      const id = await screened();
+      const { rows } = await pool.query<{ cents: string }>(
+        "SELECT fund_amount::text AS cents FROM transfers WHERE batch_id = $1 ORDER BY id",
+        [id],
+      );
+      expect(rows.map(({ cents }) => cents)).toEqual(["770", "770", ...Array<string>(8).fill("769")]);
+    } finally {
+      delete steps.priceAtOnce;
+    }
+  });
+
   it("goes on only when risk-svc has looked at everyone, and at nobody else", async () => {
     const id = uuidV7();
     await create(id);

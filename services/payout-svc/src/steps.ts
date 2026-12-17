@@ -21,6 +21,8 @@ import type { Ledger, Registry, Risk } from "./peers.ts";
 
 const SELF: Actor = { type: "service", id: PRODUCER };
 const SCREEN_AT_ONCE = 1000;
+/** Rows set by one statement: 100,000 in one took longer than a statement may. */
+const PRICE_AT_ONCE = 5000;
 
 export interface StepDependencies {
   pool: Pool;
@@ -30,6 +32,8 @@ export interface StepDependencies {
   logger: Logger;
   /** A batch that takes more than this from the fund needs two approvers (§5.4). */
   secondApproverAbove: Money;
+  /** How many payments are priced by one statement. */
+  priceAtOnce?: number;
 }
 
 /** Takes every batch as far as it can go by itself now. One that fails does not stop the others. */
@@ -166,7 +170,7 @@ export function costOf(amount: Money, payable: number, rate: FxRate) {
 
 /** Adds the batch up, and sets how many must approve it. */
 export async function price(
-  { pool, secondApproverAbove }: StepDependencies,
+  { pool, secondApproverAbove, priceAtOnce = PRICE_AT_ONCE }: StepDependencies,
   id: string,
 ): Promise<void> {
   await withTransaction(pool, async (client) => {
@@ -191,21 +195,31 @@ export async function price(
       return;
     }
     const { total, fundTotal, shares } = costOf(batch.amount, payable, batch.rate);
-    const [larger] = shares;
-    const smaller = shares.at(-1);
-    if (larger === undefined || smaller === undefined) throw new Error("no shares");
-    await client.query(
-      `UPDATE transfers t SET fund_amount = CASE WHEN n.place <= $2 THEN $3 ELSE $4 END::bigint
-         FROM (SELECT id, row_number() OVER (ORDER BY id) AS place
-                 FROM transfers WHERE batch_id = $1 AND status = 'pending') n
-        WHERE t.id = n.id`,
-      [
-        id,
-        shares.filter((share) => equals(share, larger)).length,
-        toMinorString(larger),
-        toMinorString(smaller),
-      ],
+    const [first] = shares;
+    const last = shares.at(-1);
+    if (first === undefined || last === undefined) throw new Error("no shares");
+    // The first ones by id take the larger share. In parts, all in this one transaction.
+    const larger = shares.filter((share) => equals(share, first)).length;
+    const { rows: ids } = await client.query<{ id: string }>(
+      "SELECT id FROM transfers WHERE batch_id = $1 AND status = 'pending' ORDER BY id",
+      [id],
     );
+    if (ids.length !== payable) throw new Error("a batch's payments changed while it was priced");
+    for (let from = 0; from < ids.length; from += priceAtOnce) {
+      const part = ids.slice(from, from + priceAtOnce);
+      const { rowCount } = await client.query(
+        `UPDATE transfers t SET fund_amount = p.amount
+           FROM unnest($2::uuid[], $3::bigint[]) AS p (id, amount)
+          WHERE t.id = p.id AND t.batch_id = $1 AND t.status = 'pending'`,
+        [
+          id,
+          part.map((row) => row.id),
+          part.map((_, n) => toMinorString(from + n < larger ? first : last)),
+        ],
+      );
+      if (rowCount !== part.length)
+        throw new Error("a batch's payments changed while it was priced");
+    }
     await move(client, batch, "risk_screened", SELF, {
       set: ["payable = $4", "held = $5", "total = $6", "fund_total = $7", "approvals_needed = $8"],
       values: [
