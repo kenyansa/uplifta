@@ -11,22 +11,22 @@ import { isBooked, post } from "../src/posting.ts";
 const FLOAT = money(1_000_000n, FUND_CURRENCY);
 
 /** Fills every rail's float from our own money. Once: a second run adds nothing. */
-export async function seedFloats(pool: Pool): Promise<number> {
+export async function seedFloats(pool: Pool, float = FLOAT): Promise<number> {
   let filled = 0;
   for (const [rail, currency] of Object.entries(RAILS)) {
     const source = { sourceType: "demo_float", sourceId: rail, postingKind: "filled" };
     if (await isBooked(pool, source)) continue;
     const rate = await latestRate(pool, FUND_CURRENCY, currency);
     if (rate === undefined) throw new Error(`no rate from ${FUND_CURRENCY} to ${currency}`);
-    const local = convert(FLOAT, rate).converted;
+    const local = convert(float, rate).converted;
     await post(
       pool,
       {
         ...source,
         fxRateId: rate.id,
         lines: [
-          { account: FX_CLEARING, side: "debit", amount: FLOAT },
-          { account: generalReserve(FUND_CURRENCY), side: "credit", amount: FLOAT },
+          { account: FX_CLEARING, side: "debit", amount: float },
+          { account: generalReserve(FUND_CURRENCY), side: "credit", amount: float },
           { account: railFloat(rail, currency), side: "debit", amount: local },
           { account: FX_CLEARING, side: "credit", amount: local },
         ],

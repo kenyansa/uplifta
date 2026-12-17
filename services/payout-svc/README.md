@@ -5,6 +5,7 @@ Pays beneficiaries (spec §8). Batches, their approval and their money, sending 
 ```sh
 npm run dev -w @uplifta/payout-svc   # needs `npm run infra:up`, and registry-, vault-, ledger-, risk-svc and rail-simulator
 npm test -- --project payout-svc     # needs Docker
+npm run test:chaos                   # when everything breaks (below); needs Docker and up to 40 minutes
 ```
 
 | Path                                     | Who                                                                      | What                                                                                     |
@@ -110,6 +111,21 @@ Things to know:
 - **A rail says "paid" after the release:** nothing is changed by itself. It is logged as an error; reconciliation (PLAN 4.1) has to find and book it.
 - **Rail fees** are not booked yet. They come with the rails' statements (PLAN 4.1).
 - The database refuses a booking without the rail's id, a release without two people, and the end of a batch with open payments.
+
+## When everything breaks
+
+`npm run test:chaos` (`chaos/`) runs the seven services that pay somebody as processes of their own, with real Postgres, Kafka, RabbitMQ, Redis and Vault. All eleven rails misbehave in every way that `rail-simulator` knows. Six batches of 200 people are each struck while they are under way:
+
+- nothing more than the rails;
+- `payout-svc` is killed three times while rails have its payments;
+- `ledger-svc` is killed twice while it books, and stays away for ten seconds;
+- Kafka freezes, and `payout-svc` and `ledger-svc`, with their outbox relays, are killed while they wait for it;
+- `payout-svc` is killed with commands in hand, and then RabbitMQ goes down;
+- registry, vault, audit trail and the rails themselves are killed in turn.
+
+Then: nobody is paid twice, counted in the rails' own books; everybody is paid or waits for a person; the ledger has one entry for each payment, and balances; the audit chain is whole and has every event once; no rail got more than its pace; no log has anybody's number. No waiting time is shortened, so it takes from a quarter of an hour to forty minutes.
+
+`npm run test:chaos:large` pays one batch of 100,000 (§8.1, EGR-7); `CHAOS_TRANSFERS=3000` makes it smaller. Neither is part of `npm test` or of CI.
 
 ## Speed
 
