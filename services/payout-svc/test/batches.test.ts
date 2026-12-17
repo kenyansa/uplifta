@@ -405,6 +405,16 @@ describe("nobody is paid twice for a cycle", () => {
       pool.query("UPDATE transfers SET status = 'pending' WHERE batch_id = $1", [id]),
     ).rejects.toThrow("a transfer cannot go from cancelled to pending");
   });
+
+  it("checks steps, and only steps: pricing 100,000 payments must not wait for it", async () => {
+    const { rows } = await pool.query<{ definition: string }>(
+      `SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger
+        WHERE tgrelid = 'transfers'::regclass AND tgname = 'check_transfer_step'`,
+    );
+    expect(rows.map(({ definition }) => definition)).toEqual([
+      expect.stringContaining("BEFORE UPDATE OF status ON public.transfers FOR EACH ROW"),
+    ]);
+  });
 });
 
 describe("separation of duties (§5.4)", () => {
