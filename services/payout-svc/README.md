@@ -26,6 +26,17 @@ npm test -- --project payout-svc     # needs Docker
 
 Through the gateway they are under `/api/payout-batches`, `/api/payout-stops`, `/api/payout-reviews`, `/api/payout-transfers` and `/api/payout-resolutions`.
 
+## Simulated or real
+
+Every rail is `rail-simulator`, unless `PAYOUT_SANDBOXES` names it. So far that can be `mpesa-ke`, for Safaricom's sandbox:
+
+```sh
+npm run tunnel                                            # and leave it running: Safaricom answers by callback only
+PAYOUT_SANDBOXES=mpesa-ke npm run dev -w @uplifta/payout-svc
+```
+
+Its test phone gets every payment, whoever it is for. Change the setting only when no payment is under way on that rail: the sandbox has never heard of the simulator's payments, would say so, and they would be sent again.
+
 ## A batch's way
 
 ```

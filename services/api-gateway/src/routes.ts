@@ -140,6 +140,15 @@ export const ROUTES: readonly ProxyRoute[] = [
     webhook: [],
   },
   {
+    // How a payout ended. Not signed either, so also with a secret (payout-svc).
+    // Only for rails connected to a real sandbox: the simulator is not outside.
+    method: "POST",
+    path: "/api/rail-callbacks/mpesa-ke/:kind/:reference/:secret",
+    service: "payout-svc",
+    upstream: "/rail-callbacks/mpesa-ke/:kind/:reference/:secret",
+    webhook: [],
+  },
+  {
     method: "POST",
     path: "/api/sign-in/links",
     service: "signin-svc",

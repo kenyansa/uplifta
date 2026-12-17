@@ -10,7 +10,6 @@ import {
   serviceTokens,
   startRounds,
 } from "@uplifta/service";
-import { simulatedRails } from "@uplifta/rails";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { FUND_CURRENCY } from "./batches.ts";
@@ -18,6 +17,7 @@ import { startCommandQueue } from "./commands.ts";
 import { createWorker, dispatchRound, inHand } from "./dispatch.ts";
 import { createPace } from "./pace.ts";
 import { httpLedger, httpRegistry, httpRisk, httpVault } from "./peers.ts";
+import { railsFrom } from "./rails.ts";
 import { advanceAll } from "./steps.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
@@ -84,12 +84,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
     baseUrl: setting("VAULT_SVC_URL", "http://127.0.0.1:4006"),
     token: () => tokens.for("vault-svc"),
   });
-  // All of them simulated, until 2.7, 2.8 and 4.2 connect the sandboxes.
-  const rails = simulatedRails({
-    baseUrl: setting("RAIL_SIMULATOR_URL", "http://127.0.0.1:4011"),
-    secret: secret("RAIL_SIMULATOR_SECRET"),
-    callbackBaseUrl: setting("RAIL_CALLBACK_BASE_URL", "http://127.0.0.1:4004/rail-callbacks"),
-  });
+  const rails = railsFrom(process.env);
   const rabbitUrl = address(
     "RABBITMQ_URL",
     "RABBITMQ_PASSWORD",

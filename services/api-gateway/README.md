@@ -20,6 +20,7 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `/api/programmes...`, `GET /api/cycles/:id`                                     | `registry-svc`   |
 | `/api/payout-batches...`, `/api/payout-stops...`                                | `payout-svc`     |
 | `/api/payout-reviews`, `/api/payout-transfers...`, `/api/payout-resolutions...` | `payout-svc`     |
+| `POST /api/rail-callbacks/mpesa-ke/...`, only from Safaricom's sandbox          | `payout-svc`     |
 | `/api/rail-simulator/settings...`                                               | `rail-simulator` |
 | `GET /api/audit/verify`                                                         | `audit-svc`      |
 | `/health`, `/ready`, `/metrics`                                                 | itself           |
