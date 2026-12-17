@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseEnv, setEnvValue } from "./lib/local-env.ts";
-import { SANDBOXES, checkSandbox, type Fetch } from "./lib/sandboxes.ts";
+import { SANDBOXES, checkSandbox, renewMtnUser, type Fetch } from "./lib/sandboxes.ts";
 import { tunnelUrl } from "./lib/tunnel.ts";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -167,6 +167,39 @@ describe("sandbox checks", () => {
     const result = await checkSandbox(sandbox, env, recorder(accepts).fetch);
     expect(result).toMatchObject({ status: "failed" });
     expect(result.detail).toContain("VODACOM_MPESA_PUBLIC_KEY");
+  });
+});
+
+describe("MTN's API user", () => {
+  const current = { user: "old-user", key: "old-key" };
+  const signIn = (call: Call) => call.url.endsWith("/token/");
+
+  it("is made if there is none, and tried out", async () => {
+    const { calls, fetch } = recorder(accepts);
+    const made = await renewMtnUser("subscription", { user: "", key: "" }, fetch);
+    expect(made).toEqual({ user: calls[0]?.headers.get("x-reference-id"), key: "generated" });
+    expect(calls.filter(signIn)).toHaveLength(1);
+  });
+
+  it("stays as long as it works: no other sees its payments", async () => {
+    const { calls, fetch } = recorder(accepts);
+    expect(await renewMtnUser("subscription", current, fetch)).toBeUndefined();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("is replaced only if MTN refuses it, not if MTN is down", async () => {
+    const answers = (status: number) =>
+      recorder((call) =>
+        signIn(call) && call.headers.get("authorization") === `Basic ${btoa("old-user:old-key")}`
+          ? new Response("{}", { status })
+          : accepts(call),
+      );
+    expect(await renewMtnUser("subscription", current, answers(401).fetch)).toMatchObject({
+      key: "generated",
+    });
+    const down = answers(500);
+    await expect(renewMtnUser("subscription", current, down.fetch)).rejects.toThrow("500");
+    expect(down.calls).toHaveLength(1);
   });
 });
 

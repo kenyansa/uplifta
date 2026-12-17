@@ -31,6 +31,8 @@
     "test:daraja-payouts": "vitest run --root packages/rails --config vitest.sandbox.config.ts daraja",
     "test:watch": "vitest",
     "new:service": "node scripts/new-service.ts",
+    "test:mtn-payouts": "vitest run --root packages/rails --config vitest.sandbox.config.ts mtn",
+    "mtn:user": "node scripts/mtn-user.ts",
     "sandbox:check": "node scripts/sandboxes.ts",
     "tunnel": "node scripts/tunnel.ts",
     "ui-kit": "npm run ui-kit -w @uplifta/ui",

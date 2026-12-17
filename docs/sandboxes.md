@@ -97,15 +97,15 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
 2. On **Products**, subscribe to **Disbursements** and **Collection**.
 3. From your profile, copy each product's **primary key** to `MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY` and `MTN_MOMO_COLLECTION_SUBSCRIPTION_KEY`. Both are free. Payouts use only the first.
 
-There is no API user or key to copy: in the sandbox they are created through the API (step 2.8).
+4. Run `npm run mtn:user`. It makes the API user and key that payouts need and saves them as `MTN_MOMO_API_USER` and `MTN_MOMO_API_KEY`. There is nothing to copy for them. Run again, it keeps a user that still works.
 
 - **Callbacks:**
-  - The callback host is fixed when the API user is created, and must match exactly: subdomains are not accepted. Each new tunnel address therefore needs a new API user.
+  - The callback host is fixed when the API user is created, and must match exactly: subdomains are not accepted. Each new tunnel address would need a new API user, so payouts use no callbacks here: we ask for the status.
   - A callback is sent **once, with no retry**. MTN says to poll the status as well. Accept both `PUT` and `POST`.
-  - MTN's callback page says the sandbox accepts only HTTPS; its FAQ says HTTP. Try HTTPS first.
+  - MTN's callback page says the sandbox accepts only HTTPS; its FAQ says HTTP. With HTTPS they arrive.
 - **Limits:**
-  - The only sandbox currency is **EUR**, so UGX payouts must be mapped in step 2.8. The target environment is `sandbox`.
-  - `X-Reference-Id` must be a **version 4** UUID. Our event IDs are version 7, so payout attempt IDs need `randomUUID()`.
+  - The only sandbox currency is **EUR**, so a payout of UGX 150,000 is sent as EUR 150,000, and the amount it reports is read back as shillings. The target environment is `sandbox`.
+  - `X-Reference-Id` must be a **version 4** UUID. Our event IDs are version 7, so payout attempts use `randomUUID()`.
   - Payouts to these numbers give fixed outcomes; any other number succeeds:
 
 | Number        | Payout outcome      | Number        | Payout outcome            |
@@ -117,6 +117,17 @@ There is no API user or key to copy: in the sandbox they are created through the
 | `46733123454` | Delayed             | `46733123461` | Invalid currency          |
 | `46733123455` | Not enough funds    | `46733123462` | Internal processing error |
 | `46733123456` | Payer limit reached | `46733123463` | Service unavailable       |
+
+In our sandbox rail, a beneficiary with the number `+256 770 123 450` to `463` is paid to the test number with the same ending. Everybody else is paid to `256000000000`, which is nobody's and succeeds.
+
+- Seen on 2026-12-17, and what `npm run test:mtn-payouts` checks:
+  - **An API user sees only its own payments.** Another one gets "not found" for a payment that was made, but cannot use its reference again either (409). So `payout-svc` saves which account sent an attempt, and asks from that one only.
+  - The payment is always taken (202, empty body). Its outcome comes a moment later. "Delayed" was still pending after some seconds, and paid when asked a few minutes later. "Ongoing" was still pending after several minutes.
+  - "Failed" gives the reason `INTERNAL_PROCESSING_ERROR`, "Rejected" `APPROVAL_REJECTED`. The reason is a plain string, not an object with a code.
+  - Refusals about ourselves (currency, callback host, target environment) are HTTP 500 with a code, and the payment is then unknown to MTN. A bad token is 401, an amount of 0 or a reference that is not version 4 is 400, all with an empty body.
+  - The sandbox sent its callbacks by `POST`, within a second or two.
+  - `basicuserinfo` has `given_name` and `family_name`, no `name`; everybody is "Sand Box". For `46733123450` it answers 500, but `active` says 404. So we ask `active` first.
+  - Tokens last an hour. Thirty payments at once were all taken.
 
 ## Airtel Africa (Kenya, Uganda, Tanzania, Malawi)
 
@@ -159,7 +170,7 @@ npm run tunnel -- 4005    # or for another port
 
 It prints an `https://....trycloudflare.com` address and saves it as `PUBLIC_CALLBACK_BASE_URL` in `.env`. Press Ctrl+C to stop; the address is then removed again. It needs Docker, but no Cloudflare account.
 
-- **The address is new each time.** `npm run tunnel` tells PayPal by itself. Anything registered with another provider (MTN, Airtel, Africa's Talking) has to be updated.
+- **The address is new each time.** `npm run tunnel` tells PayPal by itself. Anything registered with another provider (Airtel, Africa's Talking) has to be updated.
 - **Sometimes Cloudflare never publishes the address** (seen on 2026-12-15, several times; it worked the next morning). The script says so after two minutes; try again later.
 - If new addresses become a nuisance, a Cloudflare account with a domain gives a fixed one.
 - **The whole port is public while it runs.** Stop it when you are done.

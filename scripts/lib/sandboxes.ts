@@ -23,7 +23,7 @@ export interface Sandbox {
   check: (get: (name: string) => string, fetch: Fetch) => Promise<string>;
 }
 
-class Rejected extends Error {
+export class Rejected extends Error {
   readonly status: number;
   constructor(status: number, body: string) {
     super(`HTTP ${String(status)} ${body}`);
@@ -57,33 +57,73 @@ async function read(
   return (body as Record<string, unknown>)[field];
 }
 
-/** MTN has no fixed sandbox login: one is created from the subscription key each time. */
+const MTN = "https://sandbox.momodeveloper.mtn.com";
+
+export interface MtnUser {
+  user: string;
+  key: string;
+}
+
+/** MTN has no fixed sandbox login: one is made from the subscription key. */
+export async function createMtnUser(subscriptionKey: string, fetch: Fetch): Promise<MtnUser> {
+  const subscription = { "Ocp-Apim-Subscription-Key": subscriptionKey };
+  const user = randomUUID(); // version 4, which MTN requires
+  const created = await fetch(`${MTN}/v1_0/apiuser`, {
+    method: "POST",
+    headers: { ...subscription, "X-Reference-Id": user, "Content-Type": "application/json" },
+    // We ask MTN how a payment went, so it never calls back.
+    body: JSON.stringify({ providerCallbackHost: "example.com" }),
+  });
+  if (!created.ok) throw new Rejected(created.status, await created.text());
+  const key = await read(fetch, `${MTN}/v1_0/apiuser/${user}/apikey`, "apiKey", {
+    method: "POST",
+    headers: subscription,
+  });
+  return { user, key: String(key) };
+}
+
+/** Throws unless MTN lets this user in. */
+export async function signInToMtn(
+  product: "disbursement" | "collection",
+  subscriptionKey: string,
+  { user, key }: MtnUser,
+  fetch: Fetch,
+): Promise<void> {
+  await read(fetch, `${MTN}/${product}/token/`, "access_token", {
+    method: "POST",
+    headers: { "Ocp-Apim-Subscription-Key": subscriptionKey, Authorization: basic(user, key) },
+  });
+}
+
+/**
+ * The API user that payouts are made with. One that still works is kept, since
+ * MTN shows its payments to nobody else. Undefined: there is nothing to change.
+ */
+export async function renewMtnUser(
+  subscriptionKey: string,
+  current: MtnUser,
+  fetch: Fetch,
+): Promise<MtnUser | undefined> {
+  if (current.user !== "" && current.key !== "") {
+    try {
+      await signInToMtn("disbursement", subscriptionKey, current, fetch);
+      return undefined;
+    } catch (error) {
+      // Only a clear no. If MTN is down, the user may be fine.
+      if (!(error instanceof Rejected) || error.status !== 401) throw error;
+    }
+  }
+  const made = await createMtnUser(subscriptionKey, fetch);
+  await signInToMtn("disbursement", subscriptionKey, made, fetch);
+  return made;
+}
+
 function mtn(product: "disbursement" | "collection", variable: string): Sandbox {
-  const base = "https://sandbox.momodeveloper.mtn.com";
   return {
     name: `MTN MoMo (${product})`,
     variables: [variable],
     check: async (get, fetch) => {
-      const subscription = { "Ocp-Apim-Subscription-Key": get(variable) };
-      const user = randomUUID(); // version 4, which MTN requires
-      const created = await fetch(`${base}/v1_0/apiuser`, {
-        method: "POST",
-        headers: {
-          ...subscription,
-          "X-Reference-Id": user,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ providerCallbackHost: "example.com" }),
-      });
-      if (!created.ok) throw new Rejected(created.status, await created.text());
-      const key = await read(fetch, `${base}/v1_0/apiuser/${user}/apikey`, "apiKey", {
-        method: "POST",
-        headers: subscription,
-      });
-      await read(fetch, `${base}/${product}/token/`, "access_token", {
-        method: "POST",
-        headers: { ...subscription, Authorization: basic(user, String(key)) },
-      });
+      await signInToMtn(product, get(variable), await createMtnUser(get(variable), fetch), fetch);
       return "API user created, token issued";
     },
   };
