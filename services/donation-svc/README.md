@@ -6,7 +6,7 @@ Takes gifts (spec §6). Runs on port 4001 with its own database, `donation_svc`.
 npm run dev -w @uplifta/donation-svc   # needs `npm run infra:up`, PayPal's and Daraja's keys in .env, and ledger-svc for refunds and risk-svc
 npm test -- --project donation-svc     # needs Docker; both gateways are stand-ins
 npm run test:paypal                    # the same gifts in PayPal's real sandbox
-npm run test:daraja                    # an M-Pesa prompt in Safaricom's real sandbox
+npm run test:daraja                    # an M-Pesa prompt and a refund in Safaricom's real sandbox
 npm run tunnel                         # lets webhooks and callbacks reach this machine
 ```
 
@@ -43,7 +43,7 @@ It differs from a card gift in four ways:
 - **The donor is never prompted twice for one gift.** Safaricom has no protection against that, and they might pay twice. If its answer is lost, the gift stays `processing` until the callback comes. After a day it is logged as an error for a person, who can find it on Safaricom's statement by the account reference: `UPL` and the last nine characters of the donation id.
 - **The callback decides**, because it knows the amount and the receipt, and the status query does not. It is not signed, so every gift has its own callback address with a secret in it. The amount and the payment must be those we asked for.
 - **Safaricom's id for a payment ends with the donor's phone number.** It is stored encrypted, and events carry another id.
-- **No monthly gifts**, because each payment needs the PIN, and **no refunds from here yet**: those need the reversal API and its operator credentials (PLAN 2.7).
+- **No monthly gifts**, because each payment needs the PIN.
 
 ## Is it safe to take?
 
@@ -64,6 +64,8 @@ ADR-0007 has the reasons and the table of who may have what back. What happens:
 1. The gift becomes `refund_pending`, and we ask the ledger to **hold** the money. It takes the gift back from its programme, if no payout has used it.
 2. Only then do we ask PayPal. If either does not answer, we ask again with the same id, so it goes back once.
 3. `donation.refunded` books it. If PayPal refuses, the gift is `succeeded` again and `donation.refund_failed` tells the ledger to free the money.
+
+M-Pesa takes a gift back by its receipt, and tells only by callback how that went. It never does it twice, so we ask again until a callback says that the money is back. Any other "no" may be about the repeated request alone: the money stays held, and an error is logged. Only "no such payment" and "cannot be reversed" end it. A gift whose receipt we never got, or with no `DARAJA_INITIATOR_...` or `PUBLIC_CALLBACK_BASE_URL` in `.env`, cannot be refunded from here; the donor's request then goes to finance.
 
 If beneficiaries have the money, the donor's request waits for finance as a refund request, and the donor can say where it may help instead. Finance can still refund the gift with `{ "reason": "…", "override_disbursed": true, "coverage_source": "general_reserve" }`.
 

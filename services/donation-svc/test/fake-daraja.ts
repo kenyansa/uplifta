@@ -19,6 +19,7 @@ interface Push {
 
 export async function startFakeDaraja() {
   const pushes: Push[] = [];
+  const reversals: Record<string, string>[] = [];
   const faults: Fault[] = [];
   const bodies: Record<string, string>[] = [];
   let tokens = 0;
@@ -63,6 +64,18 @@ export async function startFakeDaraja() {
           CheckoutRequestID: push.checkout,
           ResponseCode: "0",
           ResponseDescription: "Success. Request accepted for processing",
+        },
+      };
+    }
+    if (path === "/mpesa/reversal/v1/request") {
+      reversals.push(body);
+      return {
+        status: 200,
+        body: {
+          OriginatorConversationID: "1cd1-46f5-af0b-8e330f1a2ac51701831",
+          ConversationID: "AG_20261217_010010030rnmq66c81bi",
+          ResponseCode: "0",
+          ResponseDescription: "Accept the service request successfully.",
         },
       };
     }
@@ -114,6 +127,8 @@ export async function startFakeDaraja() {
   return {
     baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`,
     pushes,
+    /** Every request to take a payment back. */
+    reversals,
     faults,
     bodies,
     meanwhile,
@@ -159,6 +174,38 @@ export async function startFakeDaraja() {
                   }
                 : {}),
             },
+          },
+        }),
+      };
+    },
+    /** What the sandbox sent on 2026-12-17 after a reversal, with code 0 or another. */
+    reversed(code: number | string = 0, amount: unknown = 1500) {
+      const [last] = reversals.slice(-1);
+      if (last === undefined) throw new Error("nobody asked Daraja for a reversal");
+      return {
+        url: new URL(last["ResultURL"] ?? "").pathname.replace("/api", ""),
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          Result: {
+            ResultType: 0,
+            ResultCode: code,
+            ResultDesc: "",
+            OriginatorConversationID: "1cd1-46f5-af0b-8e330f1a2ac51701831",
+            ConversationID: "AG_20261217_010010030rnmq66c81bi",
+            TransactionID: code === 0 ? `R${last["TransactionID"] ?? ""}` : "ULH1000000",
+            ...(code === 0
+              ? {
+                  ResultParameters: {
+                    ResultParameter: [
+                      { Key: "Amount", Value: amount },
+                      { Key: "TransCompletedTime", Value: 20261217125405 },
+                      { Key: "OriginalTransactionID", Value: last["TransactionID"] },
+                      { Key: "Charge", Value: 0 },
+                      { Key: "CreditPartyPublicName", Value: "254708374149 - John Doe" },
+                    ],
+                  },
+                }
+              : {}),
           },
         }),
       };

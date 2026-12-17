@@ -34,6 +34,7 @@ beforeAll(async () => {
       shortcode: "174379",
       passkey: "p",
       callbackBaseUrl: "https://uplifta.example",
+      initiator: undefined,
       baseUrl: safaricom.baseUrl,
     }),
   });

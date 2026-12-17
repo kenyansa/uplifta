@@ -91,6 +91,7 @@ export async function startDonations(
       shortcode: "174379",
       passkey: "p",
       callbackBaseUrl: undefined,
+      initiator: undefined,
       ...unused,
     }),
     ...used,

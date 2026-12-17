@@ -10,6 +10,8 @@ export default defineConfig({
     name: "donation-sandbox",
     include: ["test/sandbox/*.test.ts"],
     globalSetup: ["../../packages/test-utils/src/vitest/postgres.setup.ts"],
+    // Safaricom's one test phone does not take two things at once.
+    fileParallelism: false,
     testTimeout: 180_000,
     hookTimeout: 180_000,
   },

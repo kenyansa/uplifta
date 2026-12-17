@@ -1,4 +1,5 @@
 // Gifts in KES, paid by M-Pesa. Daraja is a stand-in.
+import { money } from "@uplifta/money";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { TEST_PHONE, daraja } from "../src/daraja.ts";
 import { darajaFrom } from "../src/server.ts";
@@ -6,7 +7,13 @@ import { startFakeDaraja, type FakeDaraja } from "./fake-daraja.ts";
 import { startDonations, type TestDonations } from "./helpers.ts";
 
 const PHONE_ENDING = TEST_PHONE.slice(-9);
-const keys = { consumerKey: "key", consumerSecret: "x", shortcode: "174379", passkey: "p" };
+const keys = {
+  consumerKey: "key",
+  consumerSecret: "x",
+  shortcode: "174379",
+  passkey: "p",
+  initiator: { name: "testapi", password: "not the real one" },
+};
 
 let safaricom: FakeDaraja;
 let svc: TestDonations;
@@ -28,6 +35,8 @@ afterAll(async () => {
 beforeEach(async () => {
   // What earlier tests left open would crowd out the gift under test.
   await svc.pool.query("UPDATE donations SET check_after = NULL");
+  await svc.pool.query("UPDATE refunds SET check_after = NULL");
+  safaricom.reversals.length = 0;
   safaricom.pushes.length = 0;
   safaricom.bodies.length = 0;
   safaricom.faults.length = 0;
@@ -351,20 +360,154 @@ describe("the donor's phone number", () => {
   });
 });
 
-it("cannot give monthly, nor be refunded from here", async () => {
+it("cannot give monthly", async () => {
   const donor = { id: "donor-1", roles: ["donor"] };
   const monthly = await svc.give(donor, { ...KES, schedule: "monthly" });
   expect([monthly.status, monthly.body.code]).toEqual([422, "monthly_not_supported"]);
+});
 
-  const id = await prompted();
-  safaricom.donorAnswers(id, 0);
-  await svc.deliver(safaricom.callback(id));
+describe("an M-Pesa gift goes back", () => {
   const approver = { id: "finance-1", roles: ["finance_approver"] };
-  const refund = await svc.call(approver, "POST", `/donations/${id}/refund`, {
-    reason: "The donor asked for it back",
+  const refund = (id: string) =>
+    svc.call(approver, "POST", `/donations/${id}/refund`, { reason: "Given by mistake" });
+  async function paid(receipt = `U${Math.random().toString(36).slice(2, 11).toUpperCase()}`) {
+    const id = await prompted();
+    safaricom.donorAnswers(id, 0);
+    expect(await svc.deliver(safaricom.callback(id, { receipt }))).toBe(200);
+    return { id, receipt };
+  }
+  /** Paid, and asked back. */
+  async function asked() {
+    const gift = await paid();
+    // Safaricom soon forgets the prompt, and could not tell about a refund anyway.
+    safaricom.faults.push({ match: /stkpushquery/, times: 9, when: "before", how: "500" });
+    const answer = await refund(gift.id);
+    expect([answer.status, answer.body.status]).toEqual([200, "refund_pending"]);
+    return gift;
+  }
+  const status = async (id: string) => (await svc.see(id)).status;
+
+  it("by its receipt, and is refunded when M-Pesa says so", async () => {
+    const { id, receipt } = await asked();
+    expect(safaricom.reversals).toHaveLength(1);
+    expect(safaricom.reversals[0]).toMatchObject({
+      CommandID: "TransactionReversal",
+      TransactionID: receipt,
+      Amount: "1500",
+      ReceiverParty: "174379",
+      RecieverIdentifierType: "11",
+      Initiator: "testapi",
+    });
+    expect(await status(id)).toBe("refund_pending");
+
+    // However often it comes, it is booked once.
+    for (let n = 0; n < 3; n++) expect(await svc.deliver(safaricom.reversed())).toBe(200);
+    expect(await status(id)).toBe("refunded");
+    expect(await kinds(id)).toEqual(["donation.succeeded", "donation.refunded"]);
+    expect((await svc.eventsOf(id))[1]?.payload).toMatchObject({
+      gateway_reference: `R${receipt}`,
+      amount: money(150_000n, "KES"),
+      fee_returned: money(0n, "KES"),
+    });
+    await svc.later();
+    expect(safaricom.reversals).toHaveLength(1);
+    expect(svc.lines.join()).not.toMatch(/cbs_|not the real one|John Doe/);
   });
-  expect([refund.status, refund.body.code]).toEqual([409, "refund_not_supported"]);
-  expect((await svc.see(id)).status).toBe("succeeded");
+
+  it("a callback that was lost: it is asked for again, and M-Pesa says it is done", async () => {
+    const { id, receipt } = await asked();
+    await svc.later();
+    expect(safaricom.reversals.map((one) => one["TransactionID"])).toEqual([receipt, receipt]);
+    expect(await status(id)).toBe("refund_pending");
+    expect(await svc.deliver(safaricom.reversed("R000001"))).toBe(200);
+    // The first answer after all.
+    expect(await svc.deliver(safaricom.reversed())).toBe(200);
+    expect(await status(id)).toBe("refunded");
+    const events = await svc.eventsOf(id);
+    expect(events.map(({ type }) => type)).toEqual(["donation.succeeded", "donation.refunded"]);
+    expect(events[1]?.payload).toMatchObject({ amount: money(150_000n, "KES") });
+  });
+
+  it.each([1, 21, 2001, 8006, "NEW"])(
+    "result %s proves nothing about an earlier request, so the money stays held",
+    async (code) => {
+      const { id } = await asked();
+      expect(await svc.deliver(safaricom.reversed(code))).toBe(200);
+      expect(await status(id)).toBe("refund_pending");
+      expect(errors().join()).toContain("has not gone through yet");
+      await svc.later();
+      expect(safaricom.reversals).toHaveLength(2);
+      await svc.deliver(safaricom.reversed());
+      expect(await status(id)).toBe("refunded");
+    },
+  );
+
+  it.each(["R000002", 2012])("result %s: it never will, so it is a gift again", async (code) => {
+    const { id } = await asked();
+    expect(await svc.deliver(safaricom.reversed(code))).toBe(200);
+    expect(await status(id)).toBe("succeeded");
+    expect(await kinds(id)).toEqual(["donation.succeeded", "donation.refund_failed"]);
+  });
+
+  it("Safaricom's silence leaves it pending", async () => {
+    const { id } = await paid();
+    safaricom.faults.push({ match: /reversal/, times: 1, when: "after", how: "hang" });
+    expect((await refund(id)).body.status).toBe("refund_pending");
+    await svc.later();
+    expect(safaricom.reversals).toHaveLength(2);
+    await svc.deliver(safaricom.reversed("R000001"));
+    expect(await status(id)).toBe("refunded");
+  });
+
+  it("one that is open after a day is reported", async () => {
+    const { id } = await asked();
+    await svc.pool.query("UPDATE refunds SET created_at = now() - interval '25 h'");
+    await svc.later();
+    expect(errors().join()).toContain("a refund is still open after a day");
+    expect(await status(id)).toBe("refund_pending");
+  });
+
+  it("only the address of this refund is believed, and only for what it is for", async () => {
+    const { id } = await asked();
+    const real = safaricom.reversed();
+    const [, , , refundId = "", secret = ""] = real.url.split("/");
+    const payment = safaricom.callback(id).url.split("/").at(-1) ?? "";
+    for (const url of [
+      `/webhooks/daraja/${refundId}/cbs_${"0".repeat(64)}`,
+      `/webhooks/daraja/${refundId}/${payment}`,
+      `/webhooks/daraja/${id}/${secret}`,
+      `/webhooks/daraja/${id}/${payment}`,
+    ]) {
+      expect(await svc.deliver({ ...real, url }), url).toBe(400);
+    }
+    expect(await svc.deliver(safaricom.reversed(0, "lots"))).toBe(400);
+    expect(await status(id)).toBe("refund_pending");
+  });
+
+  it("without a receipt it cannot, and the donor's request goes to a person", async () => {
+    const donor = { id: "donor-2", roles: ["donor"] };
+    const { body } = await svc.give(donor, KES);
+    const id = body.donation_id;
+    await svc.call(donor, "POST", `/donations/${id}/confirm`, { phone: TEST_PHONE });
+    safaricom.donorAnswers(id, 0);
+    // Its callback was lost, and the status query tells no receipt.
+    await svc.later();
+    expect((await svc.see(id, donor)).status).toBe("succeeded");
+    const no = await refund(id);
+    expect([no.status, no.body.code]).toEqual([409, "refund_not_supported"]);
+    const see = await svc.call(donor, "GET", `/donations/${id}/refund-request`);
+    expect(JSON.stringify(see.body)).toContain('"method"');
+    expect(safaricom.reversals).toEqual([]);
+  });
+
+  it("not without an address to be called back at, nor without an operator", () => {
+    const gateway = (change: object) =>
+      daraja({ ...keys, callbackBaseUrl: "https://uplifta.example", ...change });
+    const payment = { receipt: "UGR7XK2P1M" };
+    expect(gateway({}).refundable(payment)).toBe(true);
+    expect(gateway({ callbackBaseUrl: undefined }).refundable(payment)).toBe(false);
+    expect(gateway({ initiator: undefined }).refundable(payment)).toBe(false);
+  });
 });
 
 it("talks to the sandbox only, and names the settings that are missing", () => {

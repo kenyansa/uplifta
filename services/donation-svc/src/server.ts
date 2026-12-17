@@ -56,7 +56,10 @@ export function darajaFrom(env: NodeJS.ProcessEnv): PaymentGateway {
     "DARAJA_PASSKEY",
   ]);
   const baseUrl = get("DARAJA_BASE_URL");
+  const [name, password] = [get("DARAJA_INITIATOR_NAME"), get("DARAJA_INITIATOR_PASSWORD")];
   return daraja({
+    // Only refunds need these.
+    initiator: name === "" || password === "" ? undefined : { name, password },
     consumerKey: get("DARAJA_CONSUMER_KEY"),
     consumerSecret: get("DARAJA_CONSUMER_SECRET"),
     shortcode: get("DARAJA_SHORTCODE"),

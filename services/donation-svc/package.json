@@ -18,6 +18,7 @@
     "@uplifta/logger": "*",
     "@uplifta/money": "*",
     "@uplifta/outbox": "*",
+    "@uplifta/rails": "*",
     "@uplifta/service": "*",
     "zod": "4.6.7"
   },

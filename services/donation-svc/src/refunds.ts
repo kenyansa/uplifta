@@ -101,7 +101,9 @@ export type Answer =
 /** What happens if the donor asks for it back at this moment. */
 export async function donorMay(engine: Engine, donation: Donation): Promise<Answer> {
   if (donation.status !== "succeeded" || donation.succeededAt === null) return { refund: "no" };
-  if (!engine.gateways[donation.gateway].can.refund) return { refund: "review", cause: "method" };
+  if (!engine.gateways[donation.gateway].refundable(donation)) {
+    return { refund: "review", cause: "method" };
+  }
   const disbursement = await engine.ledger.disbursementOf(donation.id);
   if (disbursement === "not_started") return { refund: "now", until: null };
   if (disbursement !== null) return { refund: "review", cause: "disbursed" };

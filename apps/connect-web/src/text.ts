@@ -201,8 +201,7 @@ export const text = {
       "This gift is already on its way to families, so it cannot simply be returned. You can ask us to look at it, or let your gift stay and tell us where you would like us to help next.",
     windowPassed:
       "The time to take this gift back yourself has passed. You can ask us to look at it.",
-    method:
-      "Gifts by M-Pesa are returned by a person, not automatically. You can ask us to look at it.",
+    method: "This gift cannot be returned automatically. You can ask us to look at it.",
     ask: "Ask for a refund",
     elsewhere: "Or help another country instead",
     elsewhereButton: "Tell us your wish",

@@ -15,6 +15,7 @@ import {
   findDonation,
   receiptEmailOf,
   refundDonation,
+  refundTold,
   sync,
   syncDispute,
   type Actor,
@@ -562,6 +563,8 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
       }
       if (notice?.about === "dispute") {
         await whileGatewayAnswers(syncDispute(engine, gateway, notice.reference));
+      } else if (notice?.about === "refund") {
+        await refundTold(engine, gateway, notice.refundId, notice.refund, notice.code);
       } else if (notice !== undefined) {
         const donation = await findDonation(pool, "id", notice.donationId);
         if (donation?.gateway === gateway.name) {

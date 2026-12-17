@@ -1,6 +1,7 @@
 // A gift in KES against Safaricom's real sandbox. Its test number never pays:
-// every prompt ends as "cancelled by user". So this proves the request, the
-// status query and a clean end, but no success (docs/sandboxes.md).
+// every prompt ends as "cancelled by user" or "cannot be reached". So this
+// proves the request, the status query and a clean end, but no success
+// (docs/sandboxes.md).
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv } from "node:util";
@@ -33,6 +34,8 @@ it("prompts the test phone once, and finds out without a callback how it ended",
     await svc.later();
     after = await svc.see(body.donation_id);
   }
-  expect(after).toMatchObject({ status: "failed", failure_code: "canceled_by_donor" });
-  expect(await svc.eventsOf(body.donation_id)).toEqual([]);
+  expect(after.status, svc.lines.slice(-5).join("")).toBe("failed");
+  expect(["canceled_by_donor", "phone_unreachable"]).toContain(after.failure_code);
+  const events = await svc.eventsOf(body.donation_id);
+  expect(events.map(({ type }) => type)).toEqual(["donation.payment_declined"]);
 });

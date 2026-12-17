@@ -23,7 +23,8 @@ export interface GatewayRefund {
   /** Our refund's id, when we asked for it. */
   refundId: string | undefined;
   state: "pending" | "completed" | "failed";
-  amount: Money;
+  /** Undefined where the gateway does not say; it is then what we asked for. */
+  amount: Money | undefined;
   feeReturned: Money;
 }
 
@@ -80,12 +81,16 @@ export interface Payer {
  */
 export type Notice =
   | { about: "donation"; donationId: string; told?: { reference: string; status: PaymentStatus } }
-  | { about: "dispute"; reference: string };
+  | { about: "dispute"; reference: string }
+  /** A refund that `fetchStatus` knows nothing about. `code`: the gateway's own. */
+  | { about: "refund"; refundId: string; refund: GatewayRefund; code: string };
 
 export interface PaymentGateway {
   readonly name: GatewayName;
   readonly method: "card" | "mpesa";
-  readonly can: { monthly: boolean; refund: boolean };
+  readonly can: { monthly: boolean };
+  /** `fetchStatus` knows nothing of refunds: only a webhook tells how one ended. */
+  readonly refundsByWebhook: boolean;
   /** How long to wait for the webhook before asking ourselves. */
   readonly askAfterS: number;
   /**
@@ -115,8 +120,15 @@ export interface PaymentGateway {
     screen: (payer: Payer) => Promise<Confirmation | undefined>;
   }): Promise<Confirmation>;
   fetchStatus(reference: string): Promise<PaymentStatus>;
+  /** Whether this paid gift can go back from here at all. */
+  refundable(payment: { receipt: string | null }): boolean;
   /** Gives the money back. Repeating it with one refundId gives it back once. */
-  refund(refund: { refundId: string; paymentReference: string; amount: Money }): Promise<void>;
+  refund(refund: {
+    refundId: string;
+    paymentReference: string;
+    receipt: string | null;
+    amount: Money;
+  }): Promise<void>;
   fetchDispute(reference: string): Promise<GatewayDispute>;
   /** Disputes that changed since then, to find those whose webhook was lost. */
   recentDisputes(since: Date): Promise<string[]>;

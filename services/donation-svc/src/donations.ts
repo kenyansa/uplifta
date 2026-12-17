@@ -619,16 +619,17 @@ async function applyRefund(
   donation: Donation,
   refund: GatewayRefund,
 ): Promise<Donation> {
-  if (refund.amount.currency !== donation.amount.currency) {
+  if (refund.amount !== undefined && refund.amount.currency !== donation.amount.currency) {
     throw new Error(`refund ${refund.reference} is in another currency than its gift`);
   }
   const { rows } = await client.query<{
     id: string;
     status: string;
+    amount: bigint;
     requested_by: string | null;
     reason: string | null;
   }>(
-    `SELECT id, status, requested_by, reason FROM refunds
+    `SELECT id, status, amount, requested_by, reason FROM refunds
      WHERE donation_id = $1 AND (id::text = $2 OR (gateway = $3 AND gateway_reference = $4))
      FOR UPDATE`,
     [donation.id, refund.refundId ?? "", donation.gateway, refund.reference],
@@ -642,8 +643,10 @@ async function applyRefund(
   }
 
   const id = ours?.id ?? uuidV7();
+  const amount = refund.amount ?? (ours && money(ours.amount, donation.amount.currency));
+  if (amount === undefined) throw new Error(`refund ${refund.reference} has no amount`);
   const { remaining } = await standing(client, donation);
-  const reversed = smaller(refund.amount, remaining);
+  const reversed = smaller(amount, remaining);
   await client.query(
     `INSERT INTO refunds (id, donation_id, amount, reversed, status, gateway, gateway_reference)
      VALUES ($1, $2, $3, $4, 'completed', $5, $6)
@@ -652,7 +655,7 @@ async function applyRefund(
     [
       id,
       donation.id,
-      toMinorString(refund.amount),
+      toMinorString(amount),
       toMinorString(reversed),
       donation.gateway,
       refund.reference,
@@ -829,6 +832,31 @@ async function applyStatus(
   return donation;
 }
 
+/** Applies what only the gateway's callback knows: how a refund of ours ended. */
+export async function refundTold(
+  engine: Engine,
+  gateway: PaymentGateway,
+  refundId: string,
+  refund: GatewayRefund,
+  code: string,
+): Promise<void> {
+  const { pool, logger } = engine;
+  const { rows } = await pool.query<{ donation_id: string }>(
+    "SELECT donation_id FROM refunds WHERE id = $1 AND gateway = $2",
+    [refundId, gateway.name],
+  );
+  const id = rows[0]?.donation_id;
+  if (id === undefined) return;
+  if (refund.state === "pending") {
+    // It may have gone back by an earlier request. So it is asked for again.
+    logger.error({ donation_id: id, code }, "a refund has not gone through yet");
+    return;
+  }
+  await withTransaction(pool, async (client) =>
+    applyRefund(engine, client, await locked(client, id), refund),
+  );
+}
+
 export interface RefundOrder {
   reason: string;
   actor: Actor;
@@ -864,11 +892,11 @@ export async function refundDonation(
         `A gift that is ${donation.status} cannot be refunded.`,
       );
     }
-    if (!engine.gateways[donation.gateway].can.refund) {
+    if (!engine.gateways[donation.gateway].refundable(donation)) {
       throw new HttpProblem(
         409,
         "refund_not_supported",
-        "M-Pesa gifts cannot be refunded from here yet.",
+        "M-Pesa takes a payment back by its receipt, and we have none for this gift.",
       );
     }
     const { remaining } = await standing(client, donation);
@@ -909,9 +937,12 @@ export async function sendRefund(engine: Engine, refundId: string): Promise<stri
     status: string;
     held: boolean;
     coverage_source: CoverageSource | null;
-  }>("SELECT donation_id, amount, status, held, coverage_source FROM refunds WHERE id = $1", [
-    refundId,
-  ]);
+    created_at: Date;
+  }>(
+    `SELECT donation_id, amount, status, held, coverage_source, created_at
+     FROM refunds WHERE id = $1`,
+    [refundId],
+  );
   const [refund] = rows;
   if (refund?.status !== "requested") return undefined;
   const donation = await reload(pool, refund.donation_id);
@@ -941,7 +972,12 @@ export async function sendRefund(engine: Engine, refundId: string): Promise<stri
   const gateway = engine.gateways[donation.gateway];
   let refusal: string | undefined;
   try {
-    await gateway.refund({ refundId, paymentReference: donation.payment ?? "", amount });
+    await gateway.refund({
+      refundId,
+      paymentReference: donation.payment ?? "",
+      receipt: donation.receipt,
+      amount,
+    });
   } catch (error) {
     if (error instanceof GatewayRefusal) refusal = error.code;
     else if (error instanceof GatewayUnclear) {
@@ -949,8 +985,11 @@ export async function sendRefund(engine: Engine, refundId: string): Promise<stri
       return undefined;
     } else throw error;
   }
+  if (Date.now() - refund.created_at.getTime() > OVERDUE_MS) {
+    logger.error({ donation_id: donation.id }, "a refund is still open after a day");
+  }
   // Also after a no: it can mean that an earlier try went through.
-  await sync(engine, donation.id);
+  if (!gateway.refundsByWebhook) await sync(engine, donation.id);
   if (refusal !== undefined) await refundFailed(engine, donation.id, refundId, refusal);
   return undefined;
 }

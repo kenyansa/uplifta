@@ -273,7 +273,9 @@ export function payPal(options: PayPalOptions): PaymentGateway {
   return {
     name: "paypal",
     method: "card",
-    can: { monthly: true, refund: true },
+    can: { monthly: true },
+    refundsByWebhook: false,
+    refundable: () => true,
     // It takes about ten seconds in the sandbox.
     askAfterS: 8,
 
