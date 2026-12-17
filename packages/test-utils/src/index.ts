@@ -27,3 +27,4 @@ export {
   type PublicCallbacks,
 } from "./public-callbacks.ts";
 export { registerTestTracing, type TestTracing } from "./tracing.ts";
+export { freePort, startServices, type ServiceOptions, type Services } from "./services.ts";
