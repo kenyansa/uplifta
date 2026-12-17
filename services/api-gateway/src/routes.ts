@@ -187,6 +187,18 @@ export const ROUTES: readonly ProxyRoute[] = [
   },
   {
     method: "GET",
+    path: "/api/ledger/accounts",
+    service: "ledger-svc",
+    upstream: "/accounts",
+  },
+  {
+    method: "GET",
+    path: "/api/ledger/entries/:id",
+    service: "ledger-svc",
+    upstream: "/entries/:id",
+  },
+  {
+    method: "GET",
     path: "/api/ledger/accounts/:code",
     service: "ledger-svc",
     upstream: "/accounts/:code",
@@ -376,6 +388,12 @@ export const ROUTES: readonly ProxyRoute[] = [
     path: "/api/rail-simulator/settings/:rail",
     service: "rail-simulator",
     upstream: "/settings/:rail",
+  },
+  {
+    method: "GET",
+    path: "/api/audit/events",
+    service: "audit-svc",
+    upstream: "/audit/events",
   },
   {
     method: "GET",
