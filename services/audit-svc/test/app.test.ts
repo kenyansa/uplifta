@@ -46,11 +46,11 @@ describe("audit-svc", () => {
     await gone.end();
   });
 
-  it("lets only auditors verify the trail", async () => {
+  it.each(["/audit/verify", "/audit/events"])("lets only auditors call %s", async (url) => {
     const guarded = [...app.access].filter(([, access]) => access !== "public");
-    expect(guarded.map(([route]) => route)).toEqual(["GET /audit/verify"]);
+    expect(guarded.map(([route]) => route)).toEqual(["GET /audit/events", "GET /audit/verify"]);
     const allowed = await whoMayCall(auth, "audit-svc", async (headers) => {
-      return (await app.inject({ url: "/audit/verify", headers })).statusCode;
+      return (await app.inject({ url, headers })).statusCode;
     });
     expect(allowed).toEqual({ users: ["auditor"], services: [], anonymous: false });
   });

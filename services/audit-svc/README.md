@@ -9,14 +9,15 @@ npm run dev -w @uplifta/audit-svc   # needs `npm run infra:up`
 npm test -- --project audit-svc     # needs Docker
 ```
 
-| Path                | Answers                                                         |
-| ------------------- | --------------------------------------------------------------- |
-| `/health`           | the process is up (dependencies not checked)                    |
-| `/ready`            | its dependencies are usable; 503 and the failing check when not |
-| `/metrics`          | Prometheus metrics                                              |
-| `GET /audit/verify` | walks the whole chain and names the first break                 |
+| Path                | Answers                                                                 |
+| ------------------- | ----------------------------------------------------------------------- |
+| `/health`           | the process is up (dependencies not checked)                            |
+| `/ready`            | its dependencies are usable; 503 and the failing check when not         |
+| `/metrics`          | Prometheus metrics                                                      |
+| `GET /audit/verify` | walks the whole chain and names the first break                         |
+| `GET /audit/events` | the trail, latest first; by record (`target_id`) or person (`actor_id`) |
 
-Only the `auditor` role may call `/audit/verify`; from outside it is `GET /api/audit/verify` on the gateway.
+Only the `auditor` role may call the two under `/audit`; from outside they are `GET /api/audit/verify` and `/api/audit/events` on the gateway.
 
 ## How it works
 
