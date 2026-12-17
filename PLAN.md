@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.7 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.8 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -191,10 +191,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** simulator "timeout after acceptance" → no second payment, transfer ends `CONFIRMED` after the status query; "really failed" → exactly one retry succeeds.
 - **Notes:** Both proofs pass against the real simulator, on a rail that answers the question at once (Airtel) and on one that calls back (M-Pesa), and 18 planted bugs are caught. A property test lets a rail do whatever it likes, with every command arriving twice: nobody is paid twice. Live: of 30 payments, 20 lost every answer and callback and were confirmed by asking, 10 failed and went out once more; 30 were paid. How it works: `services/payout-svc/README.md`. "The business reference" is the transfer; each attempt has a reference of its own, as ADR-0005 says. Choices the spec leaves open: a rail is asked for 6 hours (`PAYOUT_REVIEW_AFTER_MINUTES`), then a person gets it; at most three attempts, and only for reasons that may pass. Everything else that fails goes to `manual_review` too, because the one-payment-per-cycle rule would otherwise leave somebody unpaid with nobody knowing. Added, because ADR-0005 asks for it: a review ends only when one finance person says what happened and a finance approver who is somebody else agrees; the database checks that. For 2.9: a retry keeps its reservation, so there is no `RESERVE_RELEASED` yet; release it only for transfers that end as `failed`. A payment that people resolved as `paid` may belong to an attempt marked `failed`: settle the one that has a `rail_id`. For 2.10: the endpoints for the review queue and the attempt history are there.
 
-### ☐ 2.7 M-Pesa B2C adapter (Daraja sandbox)
+### ☑ 2.7 M-Pesa B2C adapter (Daraja sandbox)
 - **Read:** `docs/spec/08-payouts.md`
 - **Build:** OAuth token caching; security credential from the sandbox certificate; B2C request with result and queue-timeout URLs; result callback parsing; Transaction Status query (also asynchronous, via callback); account name from the result where available. Refunds of M-Pesa gifts through the reversal API (left from 1.7).
 - **Prove:** sandbox payout to a Daraja test number ends `CONFIRMED`; a duplicated callback books once.
+- **Notes:** Proven in Safaricom's real sandbox, through every service: a batch of 30, of whom 20 by M-Pesa, all confirmed, none twice. One request got an HTTP 500; asking showed that it had never arrived, and it went out once more. One callback sent five times changed nothing, and neither did a later "failed" or a forged address. The sandbox stays off unless `PAYOUT_SANDBOXES` names the rail, and pays its test phone only. It showed three mistakes in our status query, which the simulator had shared: the name of our reference, whose id the answer carries, and the code for "not found". Both are corrected, and tested with what the sandbox really sent. Refunds of M-Pesa gifts work with a stand-in through `donation-svc`, and in the real sandbox at the gateway adapter; not end to end, because its test number never pays a gift. 24 planted bugs are caught. The test run that failed once in 2.5 without showing why did so again, and it was a real mistake: a `payout-svc` told to stop while it connected to RabbitMQ never did. Fixed. For 2.9: the fee of a payout (KES 33.60) is only in the status answer, not in the callback. For 2.10: a batch whose payments are all confirmed still says `dispatching` (2.9 ends it).
 
 ### ☐ 2.8 MTN MoMo Disbursements adapter (sandbox)
 - **Read:** `docs/spec/08-payouts.md`
@@ -372,3 +373,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-17 | 2.4 | `packages/rails` and `rail-simulator`: one interface for eleven rails, an adapter for each API, and a simulator that loses answers and repeats callbacks on request. |
 | 2026-12-17 | 2.5 | Payments are sent: attempts, a queue for each rail, a shared pace, callbacks, and kill switches for a programme, country or rail. |
 | 2026-12-17 | 2.6 | Unknown outcomes: the rail is asked before anything is sent again, at most three attempts, and a review queue that two people end. |
+| 2026-12-17 | 2.7 | M-Pesa payouts through Safaricom's real sandbox, and refunds of M-Pesa gifts. The sandbox corrected our status query. |
