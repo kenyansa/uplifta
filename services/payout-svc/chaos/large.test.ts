@@ -67,13 +67,12 @@ it(
           saidAt = Date.now();
           say(JSON.stringify(progress));
         }
-        const { status } = await platform.ask(
-          "auditor",
-          "payout-svc",
-          "GET",
-          `/batches/${batchId}`,
+        // From the database: over hours, one slow answer must not end the run.
+        const { rows } = await platform.db["payout-svc"].query<{ status: string }>(
+          "SELECT status FROM payout_batches WHERE id = $1",
+          [batchId],
         );
-        return status === "completed";
+        return rows[0]?.status === "completed";
       },
       { withinMs: 23 * HOUR, everyMs: 5000 },
     );
