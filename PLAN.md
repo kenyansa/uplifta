@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.4 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.5 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -173,10 +173,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** tests for every SoD rule; approving twice is harmless; a batch larger than the fund balance can't be funded.
 - **Notes:** Proven live through the gateway: the Kenyan batch (KES 90,000, $690.98) needed two approvers, was refused an empty fund, and was funded after a deposit; the Malawian one needed one approver and was cancelled. How it works: `services/payout-svc/README.md`. A batch can be `cancelled` until it is funded, and a second approver is needed above $600 (D26). `risk-svc` holds back two kinds of payee so far: a number changed less than 7 days ago, and more than about $1,500 for one person; the rest of §9.4 is 3.5. New demo user `finance-approver-2`. For 2.5: a transfer keeps the number and state its beneficiary had when the batch was made, so check both with the registry before sending.
 
-### ☐ 2.4 Rails package and simulator
+### ☑ 2.4 Rails package and simulator
 - **Read:** `docs/spec/08-payouts.md`
 - **Build:** `packages/rails` with the `PayoutRail` interface (§8.4); `rail-simulator` service imitating each rail's API shape, with chaos settings: latency, timeout after acceptance, duplicate callbacks, out-of-order callbacks, insufficient float, wrong account name, statement generation.
 - **Prove:** contract tests run the same suite against each simulated rail.
+- **Notes:** One suite runs against all eleven rails, and 22 planted bugs are caught. The simulator took 107 payments a second on one rail, and lost no callback. How it works: `packages/rails/README.md`, `services/rail-simulator/README.md`. An adapter says `failed` only when that is certain; whatever else it does not understand is `RailUnclear`. "Not found" counts as failed only two minutes after sending. **The adapters refuse any address but the simulator's** until 2.7, 2.8 and 4.2 connect the sandboxes, and the provider codes written from memory must be checked there. Run `infra:up` once more: it generates `RAIL_SIMULATOR_SECRET`. Admins change the misbehaving through the gateway. Also fixed: traces could show a phone number without its country code, as Airtel wants it, in an address. **Docker was not running**, so the database tests ran against a local Postgres 16, and the gateway's tests (two new routes) have not run. For 2.5: attempts need version 4 UUIDs, callbacks arrive at `/rail-callbacks/<rail>/<kind>/<reference>/<secret>` on `payout-svc`, and `pending` must never undo `paid` or `failed`. For 3.2: the names the simulator gives are made up from the number, not those of the seeded people.
 
 ### ☐ 2.5 Payout saga
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`
@@ -366,3 +367,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-16 | 2.1 | `vault-svc`: beneficiaries' data encrypted with a key per value, wrapped by Vault; lookups without decrypting; reading by field, role and country, always audited. The local Vault keeps its keys on disk (D25). |
 | 2026-12-16 | 2.2 | `registry-svc`: programmes, cycles, and beneficiaries as tokens only; `npm run seed:demo` with a Kenyan and a Malawian programme. `npm test` takes one project at a time. |
 | 2026-12-16 | 2.3 | `payout-svc`: batches from a cycle, screened, approved by one or two other people, and funded by the ledger. |
+| 2026-12-17 | 2.4 | `packages/rails` and `rail-simulator`: one interface for eleven rails, an adapter for each API, and a simulator that loses answers and repeats callbacks on request. |
