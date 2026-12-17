@@ -321,7 +321,11 @@ describe("making a batch", () => {
         "SELECT fund_amount::text AS cents FROM transfers WHERE batch_id = $1 ORDER BY id",
         [id],
       );
-      expect(rows.map(({ cents }) => cents)).toEqual(["770", "770", ...Array<string>(8).fill("769")]);
+      expect(rows.map(({ cents }) => cents)).toEqual([
+        "770",
+        "770",
+        ...Array<string>(8).fill("769"),
+      ]);
     } finally {
       delete steps.priceAtOnce;
     }
