@@ -36,6 +36,28 @@ export async function getAccount(db: Queryable, code: string): Promise<Account> 
   };
 }
 
+/** Every account with its balances, by code. */
+export async function listAccounts(db: Queryable): Promise<Account[]> {
+  const { rows } = await db.query<{
+    code: string;
+    type: AccountSpec["type"];
+    normal_side: Side;
+    currency: CurrencyCode;
+    balance: bigint;
+  }>(
+    `SELECT a.code, a.type, a.normal_side, b.currency, b.balance
+     FROM accounts a JOIN account_balances b ON b.account_code = a.code
+     ORDER BY a.code, b.currency`,
+  );
+  const accounts = new Map<string, Account>();
+  for (const { code, type, normal_side: normalSide, currency, balance } of rows) {
+    const account = accounts.get(code) ?? { code, type, normalSide, balances: [] };
+    account.balances.push(money(balance, currency));
+    accounts.set(code, account);
+  }
+  return [...accounts.values()];
+}
+
 export interface StatementQuery {
   code: string;
   currency: CurrencyCode;

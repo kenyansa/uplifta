@@ -147,6 +147,36 @@ interface EntryRow {
   currency: CurrencyCode;
   amount: bigint;
 }
+const toLine = (row: EntryRow): Line => ({
+  account: row.account_code,
+  side: row.side,
+  amount: money(row.amount, row.currency),
+});
+
+/** One entry with its lines. Undefined: there is none with this id. */
+export async function entryById(db: Queryable, id: string): Promise<Entry | undefined> {
+  const { rows } = await db.query<
+    EntryRow & { source_type: string; source_id: string; posting_kind: string }
+  >(
+    `SELECT e.id, e.source_type, e.source_id, e.posting_kind, e.fx_rate_id, e.posted_at,
+            l.account_code, l.side, l.currency, l.amount
+     FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+     WHERE e.id = $1 ORDER BY l.line_no`,
+    [id],
+  );
+  const [first] = rows;
+  return (
+    first && {
+      id: first.id,
+      sourceType: first.source_type,
+      sourceId: first.source_id,
+      postingKind: first.posting_kind,
+      fxRateId: first.fx_rate_id,
+      postedAt: first.posted_at,
+      lines: rows.map(toLine),
+    }
+  );
+}
 
 /** The entry already booked under this key. Refuses one that says something else. */
 async function earlierEntry(db: Queryable, posting: Posting): Promise<Entry> {
@@ -154,11 +184,7 @@ async function earlierEntry(db: Queryable, posting: Posting): Promise<Entry> {
   const { rows } = await db.query<EntryRow>(LOAD_ENTRY, [sourceType, sourceId, postingKind]);
   const [first] = rows;
   if (first === undefined) throw new Error("the conflicting journal entry has no lines");
-  const lines = rows.map((row) => ({
-    account: row.account_code,
-    side: row.side,
-    amount: money(row.amount, row.currency),
-  }));
+  const lines = rows.map(toLine);
   const same =
     first.fx_rate_id === posting.fxRateId &&
     lines.length === posting.lines.length &&

@@ -434,6 +434,34 @@ describe("accounts", () => {
     expect(earlier.lines).toHaveLength(2);
   });
 
+  it("lists every account, and shows an entry with both its sides", async () => {
+    const id = await programme(700n);
+    const context = await ledger.auth.userContext({ roles: ["auditor"] }, "ledger-svc");
+    const explore = (url: string) =>
+      ledger.app.inject({ url, headers: { authorization: `Bearer ${context}` } });
+
+    const { accounts } = (await explore("/accounts")).json<{ accounts: { code: string }[] }>();
+    const codes = accounts.map(({ code }) => code);
+    expect(codes).toEqual([...new Set(codes)]);
+    expect(accounts).toContainEqual({
+      code: programmeFund(id),
+      type: "liability",
+      normal_side: "credit",
+      balances: [wire(700, "USD")],
+    });
+    const clearing = accounts.find(({ code }) => code === "fx_clearing");
+    expect(clearing).toEqual((await read("/accounts/fx_clearing")).json());
+
+    const reserved = await send("POST", "/funds/reserve", {
+      reservation_id: uuidV7(),
+      programme_id: id,
+      amount: wire(300, "USD"),
+    });
+    const entry = reserved.json<{ entry_id: string }>();
+    expect((await explore(`/entries/${entry.entry_id}`)).json()).toEqual(entry);
+    expect((await explore(`/entries/${uuidV7()}`)).statusCode).toBe(404);
+  });
+
   it("refuses a malformed cursor, and a currency the account is not open in", async () => {
     const url = "/accounts/bank_cash:GBP/statement";
     expect((await read(`${url}?currency=GBP&cursor=x`)).statusCode).toBe(400);

@@ -11,6 +11,7 @@ const STATUS = {
   amount_too_small: 422,
   too_many_gifts: 422,
   account_not_found: 404,
+  entry_not_found: 404,
   fx_rate_not_found: 404,
   programme_not_found: 404,
   gift_not_found: 404,

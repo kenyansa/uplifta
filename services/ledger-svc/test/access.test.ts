@@ -22,6 +22,8 @@ const RULES: Record<string, { users: Role[]; services: ServiceName[] }> = {
   "GET /allocations/waiting": { users: FINANCE, services: [] },
   "GET /gifts/:donation_id": { users: [], services: ["donation-svc"] },
   "POST /refund-holds": { users: [], services: ["donation-svc"] },
+  "GET /accounts": { users: FINANCE, services: [] },
+  "GET /entries/:id": { users: FINANCE, services: [] },
   "GET /accounts/:code": { users: FINANCE, services: ["payout-svc", "recon-svc"] },
   "GET /accounts/:code/statement": { users: FINANCE, services: ["payout-svc", "recon-svc"] },
   "GET /fx-rates/latest": { users: FINANCE, services: ["payout-svc"] },

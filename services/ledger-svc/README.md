@@ -23,6 +23,8 @@ npm test -- --project ledger-svc     # needs Docker
 | `GET /allocations/waiting`       | what waits for a decision, by currency and restriction           |
 | `GET /gifts/:donation_id`        | how far payouts have come with a gift                            |
 | `POST /refund-holds`             | sets a gift aside for its refund                                 |
+| `GET /accounts`                  | every account with its balances                                  |
+| `GET /entries/:id`               | one entry with all its lines                                     |
 | `GET /accounts/:code`            | an account's balances                                            |
 | `GET /accounts/:code/statement`  | its lines with running balances, by period and page              |
 | `GET /fx-rates/latest?from=&to=` | the newest rate, in the direction asked for                      |
@@ -38,6 +40,7 @@ Who may call what (`src/routes.ts`, proven by `test/access.test.ts`):
 | `POST /allocations`                    | none                      | `finance_maker`, `finance_approver`            |
 | `GET /allocations/waiting`             | none                      | `finance_maker`, `finance_approver`, `auditor` |
 | `GET /gifts/...`, `POST /refund-holds` | `donation-svc`            | none                                           |
+| `GET /accounts`, `/entries/*`          | none                      | `finance_maker`, `finance_approver`, `auditor` |
 | `/accounts/*`                          | `payout-svc`, `recon-svc` | `finance_maker`, `finance_approver`, `auditor` |
 | `/fx-rates/*`                          | `payout-svc`              | `finance_maker`, `finance_approver`, `auditor` |
 

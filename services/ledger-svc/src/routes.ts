@@ -13,14 +13,14 @@ import type { Pool } from "@uplifta/db";
 import { CURRENCY_CODES, isPositive, type CurrencyCode } from "@uplifta/money";
 import { principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
-import { getAccount, getStatement } from "./accounts.ts";
+import { getAccount, getStatement, listAccounts } from "./accounts.ts";
 import { allocate, openProgramme } from "./allocations.ts";
 import { programmeAccounts } from "./chart.ts";
 import { LedgerError } from "./errors.ts";
 import { release, reserve, settle } from "./funds.ts";
 import { waitingGifts } from "./gifts.ts";
 import { latestRate, rateById, type RateSnapshot } from "./fx.ts";
-import { post, type Posted } from "./posting.ts";
+import { entryById, post, type Entry, type Posted } from "./posting.ts";
 import { COVERAGE_SOURCES, giftStatus, holdRefund } from "./refunds.ts";
 
 const currencyCode = z.enum(CURRENCY_CODES as [CurrencyCode, ...CurrencyCode[]]);
@@ -142,6 +142,7 @@ const READ_BOOKS: Access = {
   users: ["finance_maker", "finance_approver", "auditor"],
   services: ["payout-svc", "recon-svc"],
 };
+const EXPLORE: Access = { users: ["finance_maker", "finance_approver", "auditor"] };
 const READ_RATES: Access = {
   users: ["finance_maker", "finance_approver", "auditor"],
   services: ["payout-svc"],
@@ -149,17 +150,18 @@ const READ_RATES: Access = {
 
 /** 201 for a new entry, 200 when the posting had been booked before. */
 const posted = { 200: entry, 201: entry };
+const entryBody = (e: Entry) => ({
+  entry_id: e.id,
+  source_type: e.sourceType,
+  source_id: e.sourceId,
+  posting_kind: e.postingKind,
+  fx_rate_id: e.fxRateId,
+  posted_at: e.postedAt.toISOString(),
+  lines: [...e.lines],
+});
 const answer = ({ entry: e, created }: Posted) => ({
   status: created ? (201 as const) : (200 as const),
-  body: {
-    entry_id: e.id,
-    source_type: e.sourceType,
-    source_id: e.sourceId,
-    posting_kind: e.postingKind,
-    fx_rate_id: e.fxRateId,
-    posted_at: e.postedAt.toISOString(),
-    lines: [...e.lines],
-  },
+  body: entryBody(e),
 });
 
 const rateBody = (snapshot: RateSnapshot) => ({
@@ -443,6 +445,34 @@ export function registerRoutes(app: App, pool: Pool): void {
       return reply
         .code(created ? 201 : 200)
         .send({ refund_id, from_gift: hold.fromGift, from_reserve: hold.fromReserve });
+    },
+  );
+
+  // For people who explore the books (Uplifta Trace).
+  app.get(
+    "/accounts",
+    {
+      config: { access: EXPLORE },
+      schema: { response: { 200: z.object({ accounts: z.array(account) }) } },
+    },
+    async () => ({
+      accounts: (await listAccounts(pool)).map(({ normalSide, ...rest }) => ({
+        ...rest,
+        normal_side: normalSide,
+      })),
+    }),
+  );
+
+  app.get(
+    "/entries/:id",
+    {
+      config: { access: EXPLORE },
+      schema: { params: z.object({ id: uuidV7String }), response: { 200: entry } },
+    },
+    async ({ params }) => {
+      const found = await entryById(pool, params.id);
+      if (found === undefined) throw new LedgerError("entry_not_found", "There is no such entry.");
+      return entryBody(found);
     },
   );
 
