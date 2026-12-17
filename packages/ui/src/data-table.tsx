@@ -30,7 +30,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, empty }: DataTa
       role="region"
       aria-labelledby={captionId}
       tabIndex={0}
-      className="overflow-x-auto rounded-2xl border border-forest/15 bg-white"
+      className="relative overflow-x-auto rounded-2xl border border-forest/15 bg-white"
     >
       <table className="w-full border-collapse text-left font-data text-sm tabular-nums">
         <caption id={captionId} className="px-4 py-3 text-left font-sans text-base font-bold">
