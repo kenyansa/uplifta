@@ -1,7 +1,7 @@
 import { AuditRecordedV1, createEvent, findSensitiveKeys } from "@uplifta/contracts";
 import type { Queryable } from "@uplifta/db";
 import { eventTraceId, scrubText } from "@uplifta/logger";
-import { enqueue } from "@uplifta/outbox";
+import { enqueueAll, prepare, type OutboxRow } from "@uplifta/outbox";
 import { canonicalJson, sha256Hex } from "./canonical.ts";
 
 /** A record as plain data. Only its hash leaves the service. */
@@ -41,17 +41,12 @@ function recordHash(record: AuditedRecord): string | null {
   return sha256Hex(canonicalJson(record));
 }
 
-/**
- * Adds a change to the audit trail (§5.6). Call it with the client of the
- * transaction that makes the change: both commit, or neither does. audit-svc
- * receives it through the outbox and adds it to the hash chain.
- */
-export async function recordAudit(client: Queryable, entry: AuditEntry): Promise<void> {
+/** A change as it goes into the outbox, for `enqueueAll` with the events it belongs to. */
+export function prepareAudit(entry: AuditEntry): OutboxRow {
   if (entry.actor.id.includes("@")) {
     throw new TypeError("An audit actor is an id, never an email address");
   }
-  await enqueue(
-    client,
+  return prepare(
     AuditRecordedV1,
     createEvent(AuditRecordedV1, {
       producer: entry.producer,
@@ -68,4 +63,13 @@ export async function recordAudit(client: Queryable, entry: AuditEntry): Promise
       },
     }),
   );
+}
+
+/**
+ * Adds a change to the audit trail (§5.6). Call it with the client of the
+ * transaction that makes the change: both commit, or neither does. audit-svc
+ * receives it through the outbox and adds it to the hash chain.
+ */
+export async function recordAudit(client: Queryable, entry: AuditEntry): Promise<void> {
+  await enqueueAll(client, [prepareAudit(entry)]);
 }

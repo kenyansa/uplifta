@@ -1,5 +1,5 @@
 export { outboxMigrations } from "./migrations.ts";
-export { enqueue } from "./enqueue.ts";
+export { enqueue, enqueueAll, prepare, type OutboxRow } from "./enqueue.ts";
 export {
   kafkaPublisher,
   type KafkaPublisherOptions,

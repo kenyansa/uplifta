@@ -14,7 +14,9 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   createRelay,
   enqueue,
+  enqueueAll as enqueueMany,
   kafkaPublisher,
+  prepare,
   pruneOutbox,
   type Publisher,
   type Relay,
@@ -121,6 +123,22 @@ describe("enqueue", () => {
     ).rejects.toThrow("business rule failed");
     const { rows } = await pool.query("SELECT 1 FROM outbox WHERE event_id = $1", [event.event_id]);
     expect(rows).toEqual([]);
+  });
+
+  it("stores many at once, in the order they were given", async () => {
+    const given = Array.from({ length: 50 }, (_, n) => makeEvent(`agg-many-${String(n % 3)}`));
+    await withTransaction(pool, (client) =>
+      enqueueMany(
+        client,
+        given.map((event) => prepare(AuditRecordedV1, event)),
+      ),
+    );
+    const { rows } = await pool.query<{ event_id: string; payload: unknown; seq: string }>(
+      "DELETE FROM outbox WHERE message_key LIKE 'agg-many-%' RETURNING event_id, payload, seq",
+    );
+    const stored = rows.sort((a, b) => Number(a.seq) - Number(b.seq));
+    expect(stored.map(({ event_id }) => event_id)).toEqual(given.map(({ event_id }) => event_id));
+    expect(stored[0]?.payload).toMatchObject({ event_id: given[0]?.event_id });
   });
 
   it("refuses an invalid event before it reaches the outbox", async () => {
