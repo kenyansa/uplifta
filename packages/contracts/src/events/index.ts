@@ -12,7 +12,11 @@ import {
   DonationSucceededV3,
 } from "./donation.ts";
 import { LedgerEntryPostedV1 } from "./ledger.ts";
-import { PayoutBatchChangedV1, PayoutTransferChangedV1 } from "./payout.ts";
+import {
+  PayoutBatchChangedV1,
+  PayoutTransferChangedV1,
+  PayoutTransferChangedV2,
+} from "./payout.ts";
 import { RiskDecisionMadeV1 } from "./risk.ts";
 
 export {
@@ -30,6 +34,7 @@ export {
   LedgerEntryPostedV1,
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
+  PayoutTransferChangedV2,
   RiskDecisionMadeV1,
 };
 
@@ -58,4 +63,5 @@ export const events = createRegistry([
   RiskDecisionMadeV1,
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
+  PayoutTransferChangedV2,
 ]);

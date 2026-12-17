@@ -46,6 +46,7 @@ export {
   LedgerEntryPostedV1,
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
+  PayoutTransferChangedV2,
   RiskDecisionMadeV1,
   donationEvents,
   events,

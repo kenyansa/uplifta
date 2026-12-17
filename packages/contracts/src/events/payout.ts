@@ -35,11 +35,7 @@ export const PayoutBatchChangedV1 = defineEvent({
   }),
 });
 
-/**
- * The saga of one payment (§8.2). `held` and `cancelled` never had money.
- * `manual_review` waits for a person.
- */
-export const payoutTransferStatus = z.enum([
+const statusesV1 = [
   "pending",
   "held",
   "cancelled",
@@ -51,14 +47,17 @@ export const payoutTransferStatus = z.enum([
   "confirmed",
   "failed",
   "manual_review",
-]);
+] as const;
 
-/** One beneficiary's payment has moved on. `aggregate_version` gives the order. */
-export const PayoutTransferChangedV1 = defineEvent({
-  type: "payout.transfer_changed",
-  version: 1,
-  topic: "payout.transfer.events",
-  payload: z.strictObject({
+/**
+ * The saga of one payment (§8.2). `held` and `cancelled` never had money.
+ * `manual_review` waits for a person. It ends as `booked`, or, if it was given
+ * up, as `reserve_released`: its money is back in the programme's fund.
+ */
+export const payoutTransferStatus = z.enum([...statusesV1, "booked", "reserve_released"]);
+
+const transferPayload = <S extends z.ZodType>(status: S) =>
+  z.strictObject({
     transfer_id: uuidV7String,
     batch_id: uuidV7String,
     programme_id: uuidV7String,
@@ -67,11 +66,26 @@ export const PayoutTransferChangedV1 = defineEvent({
     country: payoutCountry,
     rail: z.enum(Object.keys(RAILS) as [Rail, ...Rail[]]),
     amount: moneyWire.refine(isPositive, "must be more than zero"),
-    status: payoutTransferStatus,
+    status,
     /** Why it failed, or why a person must look at it. */
     reason: z
       .string()
       .regex(/^[a-z][a-z_]*$/)
       .nullable(),
-  }),
+  });
+
+/** Before payments were booked. Nothing sends it any more. */
+export const PayoutTransferChangedV1 = defineEvent({
+  type: "payout.transfer_changed",
+  version: 1,
+  topic: "payout.transfer.events",
+  payload: transferPayload(z.enum(statusesV1)),
+});
+
+/** One beneficiary's payment has moved on. `aggregate_version` gives the order. */
+export const PayoutTransferChangedV2 = defineEvent({
+  type: "payout.transfer_changed",
+  version: 2,
+  topic: "payout.transfer.events",
+  payload: transferPayload(payoutTransferStatus),
 });
