@@ -59,6 +59,8 @@ The `GET` endpoints and `POST /allocations` are also reachable through the gatew
 - **Disputes are stricter** (D22). A dispute of an allocated gift is refused and goes to `dlq.ledger-svc`, for a person. So is a refund made in PayPal's own dashboard after a payout used the gift. Other donors' money never pays for either.
 - **Other code in this service** books through `postEntry(client, …)`, inside its own transaction, and says who asked for it.
 
+**Rail floats:** nothing books what finance pays in to a rail until PLAN 4.1. For the demo, `npm run seed:demo` puts the worth of 10,000 dollars on every rail, once, out of `general_reserve:USD` (`seed/floats.ts`; refused in production). When a float runs out, payments still arrive but wait to be booked.
+
 Rates are snapshots against the US dollar that never change. The seeded demo rates are always there; `FX_PROVIDER=open-er-api` adds real daily ones.
 
 Every day at 01:00 UTC, and at start, the service adds up every line and compares the result with the cached balances. It also checks that what is left of all gifts is what `unallocated_donations` holds. A difference is logged as an error and shown by the metric `ledger_balance_check_problems`, which should always be 0.
