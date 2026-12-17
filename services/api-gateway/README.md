@@ -9,18 +9,19 @@ npm test -- --project api-gateway     # needs Docker
 curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/api/audit/verify
 ```
 
-| Path                                                                      | Goes to        |
-| ------------------------------------------------------------------------- | -------------- |
-| `GET /api/ledger/accounts/:code`, `.../statement`                         | `ledger-svc`   |
-| `GET /api/ledger/fx-rates/latest`, `/fx-rates/:rate_id`                   | `ledger-svc`   |
-| `/api/donations...`, `/api/monthly-gifts...`, `POST /api/webhooks/paypal` | `donation-svc` |
-| `GET /api/giving-options`, `/api/refund-requests...`                      | `donation-svc` |
-| `POST /api/sign-in/links`, `/api/sign-in/session...`                      | `signin-svc`   |
-| `GET /api/risk/decisions`, `/api/risk/blocks...`                          | `risk-svc`     |
-| `/api/programmes...`, `GET /api/cycles/:id`                               | `registry-svc` |
-| `/api/payout-batches...`                                                  | `payout-svc`   |
-| `GET /api/audit/verify`                                                   | `audit-svc`    |
-| `/health`, `/ready`, `/metrics`                                           | itself         |
+| Path                                                                      | Goes to          |
+| ------------------------------------------------------------------------- | ---------------- |
+| `GET /api/ledger/accounts/:code`, `.../statement`                         | `ledger-svc`     |
+| `GET /api/ledger/fx-rates/latest`, `/fx-rates/:rate_id`                   | `ledger-svc`     |
+| `/api/donations...`, `/api/monthly-gifts...`, `POST /api/webhooks/paypal` | `donation-svc`   |
+| `GET /api/giving-options`, `/api/refund-requests...`                      | `donation-svc`   |
+| `POST /api/sign-in/links`, `/api/sign-in/session...`                      | `signin-svc`     |
+| `GET /api/risk/decisions`, `/api/risk/blocks...`                          | `risk-svc`       |
+| `/api/programmes...`, `GET /api/cycles/:id`                               | `registry-svc`   |
+| `/api/payout-batches...`                                                  | `payout-svc`     |
+| `/api/rail-simulator/settings...`                                         | `rail-simulator` |
+| `GET /api/audit/verify`                                                   | `audit-svc`      |
+| `/health`, `/ready`, `/metrics`                                           | itself           |
 
 A path that is not in `src/routes.ts` does not exist for the outside. Do not route `/metrics` and `/ready` to the internet.
 

@@ -310,6 +310,18 @@ export const ROUTES: readonly ProxyRoute[] = [
   },
   {
     method: "GET",
+    path: "/api/rail-simulator/settings",
+    service: "rail-simulator",
+    upstream: "/settings",
+  },
+  {
+    method: "PUT",
+    path: "/api/rail-simulator/settings/:rail",
+    service: "rail-simulator",
+    upstream: "/settings/:rail",
+  },
+  {
+    method: "GET",
     path: "/api/audit/verify",
     service: "audit-svc",
     upstream: "/audit/verify",

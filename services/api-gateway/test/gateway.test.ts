@@ -249,6 +249,7 @@ describe("what gets through", () => {
       "risk-svc": "http://127.0.0.1:4003",
       "registry-svc": "http://127.0.0.1:4005",
       "payout-svc": "http://127.0.0.1:4004",
+      "rail-simulator": "http://127.0.0.1:4011",
       "signin-svc": "http://127.0.0.1:4012",
       "audit-svc": "http://127.0.0.1:4008",
     });
