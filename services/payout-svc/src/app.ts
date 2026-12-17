@@ -34,6 +34,7 @@ import {
   batches,
   cancel,
   createBatch,
+  progressOf,
   transfers,
   type Batch,
 } from "./batches.ts";
@@ -359,12 +360,20 @@ export function buildApp(dependencies: Dependencies): App {
     "/batches/:id",
     {
       config: { access: READ },
-      schema: { params: byId, response: { 200: view } },
+      schema: {
+        params: byId,
+        response: {
+          200: view.extend({
+            /** How many of its payments are in each status. */
+            progress: z.partialRecord(payoutTransferStatus, z.number().int()),
+          }),
+        },
+      },
     },
     async (request) => {
       const batch = await batchById(pool, request.params.id);
       requireScope(request, scopeOf(batch));
-      return show(batch);
+      return { ...show(batch), progress: await progressOf(pool, batch.id) };
     },
   );
 

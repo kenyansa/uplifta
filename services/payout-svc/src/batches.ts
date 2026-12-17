@@ -191,6 +191,15 @@ export async function transfers(
   return rows;
 }
 
+/** How many of a batch's payments are where. Statuses nobody has are left out. */
+export async function progressOf(db: Queryable, batchId: string): Promise<Record<string, number>> {
+  const { rows } = await db.query<{ status: string; count: number }>(
+    `SELECT status, count(*)::integer AS count FROM transfers WHERE batch_id = $1 GROUP BY status`,
+    [batchId],
+  );
+  return Object.fromEntries(rows.map(({ status, count }) => [status, count]));
+}
+
 /** What the audit trail keeps the hash of. */
 export const audited = (batch: Batch) => ({
   id: batch.id,

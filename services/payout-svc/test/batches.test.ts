@@ -639,3 +639,12 @@ it("gives a batch's transfers in pages", async () => {
   }
   expect([pages, new Set(found).size]).toEqual([2, 10]);
 });
+
+it("says how many of a batch's payments are where", async () => {
+  const held = registry.people[3]?.beneficiaryId ?? "";
+  risk.holds.set(held, ["number_changed_recently"]);
+  const id = await screened();
+  expect(await look(id)).toMatchObject({ progress: { pending: 9, held: 1 } });
+  await cancel(id);
+  expect(await look(id)).toMatchObject({ progress: { cancelled: 9, held: 1 } });
+});
