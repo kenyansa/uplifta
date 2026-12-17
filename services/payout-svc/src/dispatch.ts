@@ -127,7 +127,7 @@ async function askAbout(
   // The worker asks again by itself. Should that command be lost, we come
   // back to it here.
   const due = await pool.query<{ id: string }>(
-    `UPDATE transfer_attempts SET ask_at = now() + interval '30 minutes'
+    `UPDATE transfer_attempts SET ask_at = now() + interval '10 minutes'
       WHERE id IN (SELECT id FROM transfer_attempts
                     WHERE rail = $1 AND ask_at <= now() ORDER BY ask_at LIMIT $2
                       FOR UPDATE SKIP LOCKED)

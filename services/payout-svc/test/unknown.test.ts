@@ -294,6 +294,25 @@ describe("the sweeper", () => {
     },
   );
 
+  it("asks again soon when a crash or RabbitMQ swallowed the question", async () => {
+    mpesa.answer = unclear;
+    const queue = await startCopy();
+    await funded(1);
+    await round(queue);
+    await settles({ unknown: 1 });
+    // Written down as asked, and nobody ever hears of it.
+    await round({ publish: () => Promise.resolve() });
+    const asks = async () =>
+      (await pool.query<{ asks: number }>("SELECT asks FROM transfer_attempts")).rows[0]?.asks;
+    await later(9);
+    await round(queue);
+    await sleep(300);
+    expect(await asks()).toBe(0);
+    await later(2);
+    await round(queue);
+    await expect.poll(asks).toBe(1);
+  });
+
   it("a kill switch does not keep us from asking, only from sending", async () => {
     await funded(2);
     mpesa.answer = unclear;
