@@ -269,6 +269,36 @@ it("says who may call what: staff look, one role makes, only payouts get payees"
     services: ["payout-svc"],
     anonymous: false,
   });
+  expect(await asking("GET", `/beneficiaries/${id}/contact`)).toEqual({
+    users: [],
+    services: ["notify-svc"],
+    anonymous: false,
+  });
+});
+
+it("says how to write to somebody, as a token, and to nobody else", async () => {
+  await seedRegistry({ pool, vault, ledger, logger });
+  const { rows } = await pool.query<{ id: string; language: string; token: string }>(
+    `SELECT b.id, b.language, i.number_token AS token FROM beneficiaries b
+       JOIN payout_instruments i ON i.beneficiary_id = b.id AND i.active LIMIT 1`,
+  );
+  const [one] = rows;
+  if (one === undefined) throw new Error("nobody");
+  const ask = async (id: string) =>
+    app.inject({
+      url: `/beneficiaries/${id}/contact`,
+      headers: { authorization: `Bearer ${await auth.serviceToken("notify-svc", "registry-svc")}` },
+    });
+  const contact = async () => (await ask(one.id)).json<object>();
+  expect(await contact()).toEqual({ language: one.language, phone_token: one.token });
+  // Paid to a bank: the number is an account, and no phone.
+  await pool.query(
+    `UPDATE payout_instruments SET rail = 'bank-' || lower(country), bank_code = '01',
+            number_token = 'tok_account_' || repeat('b', 32) WHERE beneficiary_id = $1`,
+    [one.id],
+  );
+  expect(await contact()).toEqual({ language: one.language, phone_token: null });
+  expect((await ask(uuidV7())).statusCode).toBe(404);
 });
 
 it("has no way in for beneficiaries or payout numbers yet (§5.4)", () => {

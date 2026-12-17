@@ -69,6 +69,25 @@ export async function payee(
   return rows[0] ?? null;
 }
 
+export interface Contact {
+  language: string;
+  /** Null: paid to a bank account, and we know no phone. */
+  phoneToken: string | null;
+}
+
+/** How to write to somebody, whatever their state: they were paid, so they are told. */
+export async function contact(db: Queryable, id: string): Promise<Contact | undefined> {
+  const { rows } = await db.query<Contact>(
+    `SELECT b.language,
+            CASE WHEN i.number_token LIKE 'tok_phone_%' THEN i.number_token END AS "phoneToken"
+       FROM beneficiaries b
+       LEFT JOIN payout_instruments i ON i.beneficiary_id = b.id AND i.active
+      WHERE b.id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
 /** One page, in the order of their ids; `after` is the last id of the page before. */
 export async function payees(
   db: Queryable,

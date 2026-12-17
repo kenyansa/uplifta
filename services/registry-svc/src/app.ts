@@ -3,10 +3,11 @@ import { moneyWire, payoutCountry, uuidV7String } from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { isPositive, multiply } from "@uplifta/money";
-import { createApp, principalOf, requireScope, type App } from "@uplifta/service";
+import { HttpProblem, createApp, principalOf, requireScope, type App } from "@uplifta/service";
 import { z } from "zod";
 import {
   STATUSES,
+  contact,
   countByStatus,
   countPayees,
   payee,
@@ -291,6 +292,25 @@ export function buildApp(dependencies: Dependencies): App {
       await cycleById(pool, params.id);
       const found = await payee(pool, params.id, params.beneficiary_id);
       return { payee: found && showPayee(found) };
+    },
+  );
+
+  // For a message to them. The phone stays a token: only the vault opens it.
+  app.get(
+    "/beneficiaries/:id/contact",
+    {
+      config: { access: { services: ["notify-svc"] } },
+      schema: {
+        params: byId,
+        response: {
+          200: z.object({ language: z.string(), phone_token: z.string().nullable() }),
+        },
+      },
+    },
+    async ({ params }) => {
+      const found = await contact(pool, params.id);
+      if (found === undefined) throw new HttpProblem(404, "beneficiary_not_found");
+      return { language: found.language, phone_token: found.phoneToken };
     },
   );
 

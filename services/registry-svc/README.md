@@ -5,7 +5,7 @@ Keeps programmes, their payment cycles and their beneficiaries (spec §9). Runs 
 ```sh
 npm run dev -w @uplifta/registry-svc   # needs `npm run infra:up`
 npm test -- --project registry-svc     # needs Docker
-npm run seed:demo                      # the demo's programmes and people; needs `npm run dev`
+npm run seed:demo                      # the demo's programmes, people and rail floats; needs `npm run dev`
 ```
 
 | Path                                     | Who                                                   | What                                                                          |
@@ -17,9 +17,10 @@ npm run seed:demo                      # the demo's programmes and people; needs
 | `GET /cycles/:id`                        | staff; `payout-svc`                                   | how many it would pay now, and how much in all                                |
 | `GET /cycles/:id/payees`                 | `payout-svc`                                          | whom, on which rail, by token; in pages                                       |
 | `GET /cycles/:id/payees/:beneficiary_id` | `payout-svc`                                          | one of them, or null if they are not to be paid now; asked just before paying |
+| `GET /beneficiaries/:id/contact`         | `notify-svc`                                          | their language, and their phone's token or null; for a message to them        |
 | `/health`, `/ready`, `/metrics`          | anyone inside                                         |                                                                               |
 
-All but the payees can be reached through the gateway, under `/api`.
+All but the payees and contacts can be reached through the gateway, under `/api`.
 
 ## How it behaves
 
