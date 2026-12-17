@@ -59,6 +59,7 @@ export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): strin
     "DEMO_USER_OTP_SECRET",
     "SIGNIN_SEALING_KEY",
     "DONATION_SEALING_KEY",
+    "RAIL_SIMULATOR_SECRET",
     ...databases.flatMap(({ name, separateOwner }) => [
       passwordVariable(name),
       ...(separateOwner ? [passwordVariable(ownerEntry(name))] : []),

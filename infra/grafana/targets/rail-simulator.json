@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4011"
+    ],
+    "labels": {
+      "job": "rail-simulator"
+    }
+  }
+]
