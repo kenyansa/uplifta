@@ -35,6 +35,8 @@ export function scripted(name: Rail) {
   const rail = {
     orders: [] as PayoutOrder[],
     perSecond: 1000,
+    /** Who we are to it. */
+    account: "test",
     answer: (order: PayoutOrder): Answer | Promise<Answer> => ({
       state: "paid",
       railId: `R${order.reference.replaceAll("-", "").slice(0, 11)}`,
@@ -51,6 +53,9 @@ export function scripted(name: Rail) {
   });
   const adapter: PayoutRail = {
     ...real,
+    get account() {
+      return rail.account;
+    },
     limits: () => ({ ...real.limits(), perSecond: rail.perSecond }),
     submit: async (order) => {
       rail.orders.push(order);

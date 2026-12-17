@@ -328,7 +328,7 @@ export function createWorker(dependencies: WorkerDependencies) {
    * The one way to `submitted`, in one transaction with the look at the kill
    * switches. Only who gets `true` may send, so an attempt is sent once.
    */
-  const take = (attemptId: string): Promise<boolean> =>
+  const take = (attemptId: string, account: string): Promise<boolean> =>
     withTransaction(pool, async (client) => {
       const locked = await lockAttempt(client, { id: attemptId });
       if (locked?.attempt.status !== "queued") return false;
@@ -345,8 +345,9 @@ export function createWorker(dependencies: WorkerDependencies) {
         return false;
       }
       await client.query(
-        "UPDATE transfer_attempts SET status = 'submitted', submitted_at = now() WHERE id = $1",
-        [attemptId],
+        `UPDATE transfer_attempts SET status = 'submitted', submitted_at = now(), account = $2
+          WHERE id = $1`,
+        [attemptId, account],
       );
       await moveTransfers(client, [locked.transfer], ["risk_cleared", "submitted"]);
       return true;
@@ -372,10 +373,12 @@ export function createWorker(dependencies: WorkerDependencies) {
       logger.error(about, "a question about a payment we do not know");
       return "dead";
     }
-    const { submittedAt, askAt, reference } = found.attempt;
+    const { submittedAt, askAt, reference, account } = found.attempt;
     // Settled since.
     if (askAt === null || submittedAt === null) return "done";
     try {
+      // It would say that it never heard of it, and we would pay again.
+      if (account !== to.account) throw new RailUnclear("sent from another account than ours now");
       const answer = await placeAt(
         rail,
         to,
@@ -468,7 +471,7 @@ export function createWorker(dependencies: WorkerDependencies) {
       } catch (error) {
         return () => cannot(error);
       }
-      if (!(await take(attemptId))) return () => Promise.resolve("done");
+      if (!(await take(attemptId, to.account))) return () => Promise.resolve("done");
       let answer: Paid | Failed | Pending | NotSent;
       try {
         answer = await to.submit(order);

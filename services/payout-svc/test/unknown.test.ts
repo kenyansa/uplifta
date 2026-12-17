@@ -266,6 +266,34 @@ describe("the sweeper", () => {
     expect([mpesa.orders.length, mpesa.asked.length]).toEqual([1, 4]);
   });
 
+  it.each(["unknown", "failed"])(
+    "another account is not asked about one that is %s: its 'not found' would pay twice",
+    async (state) => {
+      await funded(1);
+      mpesa.answer =
+        state === "unknown"
+          ? unclear
+          : () => ({ state: "failed" as const, code: "insufficient_float" as const });
+      mpesa.say = () => ({ state: "failed", code: "not_received" });
+      const queue = await startCopy();
+      await round(queue);
+      await settles({ [state]: 1 });
+      const { rows } = await pool.query("SELECT account FROM transfer_attempts");
+      expect(rows).toEqual([{ account: "test" }]);
+
+      // The rail is now the sandbox, or has a new API user.
+      mpesa.account = "another";
+      await later(30);
+      await round(queue);
+      await sleep(300);
+      expect([await statuses(), mpesa.asked]).toEqual([{ [state]: 1 }, []]);
+      await later(60);
+      await round(queue);
+      await settles({ manual_review: 1 });
+      expect([mpesa.orders.length, mpesa.asked.length]).toEqual([1, 0]);
+    },
+  );
+
   it("a kill switch does not keep us from asking, only from sending", async () => {
     await funded(2);
     mpesa.answer = unclear;

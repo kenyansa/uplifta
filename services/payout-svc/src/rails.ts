@@ -1,7 +1,7 @@
 // Which rails are real. Each is our own simulator, unless PAYOUT_SANDBOXES
 // names it; then it is its provider's sandbox.
 import type { Rail } from "@uplifta/contracts";
-import { darajaSandbox, simulatedRails, type PayoutRail } from "@uplifta/rails";
+import { darajaSandbox, mtnSandbox, simulatedRails, type PayoutRail } from "@uplifta/rails";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -12,7 +12,7 @@ interface Settings {
   need: (name: string) => string;
 }
 
-/** PLAN 2.8 and 4.2 add theirs. */
+/** PLAN 4.2 adds Airtel's and Vodacom's. */
 const SANDBOXES: Partial<Record<Rail, (settings: Settings) => PayoutRail>> = {
   "mpesa-ke": ({ get, need }) =>
     darajaSandbox({
@@ -23,6 +23,12 @@ const SANDBOXES: Partial<Record<Rail, (settings: Settings) => PayoutRail>> = {
       shortcode: get("DARAJA_B2C_SHORTCODE") || undefined,
       // Without the tunnel nobody would ever tell us how a payment ended.
       callbackBaseUrl: `${need("PUBLIC_CALLBACK_BASE_URL")}/api/rail-callbacks`,
+    }),
+  "mtn-ug": ({ need }) =>
+    mtnSandbox({
+      subscriptionKey: need("MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY"),
+      apiUser: need("MTN_MOMO_API_USER"),
+      apiKey: need("MTN_MOMO_API_KEY"),
     }),
 };
 

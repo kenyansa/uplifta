@@ -28,14 +28,19 @@ Through the gateway they are under `/api/payout-batches`, `/api/payout-stops`, `
 
 ## Simulated or real
 
-Every rail is `rail-simulator`, unless `PAYOUT_SANDBOXES` names it. So far that can be `mpesa-ke`, for Safaricom's sandbox:
+Every rail is `rail-simulator`, unless `PAYOUT_SANDBOXES` names it. So far that can be `mpesa-ke`, for Safaricom's sandbox, and `mtn-ug`, for MTN's:
 
 ```sh
 npm run tunnel                                            # and leave it running: Safaricom answers by callback only
 PAYOUT_SANDBOXES=mpesa-ke npm run dev -w @uplifta/payout-svc
+
+npm run mtn:user                                          # once; MTN needs no tunnel, because we ask it
+PAYOUT_SANDBOXES=mtn-ug npm run dev -w @uplifta/payout-svc
 ```
 
-Its test phone gets every payment, whoever it is for. Change the setting only when no payment is under way on that rail: the sandbox has never heard of the simulator's payments, would say so, and they would be sent again.
+Test numbers get the payments, whoever they are for (`docs/sandboxes.md`).
+
+Change the setting, or MTN's API user, only when no payment is under way on that rail. A rail shows a payment only to the account that sent it. Each attempt keeps that account, and no other is asked: its "not found" would have the payment sent again. So what was still open goes to a person after the window.
 
 ## A batch's way
 

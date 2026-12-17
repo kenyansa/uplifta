@@ -57,6 +57,8 @@ export interface Attempt {
   reference: string;
   status: AttemptStatus;
   submittedAt: Date | null;
+  /** Who we were to the rail when we sent it. Only they can ask about it. */
+  account: string | null;
   railId: string | null;
   failureCode: string | null;
   /** When to ask the rail about it; null if there is no need. */
@@ -93,6 +95,7 @@ type AttemptRow = Row & {
   reference: string;
   attemptStatus: AttemptStatus;
   submittedAt: Date | null;
+  account: string | null;
   railId: string | null;
   failureCode: string | null;
   askAt: Date | null;
@@ -113,7 +116,7 @@ async function readAttempt(
       : ["a.rail = $1 AND a.reference = $2", [by.rail, by.reference]];
   const { rows } = await db.query<AttemptRow>(
     `SELECT ${TRANSFER}, a.id AS "attemptId", a.number, a.reference, a.status AS "attemptStatus",
-            a.submitted_at AS "submittedAt", a.rail_id AS "railId",
+            a.submitted_at AS "submittedAt", a.account, a.rail_id AS "railId",
             a.failure_code AS "failureCode", a.ask_at AS "askAt", a.asks
        FROM transfer_attempts a JOIN transfers t ON t.id = a.transfer_id
        JOIN payout_batches b ON b.id = t.batch_id
@@ -122,7 +125,7 @@ async function readAttempt(
   );
   if (rows[0] === undefined) return undefined;
   const { attemptId, number, reference, attemptStatus, submittedAt, railId, ...more } = rows[0];
-  const { failureCode, askAt, asks, ...row } = more;
+  const { failureCode, askAt, asks, account, ...row } = more;
   return {
     transfer: toTransfer(row),
     attempt: {
@@ -133,6 +136,7 @@ async function readAttempt(
       reference,
       status: attemptStatus,
       submittedAt,
+      account,
       railId,
       failureCode,
       askAt,
