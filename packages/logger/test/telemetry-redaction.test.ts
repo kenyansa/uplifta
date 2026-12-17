@@ -62,6 +62,7 @@ beforeAll(async () => {
       "url.query": "name=Jane&otp=991122",
       "url.full": "https://rail.example/v1/pay?msisdn=254712345678&key=abc",
       "http.url": `http://donation-svc/webhooks/daraja/1/cbs_${"ab12".repeat(16)}`,
+      "http.target": "/airtel/standard/v1/users/798765432",
       "http.route": "/lookup/:id",
       "http.response.status_code": 200,
     });
@@ -131,6 +132,12 @@ describe("spans exported over OTLP", () => {
     expect(body).toContain("/webhooks/daraja/1/[REDACTED:secret]");
     expect(body).not.toContain("ab12ab12");
     expect(body).not.toContain("708374149");
+  });
+
+  it("carry no number from a path, also without its country code", () => {
+    const body = bodies.get("/v1/traces") ?? "";
+    expect(body).toContain("/v1/users/[REDACTED:number]");
+    expect(body).not.toContain("798765432");
   });
 
   it("keep everything else", () => {

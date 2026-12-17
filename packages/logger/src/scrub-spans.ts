@@ -7,14 +7,23 @@ import { scrubText } from "./redact.ts";
 
 /** Any query parameter may be a name, a token or a one-time code: drop them all. */
 const QUERY_KEYS = new Set(["url.query"]);
-const URL_KEYS = new Set(["url.full", "http.url", "http.target"]);
+const URL_KEYS = new Set(["url.full", "url.path", "http.url", "http.target"]);
+/**
+ * Airtel wants phone numbers without their country code, in the path. Such a
+ * number looks like any other, so a path keeps none: our own ids are UUIDs.
+ */
+const NUMBER_IN_PATH = /\/\d{7,}(?=\/|$)/g;
 
 function scrubAttributes(attributes: Attributes): Attributes {
   const out: Attributes = {};
   for (const [key, value] of Object.entries(attributes)) {
     if (QUERY_KEYS.has(key)) continue;
     if (typeof value === "string") {
-      out[key] = scrubText(URL_KEYS.has(key) ? value.replace(/\?.*$/s, "") : value);
+      out[key] = scrubText(
+        URL_KEYS.has(key)
+          ? value.replace(/\?.*$/s, "").replace(NUMBER_IN_PATH, "/[REDACTED:number]")
+          : value,
+      );
     } else if (Array.isArray(value)) {
       out[key] = value.map((item: unknown) => (typeof item === "string" ? scrubText(item) : item));
     } else {
