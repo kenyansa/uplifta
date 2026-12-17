@@ -39,6 +39,17 @@ export interface Ledger {
   latestRate(from: CurrencyCode, to: CurrencyCode): Promise<FxRate>;
   /** Safe to repeat. Throws Refusal for a definite no, and anything else when it is not sure. */
   reserve(reservation: { id: string; programmeId: string; amount: Money }): Promise<void>;
+  /** Books a payment that arrived. Safe to repeat, and refuses as `reserve` does. */
+  settle(paid: {
+    attemptId: string;
+    programmeId: string;
+    reserved: Money;
+    rail: Rail;
+    amount: Money;
+    fxRateId: string;
+  }): Promise<void>;
+  /** Gives back to the fund what nobody was paid. The same goes for it. */
+  release(unpaid: { attemptId: string; programmeId: string; amount: Money }): Promise<void>;
 }
 
 export interface PayoutQuestion {
@@ -148,6 +159,15 @@ const rateAnswer = z.object({
   denominator: z.string(),
 });
 
+const CANNOT_BE_BOOKED = [
+  "insufficient_funds",
+  "unknown_account",
+  "unknown_fx_rate",
+  "invalid_conversion",
+  "reserved_amount_mismatch",
+  "posting_conflict",
+];
+
 export function httpLedger(peer: Peer): Ledger {
   return {
     async latestRate(from, to) {
@@ -170,6 +190,29 @@ export function httpLedger(peer: Peer): Ledger {
         body: { reservation_id: id, programme_id: programmeId, amount: wire(amount) },
         answer: z.object({ entry_id: z.string() }),
         refusals: ["insufficient_funds", "unknown_account"],
+      });
+    },
+    async settle({ attemptId, programmeId, reserved, rail, amount, fxRateId }) {
+      await ask("ledger-svc", peer, {
+        path: "/funds/settle",
+        body: {
+          attempt_id: attemptId,
+          programme_id: programmeId,
+          reserved: wire(reserved),
+          rail,
+          paid: wire(amount),
+          fx_rate_id: fxRateId,
+        },
+        answer: z.object({ entry_id: z.string() }),
+        refusals: CANNOT_BE_BOOKED,
+      });
+    },
+    async release({ attemptId, programmeId, amount }) {
+      await ask("ledger-svc", peer, {
+        path: "/funds/release",
+        body: { attempt_id: attemptId, programme_id: programmeId, amount: wire(amount) },
+        answer: z.object({ entry_id: z.string() }),
+        refusals: CANNOT_BE_BOOKED,
       });
     },
   };

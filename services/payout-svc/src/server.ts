@@ -14,6 +14,7 @@ import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { FUND_CURRENCY } from "./batches.ts";
 import { startCommandQueue } from "./commands.ts";
+import { bookRound } from "./booking.ts";
 import { createWorker, dispatchRound, inHand } from "./dispatch.ts";
 import { createPace } from "./pace.ts";
 import { httpLedger, httpRegistry, httpRisk, httpVault } from "./peers.ts";
@@ -31,6 +32,7 @@ export const migrationSets: readonly MigrationSet[] = [
 const EVERY_MS = 5000;
 /** Kill switches and new work take effect within this. */
 const DISPATCH_EVERY_MS = 500;
+const BOOK_EVERY_MS = 1000;
 
 const setting = (name: string, otherwise: string) => {
   const value = process.env[name]?.trim() ?? "";
@@ -106,7 +108,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         url: config.databaseUrl,
         applicationName: config.service,
         // Payments under way, callbacks and people, all at once.
-        max: 20,
+        max: 30,
         onIdleError: (error) => {
           logger.warn({ err: error }, "idle database connection lost");
         },
@@ -158,6 +160,12 @@ export async function start(telemetry: Telemetry): Promise<void> {
         });
       });
       onShutdown("dispatch rounds", () => dispatching.stop());
+      const booking = startRounds(BOOK_EVERY_MS, async () => {
+        await bookRound({ pool, logger, ledger }).catch((error: unknown) => {
+          logger.error({ err: error }, "could not look for payments to book");
+        });
+      });
+      onShutdown("booking rounds", () => booking.stop());
       return buildApp({
         version: config.version,
         logger,

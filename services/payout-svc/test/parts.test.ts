@@ -95,6 +95,48 @@ describe("the calls to the other services", () => {
     }
   });
 
+  it("tell the ledger what was paid, and what was not", async () => {
+    const amount = money(2303n, "USD");
+    const settle = (baseUrl: string) =>
+      httpLedger({ baseUrl, token }).settle({
+        attemptId: id,
+        programmeId: id,
+        reserved: amount,
+        rail: "mpesa-ke",
+        amount: money(300_000n, "KES"),
+        fxRateId: "r1",
+      });
+    const settled = await answering(201, { entry_id: id }, settle);
+    expect([settled.request?.url, JSON.parse(settled.body)]).toEqual([
+      "/funds/settle",
+      {
+        attempt_id: id,
+        programme_id: id,
+        reserved: { amount_minor: "2303", currency: "USD" },
+        rail: "mpesa-ke",
+        paid: { amount_minor: "300000", currency: "KES" },
+        fx_rate_id: "r1",
+      },
+    ]);
+    const release = (baseUrl: string) =>
+      httpLedger({ baseUrl, token }).release({ attemptId: id, programmeId: id, amount });
+    const released = await answering(200, { entry_id: id }, release);
+    expect([released.request?.url, JSON.parse(released.body)]).toEqual([
+      "/funds/release",
+      {
+        attempt_id: id,
+        programme_id: id,
+        amount: { amount_minor: "2303", currency: "USD" },
+      },
+    ]);
+    for (const ask of [settle, release]) {
+      const refused = answering(409, { code: "posting_conflict" }, ask);
+      await expect(refused).rejects.toBeInstanceOf(Refusal);
+      const down = answering(503, { code: "insufficient_funds" }, ask);
+      await expect(down).rejects.not.toBeInstanceOf(Refusal);
+    }
+  });
+
   it("take the rate in the direction they asked for", async () => {
     const rate = { rate_id: "r1", from: "KES", to: "USD", numerator: "4", denominator: "521" };
     const latest = (baseUrl: string) => httpLedger({ baseUrl, token }).latestRate("KES", "USD");

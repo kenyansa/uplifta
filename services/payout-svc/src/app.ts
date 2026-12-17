@@ -59,7 +59,7 @@ export interface Dependencies {
   logger: Logger;
   pool: Pool;
   registry: Registry;
-  ledger: Ledger;
+  ledger: Pick<Ledger, "latestRate">;
   authenticate: Authenticate;
   rails: ReadonlyMap<Rail, PayoutRail>;
   /** More to be ready for than the database: RabbitMQ and Redis. */
@@ -166,6 +166,8 @@ const transferView = z.object({
   amount: moneyWire,
   status: payoutTransferStatus,
   reason: z.string().nullable(),
+  /** Why the ledger would not book it. The payment itself is not in doubt. */
+  booking_problem: z.string().nullable(),
 });
 const showTransfer = (transfer: Transfer) => ({
   transfer_id: transfer.id,
@@ -177,6 +179,7 @@ const showTransfer = (transfer: Transfer) => ({
   amount: transfer.amount,
   status: transfer.status,
   reason: transfer.reason,
+  booking_problem: transfer.bookingProblem,
 });
 const attemptView = z.object({
   attempt_id: z.string(),

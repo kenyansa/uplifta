@@ -1,6 +1,6 @@
 # payout-svc
 
-Pays beneficiaries (spec §8). Batches, their approval and their money, and sending it over each rail. Settling it in the ledger comes with PLAN 2.9. Runs on port 4004, with its own database and role, `payout_svc` (ADR-0001).
+Pays beneficiaries (spec §8). Batches, their approval and their money, sending it over each rail, and booking in the ledger what became of it. Runs on port 4004, with its own database and role, `payout_svc` (ADR-0001).
 
 ```sh
 npm run dev -w @uplifta/payout-svc   # needs `npm run infra:up`, and registry-, vault-, ledger-, risk-svc and rail-simulator
@@ -54,7 +54,8 @@ draft ─▶ risk_screened ─▶ approved ─▶ funded ─▶ dispatching ─�
 3. **approved.** One approver is enough up to `PAYOUT_SECOND_APPROVER_ABOVE_USD` (600 dollars if it is empty), two above.
 4. **funded.** The ledger has moved the batch's dollars from the programme's fund to its reserve.
 
-5. **dispatching.** Its payments are on their way. It stays so for now: 2.9 ends it once every payment is booked.
+5. **dispatching.** Its payments are on their way.
+6. **completed**, once the ledger has booked every payment, or **partially_failed** if any was given up (below).
 
 A batch can be `cancelled` until it is funded (D26). Otherwise one made by mistake would keep its beneficiaries from being paid in another.
 
@@ -95,8 +96,25 @@ pending ─▶ funds_reserved ─▶ risk_cleared ─▶ submitted ─▶ accept
 
 The database refuses a new attempt while an older one may still pay or has an id from the rail, and any way out of a review without two people.
 
+## Booking (PLAN 2.9)
+
+Once a second, `src/booking.ts` has the ledger book what is certain:
+
+- **`confirmed` → `booked`:** the dollars leave the batch's reserve, and the rail's float goes down by what the beneficiary got. Only the attempt that the rail gave an id is booked, also when people resolved the payment as `paid`.
+- **`failed` → `reserve_released`:** the money goes back to the programme. Only for a payment that two people agreed was not paid and will not be (D27). Any other failed payment keeps its reservation, because it may be tried again.
+
+Things to know:
+
+- **Once:** the attempt's id is the ledger's key, and settling and releasing share it. After a lost answer the same question is asked again.
+- **The ledger says no**, mostly because a rail's float is too low in the books: the payment stays `confirmed` with a `booking_problem`, is tried again every minute, and the log has one error for each rail. The beneficiary has the money either way. Locally, `npm run seed:demo` fills the floats.
+- **A rail says "paid" after the release:** nothing is changed by itself. It is logged as an error; reconciliation (PLAN 4.1) has to find and book it.
+- **Rail fees** are not booked yet. They come with the rails' statements (PLAN 4.1).
+- The database refuses a booking without the rail's id, a release without two people, and the end of a batch with open payments.
+
 ## Speed
 
 One rail, 1000 payments, with the simulator, Postgres and RabbitMQ all on the 4-core development machine: about 30 a second, all confirmed, none twice. The target is 50 (§13). All four cores were busy, and a second copy made it no faster, so it has to be measured again on a bigger machine.
 
-The code: `src/batches.ts` what people do, `src/steps.ts` what happens to a batch by itself, `src/dispatch.ts` dispatcher and worker, `src/transfers.ts` the saga and news from rails, `src/commands.ts` RabbitMQ, `src/pace.ts` Redis, `src/stops.ts` kill switches, `src/reviews.ts` payments that need a person, `src/peers.ts` the calls to other services.
+Booking is slower: 18 a second in the same place (1000 payments of one batch, one rail). All of them change the same two balances, so they wait for each other. Nobody is paid later for it, but a batch of 1000 is `completed` about a minute after its last payment.
+
+The code: `src/batches.ts` what people do, `src/steps.ts` what happens to a batch by itself, `src/dispatch.ts` dispatcher and worker, `src/transfers.ts` the saga and news from rails, `src/commands.ts` RabbitMQ, `src/pace.ts` Redis, `src/stops.ts` kill switches, `src/reviews.ts` payments that need a person, `src/booking.ts` the ledger's part, `src/peers.ts` the calls to other services.

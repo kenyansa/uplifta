@@ -273,7 +273,7 @@ export async function move(
 
 /** Safe to repeat with one id: `created` is false the second time. */
 export async function createBatch(
-  { pool, ledger }: { pool: Pool; ledger: Ledger },
+  { pool, ledger }: { pool: Pool; ledger: Pick<Ledger, "latestRate"> },
   id: string,
   cycle: Cycle,
   maker: string,

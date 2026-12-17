@@ -25,7 +25,7 @@ const SCREEN_AT_ONCE = 1000;
 export interface StepDependencies {
   pool: Pool;
   registry: Registry;
-  ledger: Ledger;
+  ledger: Pick<Ledger, "reserve">;
   risk: Risk;
   logger: Logger;
   /** A batch that takes more than this from the fund needs two approvers (§5.4). */

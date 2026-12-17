@@ -5,7 +5,7 @@ import { createTestAuth, type TestAuth } from "@uplifta/auth/testing";
 import { uuidV7, type Rail } from "@uplifta/contracts";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger, type Logger } from "@uplifta/logger";
-import { money } from "@uplifta/money";
+import { money, type FxRate } from "@uplifta/money";
 import { simulatedRail, type PayoutOrder, type PayoutRail } from "@uplifta/rails";
 import type { App } from "@uplifta/service";
 import { createTestDatabase, startRabbitMq } from "@uplifta/test-utils";
@@ -117,7 +117,6 @@ beforeAll(async () => {
     },
     ledger: {
       latestRate: () => Promise.reject(new Error("no")),
-      reserve: () => Promise.reject(new Error("no")),
     },
     authenticate: auth.authenticatorOf("payout-svc"),
     rails,
@@ -199,14 +198,25 @@ afterEach(async () => {
 /** A funded batch, put straight into the database: how it gets there is batches.test.ts. */
 export async function funded(
   count: number,
-  { rail = "mpesa-ke", programmeId = uuidV7() }: { rail?: Rail; programmeId?: string } = {},
+  {
+    rail = "mpesa-ke",
+    programmeId = uuidV7(),
+    rate = { id: "rate-1", numerator: 1n, denominator: 130n },
+    fundAmount = 2308n,
+  }: {
+    rail?: Rail;
+    programmeId?: string;
+    rate?: Pick<FxRate, "id" | "numerator" | "denominator">;
+    /** What each takes from the programme's fund, in cents. */
+    fundAmount?: bigint;
+  } = {},
 ) {
   const [id, cycleId] = [uuidV7(), uuidV7()];
   await pool.query(
     `INSERT INTO payout_batches (id, cycle_id, programme_id, country, amount, currency, pay_on,
        created_by, fx_rate_id, fx_numerator, fx_denominator)
-     VALUES ($1, $2, $3, 'KE', $4, 'KES', '2027-01-15', 'mary', 'rate-1', 1, 130)`,
-    [id, cycleId, programmeId, AMOUNT.amount],
+     VALUES ($1, $2, $3, 'KE', $4, 'KES', '2027-01-15', 'mary', $5, $6, $7)`,
+    [id, cycleId, programmeId, AMOUNT.amount, rate.id, rate.numerator, rate.denominator],
   );
   const transfers: string[] = [];
   for (let n = 0; n < count; n++) {
@@ -225,14 +235,23 @@ export async function funded(
     await pool.query(
       `INSERT INTO transfers (id, batch_id, cycle_id, beneficiary_id, instrument_id, rail,
          number_token, language, fund_amount, screened_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'sw', 2308, now())`,
-      [transferId, id, cycleId, payee.beneficiaryId, payee.instrumentId, rail, payee.numberToken],
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'sw', $8, now())`,
+      [
+        transferId,
+        id,
+        cycleId,
+        payee.beneficiaryId,
+        payee.instrumentId,
+        rail,
+        payee.numberToken,
+        fundAmount,
+      ],
     );
   }
   await pool.query(
     `UPDATE payout_batches SET status = 'risk_screened', payable = $2, held = 0, total = $3,
        fund_total = $4, approvals_needed = 1 WHERE id = $1`,
-    [id, count, AMOUNT.amount * BigInt(count), 2308n * BigInt(count)],
+    [id, count, AMOUNT.amount * BigInt(count), fundAmount * BigInt(count)],
   );
   await pool.query(
     "INSERT INTO batch_approvals (batch_id, approver_id, maker_id) VALUES ($1, 'amos', 'mary')",

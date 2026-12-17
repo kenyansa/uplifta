@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { prepareAudit } from "@uplifta/audit-client";
 import {
-  PayoutTransferChangedV1,
+  PayoutTransferChangedV2,
   createEvent,
   uuidV7,
   type PayoutCountry,
@@ -29,7 +29,9 @@ export type TransferStatus =
   | "unknown"
   | "confirmed"
   | "failed"
-  | "manual_review";
+  | "manual_review"
+  | "booked"
+  | "reserve_released";
 export type AttemptStatus =
   "queued" | "submitted" | "accepted_by_rail" | "unknown" | "confirmed" | "failed";
 
@@ -48,6 +50,8 @@ export interface Transfer {
   status: TransferStatus;
   version: number;
   reason: string | null;
+  /** Why the ledger would not book its end. */
+  bookingProblem: string | null;
 }
 export interface Attempt {
   id: string;
@@ -74,7 +78,8 @@ type Row = Omit<Transfer, "amount"> & {
 const TRANSFER = `t.id, t.batch_id AS "batchId", t.cycle_id AS "cycleId",
     b.programme_id AS "programmeId", b.country, t.beneficiary_id AS "beneficiaryId",
     t.instrument_id AS "instrumentId", t.rail, t.number_token AS "numberToken",
-    t.bank_code AS "bankCode", b.amount, b.currency, t.status, t.version, t.reason`;
+    t.bank_code AS "bankCode", b.amount, b.currency, t.status, t.version, t.reason,
+    t.booking_problem AS "bookingProblem"`;
 const toTransfer = ({ amount, currency, ...rest }: Row): Transfer => ({
   ...rest,
   amount: money(amount, currency),
@@ -175,8 +180,8 @@ const tell = (before: Transfer, after: Transfer): OutboxRow[] => [
     ...(after.reason === null ? {} : { reason: after.reason }),
   }),
   prepare(
-    PayoutTransferChangedV1,
-    createEvent(PayoutTransferChangedV1, {
+    PayoutTransferChangedV2,
+    createEvent(PayoutTransferChangedV2, {
       producer: PRODUCER,
       trace_id: eventTraceId(),
       aggregate_id: after.id,
@@ -319,6 +324,8 @@ export async function setUnknown(client: PoolClient, { transfer, attempt }: Pair
   if (transfer.status !== "manual_review") await moveTransfer(client, transfer, "unknown");
 }
 
+const ENDED = new Set<TransferStatus>(["confirmed", "booked", "reserve_released"]);
+
 /** Hands it to a person, and keeps whatever has not left yet from leaving. */
 export async function toReview(
   client: PoolClient,
@@ -335,9 +342,12 @@ export async function toReview(
     transfer.id,
   ]);
   if (transfer.status === "manual_review") return;
-  if (transfer.status === "confirmed") {
-    // Confirmed is final: reconciliation opens a case (ADR-0005).
-    logger.error({ transfer_id: transfer.id, reason }, "a confirmed payment may be paid twice");
+  if (ENDED.has(transfer.status)) {
+    // That is final: reconciliation opens a case (ADR-0005).
+    logger.error(
+      { transfer_id: transfer.id, status: transfer.status, reason },
+      "a rail paid for a payment that had ended",
+    );
     return;
   }
   await moveTransfer(client, transfer, "manual_review", reason);
