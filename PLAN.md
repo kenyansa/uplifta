@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.5 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.6 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -179,10 +179,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** contract tests run the same suite against each simulated rail.
 - **Notes:** One suite runs against all eleven rails, and 22 planted bugs are caught. The simulator took 107 payments a second on one rail, and lost no callback. How it works: `packages/rails/README.md`, `services/rail-simulator/README.md`. An adapter says `failed` only when that is certain; whatever else it does not understand is `RailUnclear`. "Not found" counts as failed only two minutes after sending. **The adapters refuse any address but the simulator's** until 2.7, 2.8 and 4.2 connect the sandboxes, and the provider codes written from memory must be checked there. Run `infra:up` once more: it generates `RAIL_SIMULATOR_SECRET`. Admins change the misbehaving through the gateway. Also fixed: traces could show a phone number without its country code, as Airtel wants it, in an address. For 2.5: attempts need version 4 UUIDs, callbacks arrive at `/rail-callbacks/<rail>/<kind>/<reference>/<secret>` on `payout-svc`, and `pending` must never undo `paid` or `failed`. For 3.2: the names the simulator gives are made up from the number, not those of the seeded people.
 
-### ☐ 2.5 Payout saga
+### ☑ 2.5 Payout saga
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** transfer + `transfer_attempts` tables; saga state machine (§8.2) persisted; RabbitMQ topology: one queue per rail, delayed-retry queues, DLQs; per-rail rate limiter in Redis; dispatcher workers using `SKIP LOCKED`; kill switches per programme / country / rail.
 - **Prove:** unique `(beneficiary_id, programme_cycle_id)` blocks a second payout; flipping a kill switch stops new dispatches within seconds while in-flight sagas finish.
+- **Notes:** Both proofs pass, 27 planted bugs are caught, and it was run live: the Kenyan batch left from 2.3 was paid in full, and of a Malawian one the stopped rail's ten payments waited until a finance approver lifted the stop. How it works: `services/payout-svc/README.md`. **Speed: about 30 payments a second on one rail, not the 50 of §13.** The development machine's four cores were all busy with the simulator, Postgres and Docker, and a second copy of the service did not help, so measure it again in 2.11, on a bigger machine. Choices the spec leaves open: `pay_on` is not enforced, so a funded batch goes out at once; many roles may stop payments, only a finance approver may let them go on. A stop keeps back everything that is not yet at the rail; whatever is past it in that moment, at most ten per rail and copy, still goes out. For 2.6: attempts wait as `unknown` (and `accepted_by_rail`, if the callback never comes); `queryStatus` needs the attempt's `reference` and `submitted_at`; a new attempt gets the next `number`, and the database allows it only once the one before has `failed`, though a transfer that is `failed` cannot go back to `funds_reserved` yet. For 2.9: nothing is settled in the ledger yet, batches stay `dispatching`, and the ledger takes the attempt's `id`, not its `reference`. The ledger's booking speed was not measured again: sending makes no bookings, so do it in 2.9.
 
 ### ☐ 2.6 Unknown-outcome handling
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`
@@ -368,3 +369,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-16 | 2.2 | `registry-svc`: programmes, cycles, and beneficiaries as tokens only; `npm run seed:demo` with a Kenyan and a Malawian programme. `npm test` takes one project at a time. |
 | 2026-12-16 | 2.3 | `payout-svc`: batches from a cycle, screened, approved by one or two other people, and funded by the ledger. |
 | 2026-12-17 | 2.4 | `packages/rails` and `rail-simulator`: one interface for eleven rails, an adapter for each API, and a simulator that loses answers and repeats callbacks on request. |
+| 2026-12-17 | 2.5 | Payments are sent: attempts, a queue for each rail, a shared pace, callbacks, and kill switches for a programme, country or rail. |
