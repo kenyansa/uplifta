@@ -7,22 +7,22 @@ npm run dev -w @uplifta/payout-svc   # needs `npm run infra:up`, and registry-, 
 npm test -- --project payout-svc     # needs Docker
 ```
 
-| Path                                     | Who                                                                      | What                                                                       |
-| ---------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `POST /batches`                          | `finance_maker`                                                          | makes a batch of a programme cycle                                         |
-| `GET /batches`, `/:id`, `/:id/transfers` | finance, `programme_manager`, `risk_analyst`, `auditor`, where they work | batches, and who is in them, without their numbers                         |
-| `POST /batches/:id/approve`              | `finance_approver`                                                       | one yes, to the `version` they looked at                                   |
-| `POST /batches/:id/cancel`               | finance                                                                  | gives it up, with a reason                                                 |
-| `POST /batches/:id/fund`                 | finance                                                                  | asks the ledger again after it said no                                     |
-| `GET /reviews`, `GET /transfers/:id`     | who may read batches                                                     | payments that wait for a person; one payment with every attempt            |
-| `POST /transfers/:id/resolutions`        | finance, never with `admin`                                              | says what became of a payment in review: `paid`, `pay_again` or `not_paid` |
-| `POST /resolutions/:id/approve`          | `finance_approver`, not who proposed it                                  | and so it is done                                                          |
-| `POST /resolutions/:id/reject`           | finance                                                                  | or not                                                                     |
-| `GET /stops`                             | those below, `auditor`                                                   | the kill switches that are on                                              |
-| `POST /stops`                            | finance, `programme_manager`, `risk_analyst`, `admin`, where they work   | stops new payments of a programme, country or rail                         |
-| `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                                            |
-| `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                                        |
-| `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                                            |
+| Path                                     | Who                                                                      | What                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `POST /batches`                          | `finance_maker`                                                          | makes a batch of a programme cycle                                                       |
+| `GET /batches`, `/:id`, `/:id/transfers` | finance, `programme_manager`, `risk_analyst`, `auditor`, where they work | batches, and who is in them, without their numbers; `/:id` counts its payments by status |
+| `POST /batches/:id/approve`              | `finance_approver`                                                       | one yes, to the `version` they looked at                                                 |
+| `POST /batches/:id/cancel`               | finance                                                                  | gives it up, with a reason                                                               |
+| `POST /batches/:id/fund`                 | finance                                                                  | asks the ledger again after it said no                                                   |
+| `GET /reviews`, `GET /transfers/:id`     | who may read batches                                                     | payments that wait for a person; one payment with every attempt                          |
+| `POST /transfers/:id/resolutions`        | finance, never with `admin`                                              | says what became of a payment in review: `paid`, `pay_again` or `not_paid`               |
+| `POST /resolutions/:id/approve`          | `finance_approver`, not who proposed it                                  | and so it is done                                                                        |
+| `POST /resolutions/:id/reject`           | finance                                                                  | or not                                                                                   |
+| `GET /stops`                             | those below, `auditor`                                                   | the kill switches that are on                                                            |
+| `POST /stops`                            | finance, `programme_manager`, `risk_analyst`, `admin`, where they work   | stops new payments of a programme, country or rail                                       |
+| `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                                                          |
+| `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                                                      |
+| `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                                                          |
 
 Through the gateway they are under `/api/payout-batches`, `/api/payout-stops`, `/api/payout-reviews`, `/api/payout-transfers` and `/api/payout-resolutions`.
 
