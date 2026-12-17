@@ -18,7 +18,7 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `POST /api/sign-in/links`, `/api/sign-in/session...`                      | `signin-svc`     |
 | `GET /api/risk/decisions`, `/api/risk/blocks...`                          | `risk-svc`       |
 | `/api/programmes...`, `GET /api/cycles/:id`                               | `registry-svc`   |
-| `/api/payout-batches...`                                                  | `payout-svc`     |
+| `/api/payout-batches...`, `/api/payout-stops...`                          | `payout-svc`     |
 | `/api/rail-simulator/settings...`                                         | `rail-simulator` |
 | `GET /api/audit/verify`                                                   | `audit-svc`      |
 | `/health`, `/ready`, `/metrics`                                           | itself           |
