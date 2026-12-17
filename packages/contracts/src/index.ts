@@ -45,11 +45,13 @@ export {
   DonationSucceededV3,
   LedgerEntryPostedV1,
   PayoutBatchChangedV1,
+  PayoutTransferChangedV1,
   RiskDecisionMadeV1,
   donationEvents,
   events,
   giftRestriction,
   ledgerLines,
   payoutBatchStatus,
+  payoutTransferStatus,
 } from "./events/index.ts";
 export { eventJsonSchema, renderSchema, schemaFileName } from "./json-schema.ts";
