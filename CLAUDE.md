@@ -59,6 +59,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D24 | 2026-12-16 | **Donors sign in by an emailed link from our own `signin-svc`** (ADR-0008), because Keycloak has none. It can sign in donors only; staff stay with Keycloak. It keeps donors' sessions as hashes, behind an HttpOnly cookie. |
 | D25 | 2026-12-16 | **The local Vault keeps its keys on disk**, not as a dev server, which loses them when it stops and with them all beneficiary data. `infra:up` sets it up and unseals it; the unseal key is in `.env`. |
 | D26 | 2026-12-16 | **A payout batch can be `cancelled` until it is funded** (§8.1), or one made by mistake would keep its beneficiaries from being paid in that cycle. **A second approver is needed above $600** (`PAYOUT_SECOND_APPROVER_ABOVE_USD`). |
+| D27 | 2026-12-17 | **A failed payment keeps its reservation** while it is tried again or waits for a person. Only once two people agree that it was not paid, and will not be, does the ledger release it (§8.2, ADR-0005). |
 
 ---
 

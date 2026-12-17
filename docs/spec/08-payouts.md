@@ -22,10 +22,11 @@ PENDING ─▶ FUNDS_RESERVED ─▶ RISK_CLEARED ─▶ SUBMITTED ─▶ ACCEPT
                                                   │                 │
                                                   └──▶ UNKNOWN ─▶ status query ─▶ CONFIRMED | FAILED
                                                                                      │
-                                           FAILED ─▶ RESERVE_RELEASED ─▶ new attempt | MANUAL_REVIEW
+                                           FAILED ─▶ new attempt | MANUAL_REVIEW
+                                           MANUAL_REVIEW ─▶ CONFIRMED | new attempt | FAILED ─▶ RESERVE_RELEASED
 ```
 
-- Compensation for a failed transfer = release the reservation. A **confirmed** transfer is never reversed automatically; reversals are manual, approved and audited.
+- Compensation for a transfer that is given up = release the reservation. Until two people agree that it was not paid, it stays reserved, also between attempts (D27): otherwise another batch or a refund could take it, and the beneficiary would wait. A **confirmed** transfer is never reversed automatically; reversals are manual, approved and audited.
 - Every attempt is a row in `transfer_attempts`.
 
 ### 8.3 The "unknown outcome" rule
