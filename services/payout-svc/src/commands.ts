@@ -112,8 +112,13 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
     }
   }
 
-  async function open(): Promise<void> {
+  /** Connects and starts to work. What it returns resolves when the connection is gone. */
+  async function open(): Promise<{ gone: Promise<void> }> {
     const made = await connect(url);
+    // From the first moment: it can be gone again before we have finished here.
+    const gone = new Promise<void>((resolve) => {
+      made.once("close", resolve);
+    });
     // Without a listener an error would end the process; `close` follows it.
     made.on("error", (error: unknown) => {
       logger.warn({ err: error }, "RabbitMQ connection failed");
@@ -142,7 +147,7 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
       connection = made;
       channel = on;
       tags.length = 0;
-      if (handle === undefined) return;
+      if (handle === undefined) return { gone };
       for (const [rail, atOnce] of rails) {
         // For each consumer on its own.
         await on.prefetch(atOnce);
@@ -155,6 +160,7 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
         });
         tags.push(consumerTag);
       }
+      return { gone };
     } catch (error) {
       connection = channel = undefined;
       await made.close().catch(() => undefined);
@@ -162,15 +168,25 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
     }
   }
 
+  /** Takes no more, waits for what is in hand, and hangs up. */
+  async function finish(): Promise<void> {
+    const on = channel;
+    if (on !== undefined) {
+      for (const tag of tags) await on.cancel(tag).catch(() => undefined);
+    }
+    while (working.size > 0) await Promise.allSettled([...working]);
+    await connection?.close().catch(() => undefined);
+  }
+
   const stopping = new AbortController();
   const running = (async () => {
     for (let failures = 0; !isClosed();) {
       try {
-        await open();
+        const { gone } = await open();
         failures = 0;
-        await new Promise<void>((resolve) => {
-          connection?.once("close", resolve);
-        });
+        // Told to stop while we were connecting: nobody else closes this one.
+        if (isClosed()) await finish();
+        await gone;
         connection = channel = undefined;
         if (!isClosed()) logger.warn("RabbitMQ is gone; connecting again");
       } catch (error) {
@@ -193,12 +209,7 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
     async close() {
       closed = true;
       stopping.abort();
-      const on = channel;
-      if (on !== undefined) {
-        for (const tag of tags) await on.cancel(tag).catch(() => undefined);
-      }
-      while (working.size > 0) await Promise.allSettled([...working]);
-      await connection?.close().catch(() => undefined);
+      await finish();
       await running;
     },
   };

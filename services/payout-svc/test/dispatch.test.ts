@@ -678,3 +678,17 @@ describe("news from a rail", () => {
     expect(lines.join("")).not.toMatch(/cbs_[0-9a-f]/);
   });
 });
+
+describe("a copy that has to stop", () => {
+  it.each([0, 20, 60, 150])("does so %i ms after it began to connect", async (ms) => {
+    const queue = startCommandQueue({
+      url: broker.url,
+      logger,
+      rails: new Map([["mpesa-ke", 1]]),
+      handle: () => Promise.resolve("done"),
+    });
+    await sleep(ms);
+    const stopped = await Promise.race([queue.close().then(() => "stopped"), sleep(5000, "hangs")]);
+    expect(stopped).toBe("stopped");
+  });
+});
