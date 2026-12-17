@@ -39,4 +39,4 @@ A batch can be `cancelled` until it is funded (D26). Otherwise one made by mista
 - **No answer from the ledger** is not a no. The batch cannot be cancelled then, and the same question is asked until the answer is clear. The batch's id makes that harmless.
 - **For 2.5:** a transfer keeps the number and the state of its beneficiary from when the batch was made. Before sending, ask the registry whether both still hold.
 
-The code: `src/batches.ts` what people do, `src/steps.ts` what happens by itself, `src/rounds.ts` when, `src/peers.ts` the calls to other services.
+The code: `src/batches.ts` what people do, `src/steps.ts` what happens by itself, `src/peers.ts` the calls to other services.

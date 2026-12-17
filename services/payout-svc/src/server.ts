@@ -2,12 +2,17 @@ import { fileURLToPath } from "node:url";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { isNegative, parse, type Money } from "@uplifta/money";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
-import { authenticatorFor, runService, serviceConfig, serviceTokens } from "@uplifta/service";
+import {
+  authenticatorFor,
+  runService,
+  serviceConfig,
+  serviceTokens,
+  startRounds,
+} from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { FUND_CURRENCY } from "./batches.ts";
 import { httpLedger, httpRegistry, httpRisk } from "./peers.ts";
-import { startRounds } from "./rounds.ts";
 import { advanceAll } from "./steps.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
