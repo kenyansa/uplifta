@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.6 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.7 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -185,10 +185,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** unique `(beneficiary_id, programme_cycle_id)` blocks a second payout; flipping a kill switch stops new dispatches within seconds while in-flight sagas finish.
 - **Notes:** Both proofs pass, 27 planted bugs are caught, and it was run live: the Kenyan batch left from 2.3 was paid in full, and of a Malawian one the stopped rail's ten payments waited until a finance approver lifted the stop. How it works: `services/payout-svc/README.md`. **Speed: about 30 payments a second on one rail, not the 50 of §13.** The development machine's four cores were all busy with the simulator, Postgres and Docker, and a second copy of the service did not help, so measure it again in 2.11, on a bigger machine. Choices the spec leaves open: `pay_on` is not enforced, so a funded batch goes out at once; many roles may stop payments, only a finance approver may let them go on. A stop keeps back everything that is not yet at the rail; whatever is past it in that moment, at most ten per rail and copy, still goes out. For 2.6: attempts wait as `unknown` (and `accepted_by_rail`, if the callback never comes); `queryStatus` needs the attempt's `reference` and `submitted_at`; a new attempt gets the next `number`, and the database allows it only once the one before has `failed`, though a transfer that is `failed` cannot go back to `funds_reserved` yet. For 2.9: nothing is settled in the ledger yet, batches stay `dispatching`, and the ledger takes the attempt's `id`, not its `reference`. The ledger's booking speed was not measured again: sending makes no bookings, so do it in 2.9.
 
-### ☐ 2.6 Unknown-outcome handling
+### ☑ 2.6 Unknown-outcome handling
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** timeout sweeper; `UNKNOWN` state; status query before any retry; retry reuses the business reference; `MANUAL_REVIEW` queue after the window.
 - **Prove:** simulator "timeout after acceptance" → no second payment, transfer ends `CONFIRMED` after the status query; "really failed" → exactly one retry succeeds.
+- **Notes:** Both proofs pass against the real simulator, on a rail that answers the question at once (Airtel) and on one that calls back (M-Pesa), and 18 planted bugs are caught. A property test lets a rail do whatever it likes, with every command arriving twice: nobody is paid twice. Live: of 30 payments, 20 lost every answer and callback and were confirmed by asking, 10 failed and went out once more; 30 were paid. How it works: `services/payout-svc/README.md`. "The business reference" is the transfer; each attempt has a reference of its own, as ADR-0005 says. Choices the spec leaves open: a rail is asked for 6 hours (`PAYOUT_REVIEW_AFTER_MINUTES`), then a person gets it; at most three attempts, and only for reasons that may pass. Everything else that fails goes to `manual_review` too, because the one-payment-per-cycle rule would otherwise leave somebody unpaid with nobody knowing. Added, because ADR-0005 asks for it: a review ends only when one finance person says what happened and a finance approver who is somebody else agrees; the database checks that. For 2.9: a retry keeps its reservation, so there is no `RESERVE_RELEASED` yet; release it only for transfers that end as `failed`. A payment that people resolved as `paid` may belong to an attempt marked `failed`: settle the one that has a `rail_id`. For 2.10: the endpoints for the review queue and the attempt history are there.
 
 ### ☐ 2.7 M-Pesa B2C adapter (Daraja sandbox)
 - **Read:** `docs/spec/08-payouts.md`
@@ -370,3 +371,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-16 | 2.3 | `payout-svc`: batches from a cycle, screened, approved by one or two other people, and funded by the ledger. |
 | 2026-12-17 | 2.4 | `packages/rails` and `rail-simulator`: one interface for eleven rails, an adapter for each API, and a simulator that loses answers and repeats callbacks on request. |
 | 2026-12-17 | 2.5 | Payments are sent: attempts, a queue for each rail, a shared pace, callbacks, and kill switches for a programme, country or rail. |
+| 2026-12-17 | 2.6 | Unknown outcomes: the rail is asked before anything is sent again, at most three attempts, and a review queue that two people end. |
