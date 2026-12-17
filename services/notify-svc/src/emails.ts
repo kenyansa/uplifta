@@ -5,6 +5,7 @@ import { uuidV7, type EventOf, type donationEvents } from "@uplifta/contracts";
 import type { Pool, PoolClient } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { money, type CurrencyCode, type Money } from "@uplifta/money";
+import { CLAIM_SECONDS, MAX_ATTEMPTS, waitAfter } from "./sending.ts";
 import { receiptEmail, refundEmail, type Email, type Gift } from "./templates.ts";
 
 /** Hands an email to the mail server. `id` stays the same when it is sent again. */
@@ -35,11 +36,6 @@ export async function noteEmail(client: PoolClient, event: DonationEvent): Promi
     ],
   );
 }
-
-/** Together with the waits below: for about two days. */
-export const MAX_ATTEMPTS = 50;
-/** Longer than one try can take, so no other worker sends it meanwhile. */
-const CLAIM_SECONDS = 120;
 
 interface Row {
   id: string;
@@ -97,39 +93,11 @@ export async function sendNext({
     logger[last ? "error" : "warn"]({ ...about, err: error }, "could not send an email");
     await pool.query(
       `UPDATE emails SET status = $2, due_at = now() + make_interval(secs => $3) WHERE id = $1`,
-      [row.id, last ? "failed" : "due", Math.min(10 * 2 ** row.attempts, 3600)],
+      [row.id, last ? "failed" : "due", waitAfter(row.attempts)],
     );
     return true;
   }
   await pool.query("UPDATE emails SET status = $2 WHERE id = $1", [row.id, status]);
   logger.info({ ...about, status }, "email settled");
   return true;
-}
-
-/** Sends what is due, every second. `stop` lets the one in hand finish. */
-export function startMailer(mailer: Mailer, everyMs = 1000): { stop(): Promise<void> } {
-  let stopped = false;
-  let running = Promise.resolve();
-  const run = async () => {
-    try {
-      while (!stopped && (await sendNext(mailer)));
-    } catch (error) {
-      mailer.logger.error({ err: error }, "could not look for emails to send");
-    }
-    if (!stopped) schedule();
-  };
-  let timer: NodeJS.Timeout;
-  const schedule = () => {
-    timer = setTimeout(() => {
-      running = run();
-    }, everyMs);
-  };
-  schedule();
-  return {
-    stop: async () => {
-      stopped = true;
-      clearTimeout(timer);
-      await running;
-    },
-  };
 }

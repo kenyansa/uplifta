@@ -5,7 +5,7 @@ export default defineProject({
   ...workspaceTestDefaults,
   test: {
     name: "notify-svc",
-    include: ["test/**/*.test.ts"],
+    include: ["test/*.test.ts"],
     globalSetup: [
       "../../packages/test-utils/src/vitest/postgres.setup.ts",
       "../../packages/test-utils/src/vitest/redpanda.setup.ts",

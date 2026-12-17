@@ -159,7 +159,14 @@ In our sandbox rail, a beneficiary with the number `+256 770 123 450` to `463` i
 3. Leave `AFRICASTALKING_USERNAME` as `sandbox`. It is the same for everyone.
 
 - **Callbacks:** the USSD URL and the SMS delivery-report URL are set in the dashboard, so they must be changed there for every new tunnel address.
+- **To see the messages:** open <https://simulator.africastalking.com:1517>, enter `+254708374149` (or your `SMS_SANDBOX_PHONE`) and choose SMS (unconfirmed: the page could not be reached from the command line). Set `SMS_PROVIDER=africastalking` in `.env` first; without it, messages go to Mailpit.
 - **Limits:** messages reach the simulator in the dashboard, not real phones.
+- **What it did** (seen on 2026-12-17):
+  - Nearly everything is HTTP 201, refusals too. `statusCode` in the answer tells: 101 is sent, 403 a number that cannot be.
+  - An empty message or a missing number is HTTP 400, a wrong key or user 401, both in plain text.
+  - An unknown sender name gets `InvalidSenderId` and no recipients.
+  - It takes real number ranges of Kenya, Uganda, Malawi and Botswana, and refuses the demo's made-up ones. So all our messages go to one phone, Safaricom's test number.
+  - It does not notice repeats: the same message sent twice arrives twice, whatever `Idempotency-Key` says.
 
 ## Callbacks: the tunnel
 

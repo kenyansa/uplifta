@@ -1,11 +1,5 @@
 import { createTestAuth, whoMayCall, type TestAuth } from "@uplifta/auth/testing";
-import {
-  DonationRefundedV1,
-  DonationSucceededV3,
-  createEvent,
-  donationEvents,
-  uuidV7,
-} from "@uplifta/contracts";
+import { DonationRefundedV1, DonationSucceededV3, createEvent, uuidV7 } from "@uplifta/contracts";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createKafkaConsumer } from "@uplifta/inbox";
 import { createLogger } from "@uplifta/logger";
@@ -21,7 +15,9 @@ import {
 } from "@uplifta/test-utils";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { buildApp } from "../src/app.ts";
-import { MAX_ATTEMPTS, noteEmail, sendNext, type Mailer } from "../src/emails.ts";
+import { noteEmail, sendNext, type Mailer } from "../src/emails.ts";
+import { MAX_ATTEMPTS } from "../src/sending.ts";
+import { notifyEvents, noteMessage } from "../src/events.ts";
 import { migrationSets } from "../src/server.ts";
 import { smtp } from "../src/smtp.ts";
 import { receiptEmail, type Gift } from "../src/templates.ts";
@@ -252,8 +248,8 @@ it("consumes events from Kafka", async () => {
     brokers,
     topics: [topic],
     pool,
-    registry: donationEvents,
-    handler: noteEmail,
+    registry: notifyEvents,
+    handler: noteMessage,
   });
   await consumer.start();
   const publisher = kafkaPublisher({ brokers, clientId: "test" });
