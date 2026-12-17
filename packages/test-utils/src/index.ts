@@ -12,6 +12,7 @@ export {
   readTopic,
   startMailpit,
   startPostgres,
+  startRabbitMq,
   startRedis,
   startRedpanda,
   startVault,

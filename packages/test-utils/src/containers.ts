@@ -3,12 +3,13 @@
 // Start them once per test project in a Vitest globalSetup, hand the
 // addresses to the tests with `provide`, and give each test file its own
 // database with `createTestDatabase`, so files never share state.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedpandaContainer } from "@testcontainers/redpanda";
 import pg from "pg";
-import { GenericContainer, Wait } from "testcontainers";
+import { GenericContainer, ImageName, Wait, getContainerRuntimeClient } from "testcontainers";
 import {
   MAILPIT_IMAGE,
   POSTGRES_IMAGE,
@@ -44,6 +45,54 @@ export async function startRedis(): Promise<Running & { url: string }> {
     .start();
   return {
     url: `redis://${container.getHost()}:${String(container.getMappedPort(6379))}`,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/**
+ * The stack's own RabbitMQ image, named after what it is made of. Built only
+ * if it is not there: a build always asks Docker Hub and GitHub for news,
+ * and the tests would wait whenever the network does.
+ */
+async function rabbitMqImage(): Promise<string> {
+  const folder = fileURLToPath(new URL("../../../infra/rabbitmq/", import.meta.url));
+  const hash = createHash("sha256");
+  for (const file of (await readdir(folder)).sort()) {
+    hash.update(`${file}\n`).update(await readFile(`${folder}${file}`));
+  }
+  const name = `uplifta/rabbitmq:test-${hash.digest("hex").slice(0, 12)}`;
+  const { image } = await getContainerRuntimeClient();
+  if (!(await image.exists(ImageName.fromString(name)))) {
+    await GenericContainer.fromDockerfile(folder)
+      .withBuildkit()
+      .build(name, { deleteOnExit: false });
+  }
+  return name;
+}
+
+/**
+ * Starts the stack's own RabbitMQ, which has the delayed-message plugin.
+ * `dropConnections` cuts everybody off, as a broken network would.
+ */
+export async function startRabbitMq(): Promise<
+  Running & { url: string; dropConnections(): Promise<void> }
+> {
+  const container = await new GenericContainer(await rabbitMqImage())
+    .withExposedPorts(5672)
+    .withWaitStrategy(Wait.forLogMessage("Server startup complete"))
+    .withStartupTimeout(150_000)
+    .start();
+  return {
+    url: `amqp://guest:guest@${container.getHost()}:${String(container.getMappedPort(5672))}`,
+    async dropConnections() {
+      const { exitCode, output } = await container.exec(
+        ["rabbitmqctl", "close_all_connections", "test"],
+        { user: "rabbitmq" },
+      );
+      if (exitCode !== 0) throw new Error(output);
+    },
     stop: async () => {
       await container.stop();
     },
