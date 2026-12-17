@@ -26,6 +26,13 @@ export interface Registry {
   cycle(id: string): Promise<Cycle>;
   /** One page of whom the cycle pays now, by beneficiary id. */
   payees(cycleId: string, after: string | null): Promise<{ payees: Payee[]; next: string | null }>;
+  /** One person, if they are still to be paid; null if not. */
+  payee(cycleId: string, beneficiaryId: string): Promise<Payee | null>;
+}
+
+export interface Vault {
+  /** The number behind a token. Audited there, with what it is for. Never store or log it. */
+  open(token: string, reason: string): Promise<string>;
 }
 
 export interface Ledger {
@@ -59,19 +66,24 @@ const cycleAnswer = z.object({
   amount: moneyWire,
   pay_on: z.string(),
 });
-const payeesAnswer = z.object({
-  payees: z.array(
-    z.object({
-      beneficiary_id: z.string(),
-      language: z.string(),
-      instrument_id: z.string(),
-      rail,
-      number_token: z.string(),
-      bank_code: z.string().nullable(),
-      number_changed_at: z.string().nullable(),
-    }),
-  ),
-  next: z.string().nullable(),
+const payeeAnswer = z.object({
+  beneficiary_id: z.string(),
+  language: z.string(),
+  instrument_id: z.string(),
+  rail,
+  number_token: z.string(),
+  bank_code: z.string().nullable(),
+  number_changed_at: z.string().nullable(),
+});
+const payeesAnswer = z.object({ payees: z.array(payeeAnswer), next: z.string().nullable() });
+const toPayee = (payee: z.output<typeof payeeAnswer>): Payee => ({
+  beneficiaryId: payee.beneficiary_id,
+  language: payee.language,
+  instrumentId: payee.instrument_id,
+  rail: payee.rail,
+  numberToken: payee.number_token,
+  bankCode: payee.bank_code,
+  numberChangedAt: payee.number_changed_at === null ? null : new Date(payee.number_changed_at),
 });
 
 export function httpRegistry(peer: Peer): Registry {
@@ -97,18 +109,33 @@ export function httpRegistry(peer: Peer): Registry {
         answer: payeesAnswer,
       });
       return {
-        payees: page.payees.map((payee) => ({
-          beneficiaryId: payee.beneficiary_id,
-          language: payee.language,
-          instrumentId: payee.instrument_id,
-          rail: payee.rail,
-          numberToken: payee.number_token,
-          bankCode: payee.bank_code,
-          numberChangedAt:
-            payee.number_changed_at === null ? null : new Date(payee.number_changed_at),
-        })),
+        payees: page.payees.map(toPayee),
         next: page.next,
       };
+    },
+    async payee(cycleId, beneficiaryId) {
+      const { payee } = await ask("registry-svc", peer, {
+        path: `/cycles/${cycleId}/payees/${beneficiaryId}`,
+        answer: z.object({ payee: payeeAnswer.nullable() }),
+      });
+      if (payee !== null && payee.beneficiary_id !== beneficiaryId) {
+        throw new Error("the registry answered about somebody else");
+      }
+      return payee && toPayee(payee);
+    },
+  };
+}
+
+export function httpVault(peer: Peer): Vault {
+  return {
+    async open(token, reason) {
+      const { value } = await ask("vault-svc", peer, {
+        path: `/tokens/${token}/detokenise`,
+        body: { reason },
+        answer: z.object({ value: z.string().min(1) }),
+        refusals: ["not_found"],
+      });
+      return value;
     },
   };
 }

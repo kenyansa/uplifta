@@ -6,10 +6,26 @@ import {
   type Principal,
   type UserPrincipal,
 } from "@uplifta/auth";
-import { moneyWire, payoutBatchStatus, payoutCountry, uuidV7String } from "@uplifta/contracts";
+import {
+  RAILS,
+  moneyWire,
+  payoutBatchStatus,
+  payoutCountry,
+  payoutTransferStatus,
+  uuidV7String,
+  type Rail,
+} from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
-import { HttpProblem, createApp, principalOf, requireScope, type App } from "@uplifta/service";
+import { CallbackRefused, RailUnclear, type PayoutRail } from "@uplifta/rails";
+import {
+  HttpProblem,
+  createApp,
+  principalOf,
+  requireScope,
+  type App,
+  type ReadinessCheck,
+} from "@uplifta/service";
 import { z } from "zod";
 import {
   approve,
@@ -23,6 +39,8 @@ import {
 } from "./batches.ts";
 import { Refusal } from "./http.ts";
 import type { Cycle, Ledger, Registry } from "./peers.ts";
+import { activeStops, liftStop, stopById, stopPayouts, type Stop } from "./stops.ts";
+import { hearFromRail } from "./transfers.ts";
 
 export interface Dependencies {
   version: string;
@@ -31,6 +49,9 @@ export interface Dependencies {
   registry: Registry;
   ledger: Ledger;
   authenticate: Authenticate;
+  rails: ReadonlyMap<Rail, PayoutRail>;
+  /** More to be ready for than the database: RabbitMQ and Redis. */
+  checks?: Record<string, ReadinessCheck>;
   /** Something can go on: look now instead of at the next round. */
   wake: () => void;
 }
@@ -41,6 +62,46 @@ const FINANCE: Access = { users: ["finance_maker", "finance_approver"] };
 const READ: Access = {
   users: ["finance_maker", "finance_approver", "programme_manager", "risk_analyst", "auditor"],
 };
+
+/** Stopping is the safe side, so many may. Only who approves payments lets them go on. */
+const STOP: Access = {
+  users: ["finance_maker", "finance_approver", "programme_manager", "risk_analyst", "admin"],
+};
+const SEE_STOPS: Access = { users: [...(STOP.users ?? []), "auditor"] };
+
+const reason = z.string().trim().min(5).max(500);
+const railName = z.enum(Object.keys(RAILS) as [Rail, ...Rail[]]);
+const stopOf = { stop_id: uuidV7String, reason };
+const newStop = z.discriminatedUnion("kind", [
+  z.strictObject({ ...stopOf, kind: z.literal("programme"), subject: uuidV7String }),
+  z.strictObject({ ...stopOf, kind: z.literal("country"), subject: payoutCountry }),
+  z.strictObject({ ...stopOf, kind: z.literal("rail"), subject: railName }),
+]);
+const stopView = z.object({
+  stop_id: z.string(),
+  kind: z.enum(["programme", "country", "rail"]),
+  subject: z.string(),
+  reason: z.string(),
+  stopped_by: z.string(),
+  stopped_at: z.string(),
+  lifted_by: z.string().nullable(),
+  lifted_at: z.string().nullable(),
+});
+const showStop = (stop: Stop) => ({
+  stop_id: stop.id,
+  kind: stop.kind,
+  subject: stop.subject,
+  reason: stop.reason,
+  stopped_by: stop.stoppedBy,
+  stopped_at: stop.stoppedAt.toISOString(),
+  lifted_by: stop.liftedBy,
+  lifted_at: stop.liftedAt?.toISOString() ?? null,
+});
+/** Where somebody has to work to stop this. */
+const reachOf = ({ kind, subject }: Pick<Stop, "kind" | "subject">) =>
+  kind === "programme"
+    ? { programmeId: subject }
+    : { country: kind === "country" ? subject : RAILS[subject as Rail].country };
 
 const byId = z.object({ id: uuidV7String });
 const view = z.object({
@@ -113,13 +174,13 @@ function refuseAdmins(caller: Principal): void {
 }
 
 export function buildApp(dependencies: Dependencies): App {
-  const { version, logger, pool, registry, ledger, authenticate, wake } = dependencies;
+  const { version, logger, pool, registry, ledger, authenticate, rails, wake } = dependencies;
   const app = createApp({
     service: "payout-svc",
     version,
     logger,
     authenticate,
-    checks: { postgres: () => pool.query("SELECT 1") },
+    checks: { postgres: () => pool.query("SELECT 1"), ...dependencies.checks },
   });
   const scopeOf = ({ country, programmeId }: Batch | Cycle) => ({ country, programmeId });
 
@@ -202,8 +263,10 @@ export function buildApp(dependencies: Dependencies): App {
                 transfer_id: z.string(),
                 beneficiary_id: z.string(),
                 rail: z.string(),
-                status: z.string(),
+                status: payoutTransferStatus,
                 held_for: z.array(z.string()).nullable(),
+                /** Why it failed, or why a person must look at it. */
+                reason: z.string().nullable(),
               }),
             ),
             /** Send it as `after` for the next page; null on the last. */
@@ -223,8 +286,9 @@ export function buildApp(dependencies: Dependencies): App {
           transfer_id: transfer.id,
           beneficiary_id: transfer.beneficiaryId,
           rail: transfer.rail,
-          status: transfer.status,
+          status: payoutTransferStatus.parse(transfer.status),
           held_for: transfer.heldFor,
+          reason: transfer.reason,
         })),
         next: found.length > limit ? (page.at(-1)?.id ?? null) : null,
       };
@@ -282,6 +346,85 @@ export function buildApp(dependencies: Dependencies): App {
       return show(batch);
     },
   );
+
+  app.get(
+    "/stops",
+    {
+      config: { access: SEE_STOPS },
+      schema: { response: { 200: z.object({ stops: z.array(stopView) }) } },
+    },
+    async () => ({ stops: (await activeStops(pool)).map(showStop) }),
+  );
+
+  app.post(
+    "/stops",
+    { config: { access: STOP }, schema: { body: newStop, response: { 200: stopView } } },
+    async (request) => {
+      const { stop_id: id, kind, subject, reason: why } = request.body;
+      requireScope(request, reachOf({ kind, subject }));
+      const by = principalOf(request).id;
+      return showStop(await stopPayouts(pool, { id, kind, subject, reason: why }, by));
+    },
+  );
+
+  app.post(
+    "/stops/:id/lift",
+    {
+      config: { access: APPROVE },
+      schema: { params: byId, body: z.strictObject({ reason }), response: { 200: stopView } },
+    },
+    async (request) => {
+      const caller = principalOf(request);
+      refuseAdmins(caller);
+      const stop = await stopById(pool, request.params.id);
+      requireScope(request, reachOf(stop));
+      const lifted = await liftStop(pool, stop.id, request.body.reason, caller.id);
+      wake();
+      return showStop(lifted);
+    },
+  );
+
+  // Rails do not sign what they send: the secret in the address is the proof.
+  app.route({
+    method: ["POST", "PUT"],
+    url: "/rail-callbacks/:rail/:kind/:reference/:secret",
+    config: { access: "public" },
+    schema: {
+      params: z.object({
+        rail: railName,
+        kind: z.string(),
+        reference: z.string(),
+        secret: z.string(),
+      }),
+      body: z.unknown(),
+      response: { 200: z.object({ received: z.literal(true) }) },
+    },
+    handler: async (request) => {
+      const { rail, ...params } = request.params;
+      const adapter = rails.get(rail);
+      if (adapter === undefined) throw new HttpProblem(404, "not_found");
+      let heard: ReturnType<PayoutRail["parseCallback"]>;
+      try {
+        heard = adapter.parseCallback({ params, body: JSON.stringify(request.body) });
+      } catch (error) {
+        if (error instanceof CallbackRefused) {
+          request.log.warn({ rail, why: error.message }, "refused a callback");
+          throw new HttpProblem(404, "not_found");
+        }
+        if (!(error instanceof RailUnclear)) throw error;
+        // Real, but it tells us nothing: the status query has to.
+        request.log.warn({ rail, why: error.message }, "a callback that is not clear");
+        return { received: true as const };
+      }
+      const { reference, status } = heard;
+      if (!z.uuid().safeParse(reference).success) throw new HttpProblem(404, "not_found");
+      if (!(await hearFromRail(pool, logger, { rail, reference }, status))) {
+        request.log.warn({ rail }, "a callback about a payment we do not know");
+        throw new HttpProblem(404, "not_found");
+      }
+      return { received: true as const };
+    },
+  });
 
   return app;
 }

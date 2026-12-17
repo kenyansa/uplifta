@@ -168,21 +168,22 @@ export async function batches(db: Queryable, filter: Filter): Promise<Batch[]> {
   return rows.map(toBatch);
 }
 
-export interface Transfer {
+export interface ListedTransfer {
   id: string;
   beneficiaryId: string;
   rail: string;
   status: string;
   heldFor: string[] | null;
+  reason: string | null;
 }
 export async function transfers(
   db: Queryable,
   batchId: string,
   after: string | null,
   limit: number,
-): Promise<Transfer[]> {
-  const { rows } = await db.query<Transfer>(
-    `SELECT id, beneficiary_id AS "beneficiaryId", rail, status, held_for AS "heldFor"
+): Promise<ListedTransfer[]> {
+  const { rows } = await db.query<ListedTransfer>(
+    `SELECT id, beneficiary_id AS "beneficiaryId", rail, status, held_for AS "heldFor", reason
        FROM transfers WHERE batch_id = $1 AND ($2::uuid IS NULL OR id > $2)
       ORDER BY id LIMIT $3`,
     [batchId, after, limit],

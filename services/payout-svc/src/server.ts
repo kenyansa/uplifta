@@ -9,10 +9,14 @@ import {
   serviceTokens,
   startRounds,
 } from "@uplifta/service";
+import { simulatedRails } from "@uplifta/rails";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { FUND_CURRENCY } from "./batches.ts";
-import { httpLedger, httpRegistry, httpRisk } from "./peers.ts";
+import { startCommandQueue } from "./commands.ts";
+import { createWorker, dispatchRound, inHand } from "./dispatch.ts";
+import { createPace } from "./pace.ts";
+import { httpLedger, httpRegistry, httpRisk, httpVault } from "./peers.ts";
 import { advanceAll } from "./steps.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
@@ -21,11 +25,22 @@ export const migrationSets: readonly MigrationSet[] = [
 ];
 
 const EVERY_MS = 5000;
+/** Kill switches and new work take effect within this. */
+const DISPATCH_EVERY_MS = 500;
 
 const setting = (name: string, otherwise: string) => {
   const value = process.env[name]?.trim() ?? "";
   return value === "" ? otherwise : value;
 };
+
+const secret = (name: string) => {
+  const value = setting(name, "");
+  if (value === "") throw new Error(`Missing ${name} (npm run infra:up fills in .env)`);
+  return value;
+};
+/** A local service's address, with its password from .env, unless one is given. */
+const address = (name: string, passwordName: string, local: (password: string) => string) =>
+  setting(name, "") || local(encodeURIComponent(secret(passwordName)));
 
 /** In whole or decimal dollars. The demo's Kenyan batch is worth more, its Malawian one less. */
 export function secondApproverAbove(): Money {
@@ -52,6 +67,26 @@ export async function start(telemetry: Telemetry): Promise<void> {
     baseUrl: setting("RISK_SVC_URL", "http://127.0.0.1:4003"),
     token: () => tokens.for("risk-svc"),
   });
+  const vault = httpVault({
+    baseUrl: setting("VAULT_SVC_URL", "http://127.0.0.1:4006"),
+    token: () => tokens.for("vault-svc"),
+  });
+  // All of them simulated, until 2.7, 2.8 and 4.2 connect the sandboxes.
+  const rails = simulatedRails({
+    baseUrl: setting("RAIL_SIMULATOR_URL", "http://127.0.0.1:4011"),
+    secret: secret("RAIL_SIMULATOR_SECRET"),
+    callbackBaseUrl: setting("RAIL_CALLBACK_BASE_URL", "http://127.0.0.1:4004/rail-callbacks"),
+  });
+  const rabbitUrl = address(
+    "RABBITMQ_URL",
+    "RABBITMQ_PASSWORD",
+    (password) => `amqp://uplifta:${password}@127.0.0.1:5672`,
+  );
+  const redisUrl = address(
+    "REDIS_URL",
+    "REDIS_PASSWORD",
+    (password) => `redis://:${password}@127.0.0.1:16379`,
+  );
   await runService({
     ...config,
     telemetry,
@@ -60,6 +95,8 @@ export async function start(telemetry: Telemetry): Promise<void> {
       const pool = createPool({
         url: config.databaseUrl,
         applicationName: config.service,
+        // Payments under way, callbacks and people, all at once.
+        max: 20,
         onIdleError: (error) => {
           logger.warn({ err: error }, "idle database connection lost");
         },
@@ -83,6 +120,23 @@ export async function start(telemetry: Telemetry): Promise<void> {
         });
       });
       onShutdown("batch rounds", () => rounds.stop());
+      const pace = createPace(redisUrl, logger);
+      onShutdown("redis", () => {
+        pace.close();
+      });
+      const commands = startCommandQueue({
+        url: rabbitUrl,
+        logger,
+        rails: new Map([...rails].map(([name, rail]) => [name, inHand(rail)])),
+        handle: createWorker({ pool, logger, rails, registry, vault, pace }),
+      });
+      onShutdown("rabbitmq", () => commands.close());
+      const dispatching = startRounds(DISPATCH_EVERY_MS, async () => {
+        await dispatchRound({ pool, logger, commands }).catch((error: unknown) => {
+          logger.error({ err: error }, "could not look for payments to send");
+        });
+      });
+      onShutdown("dispatch rounds", () => dispatching.stop());
       return buildApp({
         version: config.version,
         logger,
@@ -90,7 +144,12 @@ export async function start(telemetry: Telemetry): Promise<void> {
         registry,
         ledger,
         authenticate,
-        wake: rounds.wake,
+        rails,
+        checks: { rabbitmq: () => commands.ping(), redis: () => pace.ping() },
+        wake: () => {
+          rounds.wake();
+          dispatching.wake();
+        },
       });
     },
   });

@@ -1,9 +1,9 @@
 # payout-svc
 
-Pays beneficiaries (spec §8). So far: payout batches, their approval and their money. Sending it comes with PLAN 2.5. Runs on port 4004, with its own database and role, `payout_svc` (ADR-0001).
+Pays beneficiaries (spec §8). Batches, their approval and their money, and sending it over each rail. Settling it in the ledger comes with PLAN 2.9. Runs on port 4004, with its own database and role, `payout_svc` (ADR-0001).
 
 ```sh
-npm run dev -w @uplifta/payout-svc   # needs `npm run infra:up`
+npm run dev -w @uplifta/payout-svc   # needs `npm run infra:up`, and registry-, vault-, ledger-, risk-svc and rail-simulator
 npm test -- --project payout-svc     # needs Docker
 ```
 
@@ -14,14 +14,18 @@ npm test -- --project payout-svc     # needs Docker
 | `POST /batches/:id/approve`              | `finance_approver`                                                       | one yes, to the `version` they looked at           |
 | `POST /batches/:id/cancel`               | finance                                                                  | gives it up, with a reason                         |
 | `POST /batches/:id/fund`                 | finance                                                                  | asks the ledger again after it said no             |
+| `GET /stops`                             | those below, `auditor`                                                   | the kill switches that are on                      |
+| `POST /stops`                            | finance, `programme_manager`, `risk_analyst`, `admin`, where they work   | stops new payments of a programme, country or rail |
+| `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                    |
+| `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                |
 | `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                    |
 
-Through the gateway they are under `/api/payout-batches`.
+Through the gateway they are under `/api/payout-batches` and `/api/payout-stops`.
 
 ## A batch's way
 
 ```
-draft ─▶ risk_screened ─▶ approved ─▶ funded ─▶ (2.5) dispatching ─▶ completed | partially_failed
+draft ─▶ risk_screened ─▶ approved ─▶ funded ─▶ dispatching ─▶ completed | partially_failed
   └────────────┴──────────────┴─▶ cancelled
 ```
 
@@ -30,6 +34,8 @@ draft ─▶ risk_screened ─▶ approved ─▶ funded ─▶ (2.5) dispatchin
 3. **approved.** One approver is enough up to `PAYOUT_SECOND_APPROVER_ABOVE_USD` (600 dollars if it is empty), two above.
 4. **funded.** The ledger has moved the batch's dollars from the programme's fund to its reserve.
 
+5. **dispatching.** Its payments are on their way. It stays so for now: 2.9 ends it once every payment is booked.
+
 A batch can be `cancelled` until it is funded (D26). Otherwise one made by mistake would keep its beneficiaries from being paid in another.
 
 ## Rules worth knowing
@@ -37,6 +43,30 @@ A batch can be `cancelled` until it is funded (D26). Otherwise one made by mista
 - **Who approves** is never who made it, whatever roles they have, and never an admin. Approving twice counts once. The database checks all but the admin rule too: an approval by the maker, an approved batch with too few approvals, a skipped step or a changed amount cannot be stored.
 - **Too little in the fund:** the batch stays `approved` with `funding_problem: insufficient_funds`. It does not take gifts that arrive weeks later by itself. Somebody asks again, or cancels.
 - **No answer from the ledger** is not a no. The batch cannot be cancelled then, and the same question is asked until the answer is clear. The batch's id makes that harmless.
-- **For 2.5:** a transfer keeps the number and the state of its beneficiary from when the batch was made. Before sending, ask the registry whether both still hold.
+- **`pay_on` is not enforced:** a funded batch is sent at once.
 
-The code: `src/batches.ts` what people do, `src/steps.ts` what happens by itself, `src/peers.ts` the calls to other services.
+## A payment's way (§8.2)
+
+```
+pending ─▶ funds_reserved ─▶ risk_cleared ─▶ submitted ─▶ accepted_by_rail ─▶ confirmed | failed
+                 ▲                               │  └─▶ unknown ─▶ (2.6 asks the rail)
+                 └──────── never left ───────────┘        anything odd ─▶ manual_review
+```
+
+1. **The dispatcher** looks twice a second. For each rail it claims payments with `SKIP LOCKED`, saves an attempt for each with the reference the rail will know it by, and sends RabbitMQ a command that holds only the attempt's id. At most 300 commands wait for a rail; the rest wait here.
+2. **A worker** asks the registry whether this person is still to be paid at this number (if not: `failed`, `payee_changed`), reads the number from the vault, and waits for a free place and for the rail's pace, which all copies of the service share through Redis. Until here nothing has left, so whatever is down, the command is put off for 2 seconds to 5 minutes and tried again.
+3. **One transaction** looks at the kill switches and moves the attempt from `queued` to `submitted`. Only who made that move may call the rail, so commands may come twice.
+4. **The answer**, or a callback, ends it. No clear answer is `unknown`, never `failed`, and nobody sends it again.
+
+- **An attempt has two ids:** `id` (UUID v7) for us and the ledger, `reference` (v4) for the rail, because MTN takes no other.
+- **News comes twice and in any order.** What is certain stands. A rail that pays after a no, pays another amount, or gives one payment's id to two attempts makes it `manual_review`.
+- **A crash** after sending leaves `submitted`; after two minutes it is `unknown`. A command that RabbitMQ lost is sent again after ten.
+- **Kill switches** are read in the same transaction as step 3. What a rail already has goes on to its end. What was waiting is parked, and does not hold up others on the rail.
+- **The dead-letter queues** (`payout.<rail>.dead`) get what nobody can do anything with. The payment is then `manual_review`: it certainly never left.
+- **Places at a rail** count for each copy of the service, its pace for all together.
+
+## Speed
+
+One rail, 1000 payments, with the simulator, Postgres and RabbitMQ all on the 4-core development machine: about 30 a second, all confirmed, none twice. The target is 50 (§13). All four cores were busy, and a second copy made it no faster, so it has to be measured again on a bigger machine.
+
+The code: `src/batches.ts` what people do, `src/steps.ts` what happens to a batch by itself, `src/dispatch.ts` dispatcher and worker, `src/transfers.ts` the saga and news from rails, `src/commands.ts` RabbitMQ, `src/pace.ts` Redis, `src/stops.ts` kill switches, `src/peers.ts` the calls to other services.

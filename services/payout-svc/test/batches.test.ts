@@ -41,6 +41,7 @@ const registry = {
     const next = rest.length > PAGE ? (page.at(-1)?.beneficiaryId ?? null) : null;
     return Promise.resolve({ payees: page, next });
   },
+  payee: () => Promise.resolve(null),
 };
 const ledger = {
   fund: usd(0n),
@@ -99,6 +100,7 @@ beforeAll(async () => {
     registry,
     ledger,
     authenticate: auth.authenticatorOf("payout-svc"),
+    rails: new Map(),
     wake: () => woken++,
   });
 });
@@ -109,7 +111,9 @@ afterAll(async () => {
 
 let cycle: Cycle;
 beforeEach(async () => {
-  await pool.query("TRUNCATE transfers, batch_approvals, payout_batches, outbox");
+  await pool.query(
+    "TRUNCATE transfer_attempts, transfers, batch_approvals, payout_batches, outbox",
+  );
   registry.people = people(10);
   registry.diesAfter = Infinity;
   cycle = {
@@ -399,7 +403,7 @@ describe("nobody is paid twice for a cycle", () => {
     // The old transfers stay, and nobody can bring them back to life beside the new ones.
     await expect(
       pool.query("UPDATE transfers SET status = 'pending' WHERE batch_id = $1", [id]),
-    ).rejects.toThrow("transfers_once_per_cycle");
+    ).rejects.toThrow("a transfer cannot go from cancelled to pending");
   });
 });
 
