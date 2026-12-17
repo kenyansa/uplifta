@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.8 (0.10 still waits for Airtel and Africa's Talking)
+**Next step:** 2.9 (0.10 still waits for Airtel and Africa's Talking)
 
 ---
 
@@ -197,10 +197,12 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** sandbox payout to a Daraja test number ends `CONFIRMED`; a duplicated callback books once.
 - **Notes:** Proven in Safaricom's real sandbox, through every service: a batch of 30, of whom 20 by M-Pesa, all confirmed, none twice. One request got an HTTP 500; asking showed that it had never arrived, and it went out once more. One callback sent five times changed nothing, and neither did a later "failed" or a forged address. The sandbox stays off unless `PAYOUT_SANDBOXES` names the rail, and pays its test phone only. It showed three mistakes in our status query, which the simulator had shared: the name of our reference, whose id the answer carries, and the code for "not found". Both are corrected, and tested with what the sandbox really sent. Refunds of M-Pesa gifts work with a stand-in through `donation-svc`, and in the real sandbox at the gateway adapter; not end to end, because its test number never pays a gift. 24 planted bugs are caught. The test run that failed once in 2.5 without showing why did so again, and it was a real mistake: a `payout-svc` told to stop while it connected to RabbitMQ never did. Fixed. For 2.9: the fee of a payout (KES 33.60) is only in the status answer, not in the callback. For 2.10: a batch whose payments are all confirmed still says `dispatching` (2.9 ends it).
 
-### ☐ 2.8 MTN MoMo Disbursements adapter (sandbox)
+### ☑ 2.8 MTN MoMo Disbursements adapter (sandbox)
 - **Read:** `docs/spec/08-payouts.md`
 - **Build:** API user/key provisioning script; token caching; transfer with our `X-Reference-Id`; status polling (`GET transfer/{referenceId}`); account-holder check; sandbox currency mapping if the sandbox only accepts a test currency (record in `docs/sandboxes.md`).
 - **Prove:** sandbox transfers using MTN's test numbers reach success, failure and pending outcomes, and each is handled correctly.
+- **Proven:** `npm run test:mtn-payouts` against the real sandbox: paid once though sent twice, twelve kinds of failure, one that stays pending, and one MTN never heard of. `payout-svc` with twelve payments to the real sandbox (the waiting shortened): the normal and the delayed one confirmed, failures that may pass tried three times, the others once, and the one that stays pending given to a person and never sent again. The planted bugs are all caught. Not run through the whole platform: there is no Ugandan programme in the demo data.
+- **Notes:** One euro stands for one shilling. Payments go to a number that is nobody's, or to a test number that `+256 770 123 450` to `463` stand for. MTN shows a payment only to the API user that made it, so each attempt now keeps the account that sent it, and no other is asked; this also covers a rail switched between simulator and sandbox. We ask MTN instead of taking callbacks, because it ties them to one host per API user. Found and corrected in adapter and simulator: the failure reason is a string, and a name comes in parts.
 
 ### ☐ 2.9 Booking outcomes and notifying beneficiaries
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/07-ledger.md`, `docs/spec/05-cross-cutting.md`
@@ -374,3 +376,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-17 | 2.5 | Payments are sent: attempts, a queue for each rail, a shared pace, callbacks, and kill switches for a programme, country or rail. |
 | 2026-12-17 | 2.6 | Unknown outcomes: the rail is asked before anything is sent again, at most three attempts, and a review queue that two people end. |
 | 2026-12-17 | 2.7 | M-Pesa payouts through Safaricom's real sandbox, and refunds of M-Pesa gifts. The sandbox corrected our status query. |
+| 2026-12-17 | 2.8 | MTN payouts through its real sandbox, with every test outcome. Each attempt keeps the account that sent it, because no other may be asked about it. |
