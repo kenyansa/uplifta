@@ -74,24 +74,35 @@ async function rabbitMqImage(): Promise<string> {
 
 /**
  * Starts the stack's own RabbitMQ, which has the delayed-message plugin.
- * `dropConnections` cuts everybody off, as a broken network would.
+ * `dropConnections` cuts everybody off, as a broken network would. `down`
+ * ends the broker but not its container, so that `up` finds the same port.
  */
 export async function startRabbitMq(): Promise<
-  Running & { url: string; dropConnections(): Promise<void> }
+  Running & {
+    url: string;
+    dropConnections(): Promise<void>;
+    down(): Promise<void>;
+    up(): Promise<void>;
+  }
 > {
   const container = await new GenericContainer(await rabbitMqImage())
     .withExposedPorts(5672)
     .withWaitStrategy(Wait.forLogMessage("Server startup complete"))
     .withStartupTimeout(150_000)
     .start();
+  const control = async (...command: string[]) => {
+    const { exitCode, output } = await container.exec(["rabbitmqctl", ...command], {
+      user: "rabbitmq",
+    });
+    if (exitCode !== 0) throw new Error(output);
+  };
   return {
     url: `amqp://guest:guest@${container.getHost()}:${String(container.getMappedPort(5672))}`,
-    async dropConnections() {
-      const { exitCode, output } = await container.exec(
-        ["rabbitmqctl", "close_all_connections", "test"],
-        { user: "rabbitmq" },
-      );
-      if (exitCode !== 0) throw new Error(output);
+    dropConnections: () => control("close_all_connections", "test"),
+    down: () => control("stop_app"),
+    up: async () => {
+      await control("start_app");
+      await control("await_startup");
     },
     stop: async () => {
       await container.stop();
@@ -158,11 +169,23 @@ class SmallRedpandaContainer extends RedpandaContainer {
   }
 }
 
-/** Starts a single-node Redpanda (Kafka API). */
-export async function startRedpanda(): Promise<Running & { brokers: string[] }> {
+/**
+ * Starts a single-node Redpanda (Kafka API). `pause` freezes it: connections
+ * stay, and nobody answers on them.
+ */
+export async function startRedpanda(): Promise<
+  Running & { brokers: string[]; pause(): Promise<void>; unpause(): Promise<void> }
+> {
   const container = await new SmallRedpandaContainer(REDPANDA_IMAGE).start();
+  const docker = (await getContainerRuntimeClient()).container.getById(container.getId());
   return {
     brokers: [container.getBootstrapServers()],
+    pause: async () => {
+      await docker.pause();
+    },
+    unpause: async () => {
+      await docker.unpause();
+    },
     stop: async () => {
       await container.stop();
     },

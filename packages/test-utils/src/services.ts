@@ -3,7 +3,12 @@
 // settings point at.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createOwnedTestDatabase, createTestDatabase } from "./containers.ts";
 
@@ -22,34 +27,65 @@ const SEPARATE_OWNER = new Set(["ledger-svc", "audit-svc"]);
 
 const variable = (name: string) => name.replaceAll("-", "_").toUpperCase();
 
-interface Process {
-  ready: Promise<void>;
-  log: () => string;
-  kill: () => void;
-}
+/** How much of a log an error shows. */
+const TAIL = 5000;
+const LISTENING = '"url":"http:';
 
-function run(name: string, env: Record<string, string>): Process {
+/** One service: the same port, database and log, however often it is started. */
+function service(name: string, env: Record<string, string>, logFile: string) {
   const main = new URL(`../../../services/${name}/src/main.ts`, import.meta.url);
-  const child = spawn(process.execPath, ["--conditions=@uplifta/source", fileURLToPath(main)], {
-    // Nothing else of our own environment: it may hold sandbox keys.
-    env: { PATH: process.env["PATH"], OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1", ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let log = "";
-  const ready = new Promise<void>((resolve, reject) => {
-    const read = (chunk: Buffer) => {
-      log += chunk.toString();
-      if (log.includes('"url":"http:')) resolve();
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.once("exit", () => {
-      reject(new Error(`${name} stopped early:\n${log}`));
+  let running: { exited: Promise<unknown>; kill: () => void } | undefined;
+  const exits: string[] = [];
+
+  async function start(): Promise<void> {
+    if (running !== undefined) throw new Error(`${name} is running already`);
+    // Straight into a file: a long run writes more than we could hold.
+    const out = openSync(logFile, "a");
+    const from = statSync(logFile).size;
+    const child = spawn(process.execPath, ["--conditions=@uplifta/source", fileURLToPath(main)], {
+      // Nothing else of our own environment: it may hold sandbox keys.
+      env: { PATH: process.env["PATH"], OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1", ...env },
+      stdio: ["ignore", out, out],
     });
-  });
-  // A failed start is reported by whoever waits for it.
-  ready.catch(() => undefined);
-  return { ready, log: () => log, kill: () => child.kill("SIGKILL") };
+    closeSync(out);
+    let expected = false;
+    const exited = once(child, "exit").then(([code, signal]) => {
+      running = undefined;
+      if (!expected) exits.push(`${name} stopped by itself (${String(code ?? signal)})`);
+    });
+    running = {
+      exited,
+      kill: () => {
+        expected = true;
+        child.kill("SIGKILL");
+      },
+    };
+    const log = await open(logFile);
+    try {
+      const chunk = Buffer.alloc(1 << 20);
+      let text = "";
+      for (let at = from; !text.includes(LISTENING);) {
+        const { bytesRead } = await log.read(chunk, 0, chunk.length, at);
+        at += bytesRead;
+        text += chunk.toString("utf8", 0, bytesRead);
+        if (bytesRead > 0) continue;
+        if (child.exitCode !== null || child.signalCode !== null) {
+          throw new Error(`${name} stopped early:\n${text.slice(-TAIL)}`);
+        }
+        await sleep(50);
+      }
+    } finally {
+      await log.close();
+    }
+  }
+
+  /** At once, whatever it is doing, as a crash or a lost machine would. */
+  async function kill(): Promise<void> {
+    const was = running;
+    was?.kill();
+    await was?.exited;
+  }
+  return { start, kill, exits };
 }
 
 export interface ServiceOptions<Name extends string> {
@@ -70,6 +106,13 @@ export interface Services<Name extends string> {
   /** To a service's database. `owner` may do what the service itself may not. */
   databaseOf: (name: Name, as?: "owner") => string;
   logs: () => string;
+  /** One for each service. */
+  logFiles: readonly string[];
+  /** Ends a service at once, whatever it is doing. `start` brings it back as it was. */
+  kill: (name: Name) => Promise<void>;
+  start: (name: Name) => Promise<void>;
+  /** The services that ended though nobody told them to. */
+  exits: () => string[];
   stop: () => void;
 }
 
@@ -97,26 +140,53 @@ export async function startServices<Name extends string>(
   };
   const addresses = Object.fromEntries(all.map((name) => [`${variable(name)}_URL`, urlOf(name)]));
   const own = env(urlOf);
-  const running = names.map((name) =>
-    run(name, {
-      ...addresses,
-      PORT: String(ports.get(name)),
-      DATABASE_URL: databaseOf(name),
-      ...(SEPARATE_OWNER.has(name) ? { DATABASE_OWNER_URL: databaseOf(name, "owner") } : {}),
-      KAFKA_BROKERS: brokers.join(","),
-      SERVICE_PUBLIC_KEYS: keys.publicKeys,
-      [`SERVICE_PRIVATE_KEY_${variable(name)}`]: keys.privateKeyOf(name),
-      ...own[name],
-    }),
+  const folder = mkdtempSync(join(tmpdir(), "uplifta-services-"));
+  const started = new Map(
+    names.map((name) => [
+      name,
+      service(
+        name,
+        {
+          ...addresses,
+          PORT: String(ports.get(name)),
+          DATABASE_URL: databaseOf(name),
+          ...(SEPARATE_OWNER.has(name) ? { DATABASE_OWNER_URL: databaseOf(name, "owner") } : {}),
+          KAFKA_BROKERS: brokers.join(","),
+          SERVICE_PUBLIC_KEYS: keys.publicKeys,
+          [`SERVICE_PRIVATE_KEY_${variable(name)}`]: keys.privateKeyOf(name),
+          ...own[name],
+        },
+        join(folder, `${name}.log`),
+      ),
+    ]),
   );
-  const stop = () => {
-    for (const { kill } of running) kill();
+  const found = (name: Name) => {
+    const it = started.get(name);
+    if (it === undefined) throw new Error(`${name} was not started`);
+    return it;
   };
+  const stop = () => {
+    process.off("exit", stop);
+    for (const { kill } of started.values()) void kill();
+    rmSync(folder, { recursive: true, force: true });
+  };
+  // A test run that is cut off leaves nobody behind.
+  process.once("exit", stop);
   try {
-    await Promise.all(running.map(({ ready }) => ready));
+    await Promise.all([...started.values()].map(({ start }) => start()));
   } catch (error) {
     stop();
     throw error;
   }
-  return { urlOf, databaseOf, logs: () => running.map(({ log }) => log()).join("\n"), stop };
+  const logFiles = names.map((name) => join(folder, `${name}.log`));
+  return {
+    urlOf,
+    databaseOf,
+    logFiles,
+    logs: () => logFiles.map((file) => readFileSync(file, "utf8")).join("\n"),
+    kill: (name) => found(name).kill(),
+    start: (name) => found(name).start(),
+    exits: () => [...started.values()].flatMap(({ exits }) => exits),
+    stop,
+  };
 }
