@@ -83,6 +83,12 @@ export interface StatementLine {
 
 export interface PayoutRail {
   readonly rail: Rail;
+  /**
+   * Who we are to this rail. Another account, or the simulator, has never heard
+   * of this one's payments. Its "not found" then means nothing, so an attempt
+   * must be asked about from the account that sent it.
+   */
+  readonly account: string;
   /** Throws RailUnclear when the payment may or may not have been made. */
   submit(order: PayoutOrder): Promise<Paid | Failed | Pending | NotSent>;
   /** Throws RailUnclear when there is no clear answer: ask again later. */

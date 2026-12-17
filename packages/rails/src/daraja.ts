@@ -38,6 +38,7 @@ export interface DarajaOptions {
   /** In a sandbox: the one number that gets every payment. */
   payInstead?: string;
   limits?: RailLimits;
+  account?: string;
 }
 
 const code = z.union([z.string(), z.number()]).transform(String);
@@ -121,6 +122,7 @@ export function daraja(options: DarajaOptions): PayoutRail {
 
   return createRail({
     rail: "mpesa-ke",
+    account: options.account,
     http,
     session: signedIn,
     callbacks,

@@ -25,8 +25,9 @@ export interface RailHttp {
 }
 
 export const DARAJA_SANDBOX = "https://sandbox.safaricom.co.ke";
+export const MTN_SANDBOX = "https://sandbox.momodeveloper.mtn.com";
 /** The step that connects another provider's sandbox adds it here. */
-const SANDBOXES: readonly string[] = [DARAJA_SANDBOX];
+const SANDBOXES: readonly string[] = [DARAJA_SANDBOX, MTN_SANDBOX];
 
 /** A sandbox, or the simulator: plain http, on this machine or under a container's name. */
 function checkAddress(baseUrl: string): void {

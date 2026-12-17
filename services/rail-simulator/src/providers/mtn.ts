@@ -31,7 +31,7 @@ const transfer = (payment: Payment, end: Payment["ended"]) => ({
     ? { status: "PENDING" }
     : end === "paid"
       ? { status: "SUCCESSFUL", financialTransactionId: payment.receipt }
-      : { status: "FAILED", reason: { code: REASONS[end], message: "Failed" } }),
+      : { status: "FAILED", reason: REASONS[end] }),
 });
 
 export const mtn: Provider = {
@@ -115,26 +115,28 @@ export const mtn: Provider = {
       },
     );
 
-    app.get(
-      `${ROOT}/v1_0/accountholder/msisdn/:msisdn/basicuserinfo`,
-      {
-        config: { access: "public" },
-        preHandler: open,
-        schema: {
-          params: z.object({ msisdn: z.string().regex(/^256\d{9}$/) }),
-          headers: keyed,
-          response,
-        },
+    const holder = {
+      config: { access: "public" },
+      preHandler: open,
+      schema: {
+        params: z.object({ msisdn: z.string().regex(/^256\d{9}$/) }),
+        headers: keyed,
+        response,
       },
-      async (request, reply) => {
-        await slow(RAIL);
-        const settings = await simulator.settings(RAIL);
-        if (simulator.happens(settings.unknown_accounts)) return reply.code(404).send(missing);
-        const name = nameBehind(request.params.msisdn, simulator.happens(settings.wrong_names));
-        const [given_name, family_name] = name.split(" ");
-        return { given_name, family_name, name };
-      },
-    );
+    } as const;
+    app.get(`${ROOT}/v1_0/accountholder/msisdn/:msisdn/active`, holder, async (_request, reply) => {
+      await slow(RAIL);
+      const { unknown_accounts } = await simulator.settings(RAIL);
+      return simulator.happens(unknown_accounts) ? reply.code(404).send(missing) : { result: true };
+    });
+
+    app.get(`${ROOT}/v1_0/accountholder/msisdn/:msisdn/basicuserinfo`, holder, async (request) => {
+      await slow(RAIL);
+      const { wrong_names } = await simulator.settings(RAIL);
+      const name = nameBehind(request.params.msisdn, simulator.happens(wrong_names));
+      const [given_name, family_name] = name.split(" ");
+      return { sub: "0", given_name, family_name };
+    });
   },
 
   compose(callback, payment) {

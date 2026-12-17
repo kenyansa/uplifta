@@ -66,6 +66,7 @@ export function darajaSandbox(options: DarajaSandboxOptions): PayoutRail {
     initiatorName: options.initiatorName,
     securityCredential: darajaSecurityCredential(options.initiatorPassword),
     payInstead: DARAJA_TEST_PHONE,
+    account: `daraja-sandbox/${shortcode}`,
     // Safaricom does not say what its sandbox can take, so we go easy on it.
     limits: limitsOf("mpesa-ke", { perSecond: 2, concurrent: 2 }),
   });

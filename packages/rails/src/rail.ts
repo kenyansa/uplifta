@@ -33,6 +33,8 @@ export interface ReadyOrder extends PayoutOrder {
 
 export interface Adapter {
   rail: Rail;
+  /** See PayoutRail. Without one it is the simulator. */
+  account?: string | undefined;
   http: RailHttp;
   session: Session;
   callbacks: CallbackBook;
@@ -97,6 +99,7 @@ export function createRail(adapter: Adapter): PayoutRail {
 
   return {
     rail,
+    account: adapter.account ?? "simulator",
     limits: () => limits,
 
     async submit(order) {

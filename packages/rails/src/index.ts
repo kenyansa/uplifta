@@ -24,6 +24,7 @@ export {
   darajaSecurityCredential,
   type DarajaSandboxOptions,
 } from "./daraja-sandbox.ts";
+export { MTN_TEST_PHONE, mtnSandbox, mtnTestPhone, type MtnSandboxOptions } from "./mtn-sandbox.ts";
 export {
   simulatedAirtelCallback,
   simulatedRail,
