@@ -8,15 +8,16 @@ npm test -- --project registry-svc     # needs Docker
 npm run seed:demo                      # the demo's programmes and people; needs `npm run dev`
 ```
 
-| Path                            | Who                                                   | What                                                  |
-| ------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
-| `POST /programmes`              | `programme_manager` of its country and all programmes | makes a programme and opens its ledger accounts       |
-| `GET /programmes`, `/:id`       | staff, where they work; `payout-svc`                  | one or all, with how many beneficiaries in each state |
-| `POST /programmes/:id/cycles`   | `programme_manager`                                   | a round of payments: an amount each, and a day        |
-| `GET /programmes/:id/cycles`    | staff; `payout-svc`                                   | its cycles                                            |
-| `GET /cycles/:id`               | staff; `payout-svc`                                   | how many it would pay now, and how much in all        |
-| `GET /cycles/:id/payees`        | `payout-svc`                                          | whom, on which rail, by token; in pages               |
-| `/health`, `/ready`, `/metrics` | anyone inside                                         |                                                       |
+| Path                                     | Who                                                   | What                                                                          |
+| ---------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `POST /programmes`                       | `programme_manager` of its country and all programmes | makes a programme and opens its ledger accounts                               |
+| `GET /programmes`, `/:id`                | staff, where they work; `payout-svc`                  | one or all, with how many beneficiaries in each state                         |
+| `POST /programmes/:id/cycles`            | `programme_manager`                                   | a round of payments: an amount each, and a day                                |
+| `GET /programmes/:id/cycles`             | staff; `payout-svc`                                   | its cycles                                                                    |
+| `GET /cycles/:id`                        | staff; `payout-svc`                                   | how many it would pay now, and how much in all                                |
+| `GET /cycles/:id/payees`                 | `payout-svc`                                          | whom, on which rail, by token; in pages                                       |
+| `GET /cycles/:id/payees/:beneficiary_id` | `payout-svc`                                          | one of them, or null if they are not to be paid now; asked just before paying |
+| `/health`, `/ready`, `/metrics`          | anyone inside                                         |                                                                               |
 
 All but the payees can be reached through the gateway, under `/api`.
 

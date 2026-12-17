@@ -5,7 +5,14 @@ import type { Logger } from "@uplifta/logger";
 import { isPositive, multiply } from "@uplifta/money";
 import { createApp, principalOf, requireScope, type App } from "@uplifta/service";
 import { z } from "zod";
-import { STATUSES, countByStatus, countPayees, payees } from "./beneficiaries.ts";
+import {
+  STATUSES,
+  countByStatus,
+  countPayees,
+  payee,
+  payees,
+  type Payee,
+} from "./beneficiaries.ts";
 import type { Ledger } from "./ledger.ts";
 import {
   createCycle,
@@ -66,6 +73,25 @@ const showCycle = (cycle: Cycle) => ({
   name: cycle.name,
   amount: cycle.amount,
   pay_on: cycle.payOn,
+});
+
+const payeeView = z.object({
+  beneficiary_id: z.string(),
+  language: z.string(),
+  instrument_id: z.string(),
+  rail: z.string(),
+  number_token: z.string(),
+  bank_code: z.string().nullable(),
+  number_changed_at: z.string().nullable(),
+});
+const showPayee = (payee: Payee) => ({
+  beneficiary_id: payee.beneficiaryId,
+  language: payee.language,
+  instrument_id: payee.instrumentId,
+  rail: payee.rail,
+  number_token: payee.numberToken,
+  bank_code: payee.bankCode,
+  number_changed_at: payee.numberChangedAt?.toISOString() ?? null,
 });
 
 export function buildApp(dependencies: Dependencies): App {
@@ -233,17 +259,7 @@ export function buildApp(dependencies: Dependencies): App {
         }),
         response: {
           200: z.object({
-            payees: z.array(
-              z.object({
-                beneficiary_id: z.string(),
-                language: z.string(),
-                instrument_id: z.string(),
-                rail: z.string(),
-                number_token: z.string(),
-                bank_code: z.string().nullable(),
-                number_changed_at: z.string().nullable(),
-              }),
-            ),
+            payees: z.array(payeeView),
             /** Send it as `after` for the next page; null on the last. */
             next: z.string().nullable(),
           }),
@@ -254,17 +270,27 @@ export function buildApp(dependencies: Dependencies): App {
       await cycleById(pool, params.id);
       const page = await payees(pool, params.id, query.after, query.limit);
       return {
-        payees: page.payees.map((payee) => ({
-          beneficiary_id: payee.beneficiaryId,
-          language: payee.language,
-          instrument_id: payee.instrumentId,
-          rail: payee.rail,
-          number_token: payee.numberToken,
-          bank_code: payee.bankCode,
-          number_changed_at: payee.numberChangedAt?.toISOString() ?? null,
-        })),
+        payees: page.payees.map(showPayee),
         next: page.next,
       };
+    },
+  );
+
+  // Asked again for each person just before they are paid.
+  app.get(
+    "/cycles/:id/payees/:beneficiary_id",
+    {
+      config: { access: PAY },
+      schema: {
+        params: byId.extend({ beneficiary_id: uuidV7String }),
+        /** Null: they are not to be paid now. */
+        response: { 200: z.object({ payee: payeeView.nullable() }) },
+      },
+    },
+    async ({ params }) => {
+      await cycleById(pool, params.id);
+      const found = await payee(pool, params.id, params.beneficiary_id);
+      return { payee: found && showPayee(found) };
     },
   );
 

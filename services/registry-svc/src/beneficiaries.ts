@@ -50,6 +50,25 @@ export interface Payee {
   numberChangedAt: Date | null;
 }
 
+const PAYEE = `SELECT b.id AS "beneficiaryId", b.language, i.id AS "instrumentId", i.rail,
+            i.number_token AS "numberToken", i.bank_code AS "bankCode",
+            CASE WHEN EXISTS (SELECT FROM payout_instruments old
+                               WHERE old.beneficiary_id = b.id AND NOT old.active)
+              THEN i.created_at END AS "numberChangedAt"`;
+
+/** One person, if the cycle pays them now. Asked again just before they are paid. */
+export async function payee(
+  db: Queryable,
+  cycleId: string,
+  beneficiaryId: string,
+): Promise<Payee | null> {
+  const { rows } = await db.query<Payee>(`${PAYEE} ${PAYEES} AND b.id = $2`, [
+    cycleId,
+    beneficiaryId,
+  ]);
+  return rows[0] ?? null;
+}
+
 /** One page, in the order of their ids; `after` is the last id of the page before. */
 export async function payees(
   db: Queryable,
@@ -58,11 +77,7 @@ export async function payees(
   limit: number,
 ): Promise<{ payees: Payee[]; next: string | null }> {
   const { rows } = await db.query<Payee>(
-    `SELECT b.id AS "beneficiaryId", b.language, i.id AS "instrumentId", i.rail,
-            i.number_token AS "numberToken", i.bank_code AS "bankCode",
-            CASE WHEN EXISTS (SELECT FROM payout_instruments old
-                               WHERE old.beneficiary_id = b.id AND NOT old.active)
-              THEN i.created_at END AS "numberChangedAt"
+    `${PAYEE}
      ${PAYEES} AND ($2::uuid IS NULL OR b.id > $2) ORDER BY b.id LIMIT $3`,
     [cycleId, after ?? null, limit + 1],
   );

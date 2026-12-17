@@ -325,6 +325,18 @@ describe("the demo seed", () => {
     }
   });
 
+  it("says of one person whether they are to be paid now, and where", async () => {
+    await seed();
+    const [listed] = await payeesOf(kenya.cycle.id);
+    const ask = async (id: string, cycle = kenya.cycle.id) =>
+      (await call("payout-svc", "GET", `/cycles/${cycle}/payees/${id}`)).body as unknown;
+    expect(await ask(listed?.beneficiary_id ?? "")).toEqual({ payee: listed });
+    const waiting = kenya.people.find(({ status }) => status !== "approved");
+    expect(await ask(waiting?.id ?? "")).toEqual({ payee: null });
+    expect(await ask(uuidV7())).toEqual({ payee: null });
+    expect(await ask(listed?.beneficiary_id ?? "", malawi.cycle.id)).toEqual({ payee: null });
+  });
+
   it("adds nothing the second time, and audits every record once", async () => {
     await seed();
     const asked = vault.asked;
