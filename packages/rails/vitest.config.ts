@@ -5,6 +5,6 @@ export default defineProject({
   ...workspaceTestDefaults,
   test: {
     name: "rails",
-    include: ["test/**/*.test.ts"],
+    include: ["test/*.test.ts"],
   },
 });

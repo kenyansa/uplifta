@@ -10,7 +10,9 @@ One interface, `PayoutRail`, for every way to pay a beneficiary (spec §8.4), an
 | `mpesa-tz`                                     | `src/vodacom.ts` | at once; no callbacks         | none                       |
 | `mpamba-mw`, `orange-bw`, `bank-ke`, `bank-bw` | `src/simple.ts`  | a callback; questions at once | lookup                     |
 
-`simulatedRails()` connects all of them to `services/rail-simulator`. **They refuse any other address for now**: the step that connects a real sandbox (2.7, 2.8, 4.2) adds its host. Airtel's and Vodacom's shapes and codes, and Daraja's for status queries and duplicates, are from memory of their documentation. Those steps must check them before a real sandbox is trusted.
+`simulatedRails()` connects all of them to `services/rail-simulator`. `darajaSandbox()` connects M-Pesa in Kenya to Safaricom's sandbox instead. Any other address is refused; the next steps that connect a sandbox (2.8, 4.2) add its host. Airtel's and Vodacom's shapes and codes are from memory of their documentation: those steps must check them.
+
+**In Safaricom's sandbox every payment goes to its test number**, whoever it is for, because any other number may belong to somebody. So the account name it reports is always "John Doe". What the sandbox was seen to do is in `docs/sandboxes.md`, and `test/daraja-sandbox.test.ts` uses its own words.
 
 ## What an answer means
 
@@ -37,4 +39,5 @@ References must be version 4 UUIDs (MTN takes no other): use `randomUUID()` for 
 ```sh
 npx vitest run packages/rails              # answers the simulator never gives
 npx vitest run services/rail-simulator     # every rail against the simulator (needs Docker)
+npm run test:daraja-payouts                # M-Pesa in Safaricom's real sandbox (needs its keys in .env, and Docker)
 ```

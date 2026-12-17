@@ -28,6 +28,7 @@
     "test:paypal": "vitest run --root services/donation-svc --config vitest.sandbox.config.ts paypal",
     "test:paypal-fields": "vitest run --root apps/connect-web --config vitest.sandbox.config.ts",
     "test:daraja": "vitest run --root services/donation-svc --config vitest.sandbox.config.ts daraja",
+    "test:daraja-payouts": "vitest run --root packages/rails --config vitest.sandbox.config.ts daraja",
     "test:watch": "vitest",
     "new:service": "node scripts/new-service.ts",
     "sandbox:check": "node scripts/sandboxes.ts",

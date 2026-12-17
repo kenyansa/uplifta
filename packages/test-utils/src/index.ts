@@ -21,4 +21,9 @@ export {
   type Running,
 } from "./containers.ts";
 export type {} from "./vitest/context.ts";
+export {
+  startPublicCallbacks,
+  type PublicCallback,
+  type PublicCallbacks,
+} from "./public-callbacks.ts";
 export { registerTestTracing, type TestTracing } from "./tracing.ts";

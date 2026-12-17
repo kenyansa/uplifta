@@ -1,5 +1,6 @@
 // Safaricom's Daraja, M-Pesa B2C (Kenya). It answers everything by callback,
-// also questions about a payment. docs/sandboxes.md has what is known of it.
+// also questions about a payment. docs/sandboxes.md has what its sandbox was
+// seen to do, which is not always what its documentation says.
 import { z } from "zod";
 import type { CallbackBook } from "./callbacks.ts";
 import { basic, read, reported, session, unclear, type RailHttp } from "./http.ts";
@@ -22,6 +23,7 @@ import {
   type Paid,
   type PayoutRail,
   type Pending,
+  type RailLimits,
 } from "./types.ts";
 
 export interface DarajaOptions {
@@ -33,6 +35,9 @@ export interface DarajaOptions {
   initiatorName: string;
   /** The initiator's password, encrypted with Safaricom's certificate. */
   securityCredential: string;
+  /** In a sandbox: the one number that gets every payment. */
+  payInstead?: string;
+  limits?: RailLimits;
 }
 
 const code = z.union([z.string(), z.number()]).transform(String);
@@ -51,6 +56,8 @@ const result = z.object({
   }),
 });
 
+/** Comes with an HTTP 404. The sandbox says 401 as well. */
+const INVALID_TOKEN = "404.001.03";
 /** Results that mean for certain that no money moved. */
 const FAILURES: Record<string, FailureCode> = {
   "1": "insufficient_float",
@@ -58,9 +65,19 @@ const FAILURES: Record<string, FailureCode> = {
   "3": "amount_not_allowed",
   "4": "limit_reached",
   "8": "limit_reached",
+  "2020": "amount_not_allowed",
   "2040": "account_not_found",
+  SFC_IC0003: "account_not_found",
+  // About ourselves: our account or our credentials. Trying again does not help.
+  "11": "not_permitted",
+  "21": "not_permitted",
+  "2001": "not_permitted",
+  "2006": "not_permitted",
+  "2028": "not_permitted",
+  "8006": "not_permitted",
 };
-const NO_SUCH_PAYMENT = "2032";
+const PAYMENT_ID = "OriginatorConversationID";
+const NO_SUCH_PAYMENT = "2033";
 
 /** `2547... - Jane Doe`: only the name. */
 const nameIn = (value: unknown) =>
@@ -82,8 +99,10 @@ export function daraja(options: DarajaOptions): PayoutRail {
       headers: { authorization: `Bearer ${bearer}` },
       body,
     });
-    if (answer.status === 401) signedIn.forget();
-    return answer;
+    const expired =
+      answer.status === 401 || read(refusal, answer.json)?.errorCode === INVALID_TOKEN;
+    if (expired) signedIn.forget();
+    return { ...answer, expired };
   };
 
   function paid(value: (key: string) => unknown, keys: [amount: string, receipt: string]): Paid {
@@ -105,7 +124,7 @@ export function daraja(options: DarajaOptions): PayoutRail {
     http,
     session: signedIn,
     callbacks,
-    limits: limitsOf("mpesa-ke"),
+    limits: options.limits ?? limitsOf("mpesa-ke"),
     asksByCallback: true,
 
     async pay(bearer, { reference, units, to }) {
@@ -116,16 +135,15 @@ export function daraja(options: DarajaOptions): PayoutRail {
         CommandID: "BusinessPayment",
         Amount: units,
         PartyA: shortcode,
-        PartyB: digits(phoneOf(to)),
+        PartyB: options.payInstead ?? digits(phoneOf(to)),
         Remarks: "Cash transfer",
         QueueTimeOutURL: callbacks.address("timeout", reference),
         ResultURL: callbacks.address("result", reference),
-        Occasion: "",
       });
       if (answer.status === 200 && read(accepted, answer.json)?.ResponseCode === "0") {
         return PENDING;
       }
-      if (answer.status === 401 || answer.status === 429) return NOT_SENT;
+      if (answer.expired || answer.status === 429) return NOT_SENT;
       const no = read(refusal, answer.json);
       // Sent before: how that one went is what counts.
       if (no !== undefined && /duplicate/i.test(no.errorMessage)) return PENDING;
@@ -139,7 +157,8 @@ export function daraja(options: DarajaOptions): PayoutRail {
         SecurityCredential: securityCredential,
         CommandID: "TransactionStatusQuery",
         TransactionID: "",
-        OriginatorConversationID: reference,
+        // Not `OriginatorConversationID`, as when paying: that is an HTTP 500.
+        OriginalConversationID: reference,
         PartyA: shortcode,
         IdentifierType: "4",
         ResultURL: callbacks.address("status", reference),
@@ -161,8 +180,11 @@ export function daraja(options: DarajaOptions): PayoutRail {
       if (told === undefined) throw new CallbackRefused("not a result");
       const value = (key: string) =>
         told.ResultParameters?.ResultParameter.find(({ Key }) => Key === key)?.Value;
+      // The id of an answer to a question is the question's own. The payment's
+      // is inside, or missing if there is no such payment.
+      const about = kind === "result" ? told.OriginatorConversationID : value(PAYMENT_ID);
       const say = (status: Paid | Failed | Pending | NotFound) => ({
-        reference: told.OriginatorConversationID,
+        reference: typeof about === "string" ? about : named,
         status,
       });
       if (kind === "result") {

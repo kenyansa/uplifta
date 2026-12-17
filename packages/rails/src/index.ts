@@ -18,6 +18,13 @@ export {
 } from "./types.ts";
 export type { AirtelRail } from "./airtel.ts";
 export {
+  DARAJA_TEST_PHONE,
+  DARAJA_TEST_SHORTCODE,
+  darajaSandbox,
+  darajaSecurityCredential,
+  type DarajaSandboxOptions,
+} from "./daraja-sandbox.ts";
+export {
   simulatedAirtelCallback,
   simulatedRail,
   simulatedRails,

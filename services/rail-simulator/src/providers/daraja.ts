@@ -27,6 +27,8 @@ const RESULTS = {
 } as const;
 
 const conversation = (id: string) => `AG_${id.replaceAll("-", "").slice(0, 20)}`;
+/** A question has an id of its own, which is not the payment's. */
+const questionAbout = (id: string) => `${id.slice(0, 23)}-q`;
 const parameters = (values: Record<string, unknown>) => ({
   ResultParameters: {
     ResultParameter: Object.entries(values).map(([Key, Value]) => ({ Key, Value })),
@@ -108,7 +110,7 @@ export const daraja: Provider = {
         schema: {
           body: z.object({
             ...credentials,
-            OriginatorConversationID: reference,
+            OriginalConversationID: reference,
             CommandID: z.literal("TransactionStatusQuery"),
             ResultURL: z.string(),
           }),
@@ -117,9 +119,9 @@ export const daraja: Provider = {
       },
       async (request) => {
         await slow(RAIL);
-        const { OriginatorConversationID: id, ResultURL } = request.body;
+        const { OriginalConversationID: id, ResultURL } = request.body;
         await simulator.answerLater(RAIL, id, ResultURL);
-        return ack(id);
+        return ack(questionAbout(id));
       },
     );
   },
@@ -133,7 +135,7 @@ export const daraja: Provider = {
           ResultType: 0,
           ResultCode: Number(ResultCode),
           ResultDesc,
-          OriginatorConversationID: id,
+          OriginatorConversationID: about === "status" ? questionAbout(id) : id,
           ConversationID: conversation(id),
           TransactionID: payment?.receipt ?? "",
           ...more,
@@ -141,12 +143,14 @@ export const daraja: Provider = {
       },
     });
     if (about === "status") {
-      if (payment === undefined) return tell(["2032", "The transaction does not exist."]);
+      if (payment === undefined)
+        return tell(["2033", "The transaction receipt number cannot be found."]);
       const status =
         payment.ended === null ? "Authorized" : payment.ended === "paid" ? "Completed" : "Failed";
       return tell(
         RESULTS.paid,
         parameters({
+          OriginatorConversationID: id,
           TransactionStatus: status,
           ReceiptNo: payment.receipt,
           Amount: Number(units(payment)),

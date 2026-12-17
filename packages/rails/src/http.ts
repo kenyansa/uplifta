@@ -24,14 +24,16 @@ export interface RailHttp {
   ): Promise<Answer>;
 }
 
-/**
- * Only the simulator for now: plain http, on this machine or under a
- * container's name. The step that connects a real sandbox adds its address.
- */
+export const DARAJA_SANDBOX = "https://sandbox.safaricom.co.ke";
+/** The step that connects another provider's sandbox adds it here. */
+const SANDBOXES: readonly string[] = [DARAJA_SANDBOX];
+
+/** A sandbox, or the simulator: plain http, on this machine or under a container's name. */
 function checkAddress(baseUrl: string): void {
+  if (SANDBOXES.includes(baseUrl)) return;
   const { protocol, hostname } = new URL(baseUrl);
   if (protocol !== "http:" || !(hostname === "127.0.0.1" || /^[a-z][a-z0-9-]*$/.test(hostname))) {
-    throw new Error("Uplifta's rails talk to the rail simulator only");
+    throw new Error("Uplifta's rails talk to sandboxes and the rail simulator only");
   }
 }
 
