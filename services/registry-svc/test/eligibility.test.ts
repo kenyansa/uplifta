@@ -156,6 +156,25 @@ describe("deciding", () => {
     expect(await statusOf(elsewhere)).toBe("verified");
   });
 
+  it("by two at one moment decides once", async () => {
+    const at = await programme();
+    const ids = [await verified(at), await verified(at)];
+    const both = await Promise.all([decide(at), decide(at)]);
+    expect(both.map(({ http }) => http)).toEqual([200, 200]);
+    expect(both.reduce((sum, { eligible }) => sum + eligible, 0)).toBe(2);
+    for (const id of ids) expect(await why(id)).toHaveLength(1);
+  });
+
+  it("takes nobody into a standard programme before its area is drawn", async () => {
+    const at = await h.programme();
+    const id = await verified(at);
+    expect(await decide(at)).toMatchObject({ eligible: 0, not_eligible: 1 });
+    expect((await why(id))[0]?.rules.at(-1)).toMatchObject({
+      rule: "in_target_area",
+      outcome: "failed",
+    });
+  });
+
   it("in an emergency takes everybody in the area, or everybody if none is drawn", async () => {
     for (const at of [
       await h.programme({ template: "emergency" }),
