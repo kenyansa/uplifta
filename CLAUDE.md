@@ -62,6 +62,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D27 | 2026-12-17 | **A failed payment keeps its reservation** while it is tried again or waits for a person. Only once two people agree that it was not paid, and will not be, does the ledger release it (§8.2, ADR-0005). |
 | D28 | 2026-12-18 | **Independent agents sign each payout number with their own key** (Ed25519); we hold only the public half. One person proposes an agent, a risk analyst approves it (§9.2 KYB-3). |
 | D29 | 2026-12-18 | **Names are compared inside `vault-svc`, which gives back only a score** (§5.5). It is not detokenisation: no service can read more than before. Only `registry-svc` may ask, and each comparison is audited. |
+| D30 | 2026-12-18 | **Duplicates are found by place and, across the country, by keyed lookups that only `vault-svc` can make** (§9.2 KYB-5, ADR-0009). This replaces `pg_trgm`, which would need readable names. The registry gets candidates and scores; people decide, and nobody is merged. |
 
 ---
 

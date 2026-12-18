@@ -246,7 +246,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 
 ### ☐ 3.3 Deduplication
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
-- **Build:** exact match via blind index (national ID, phone); fuzzy candidates with `pg_trgm`, scored with Jaro-Winkler/Levenshtein on normalised names, date-of-birth window and neighbouring H3 cells; thresholds → auto-flag / human review; shared phone or agent counts.
+- **Build:** exact match via blind index (national ID, phone); fuzzy candidates by place and by keyed lookups in `vault-svc` (D30, ADR-0009), scored with Jaro-Winkler/Levenshtein on normalised names, date-of-birth window and neighbouring H3 cells; thresholds → auto-flag / human review; shared phone or agent counts.
 - **Prove:** a test set with known duplicates (name order swapped, spelling variants, same phone) is caught; a precision/recall report is printed.
 
 ### ☐ 3.4 Eligibility rules

@@ -55,6 +55,7 @@
   - Phone, national ID, full name, date of birth, GPS point, photos → encrypted (AES-256-GCM, envelope encryption with per-record data keys wrapped by a master key in Vault/KMS).
   - Other services hold only tokens (`tok_phone_…`).
   - A **keyed HMAC blind index** of normalised values supports dedup lookups without decrypting.
+  - **Similar people** are found and compared inside `vault-svc` (ADR-0009). Its lookups for names always include a birth date, no two stored ones are equal, and whose they are is encrypted. Only tokens and scores leave it.
   - **Detokenisation** is allowed for exactly: `payout-svc` at dispatch (phone/account only), `notify-svc` at send time (phone only), and a staff user with a recorded reason. Every detokenisation is audited.
 - Data minimisation, per-field retention periods, and a purge job.
 - Logs and events never contain PII or secrets; a redaction layer is tested.

@@ -20,8 +20,9 @@ CENSUSED ─▶ ENROLLED ─▶ VERIFIED ─▶ ELIGIBLE ─▶ APPROVED ─▶ 
   - **Back-check calls** by an independent team on a random sample plus all flagged records.
 - **KYB-5 Deduplication:**
   - Exact: blind-index match on national ID and phone.
-  - Fuzzy: Jaro-Winkler / Levenshtein on normalised names (handles name order and spelling variants), date-of-birth window, same or neighbouring **H3 cell** (res ~9).
-  - `pg_trgm` for candidates, a scoring function for decisions: high → auto-flag; middle → human review.
+  - Fuzzy: Jaro-Winkler / Levenshtein on normalised names (handles name order and spelling variants), date-of-birth window. All of it inside `vault-svc`, which returns only tokens and scores: the registry holds no names (§5.5, D30, ADR-0009).
+  - Candidates: whoever is enrolled in the same or a neighbouring **H3 cell** (res ~9), and whoever in the country shares a keyed lookup of name sounds and birth date, made and kept by `vault-svc` alone.
+  - A scoring function for decisions: high → auto-flag; middle → human review. A person always decides, and nobody is ever merged.
   - One phone or one agent linked to unusually many beneficiaries → flag.
 - **KYB-6 Eligibility:** versioned, data-driven rules per programme (e.g. "in census", "in target area", or universal-in-village). Decisions store which rules passed and the rule-set version.
 - **KYB-7 Grievances:** beneficiaries raise issues by USSD, SMS or hotline (Africa's Talking sandbox). A grievance can freeze payouts pending review. Allegations against staff go to a restricted queue.
