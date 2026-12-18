@@ -6,6 +6,7 @@ import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { HttpProblem } from "@uplifta/service";
 import { activeInstrument } from "./agents.ts";
 import type { IdRegistry } from "./checks.ts";
+import { requireLookedFor } from "./duplicates.ts";
 import {
   beneficiaryById,
   listBeneficiaries,
@@ -65,6 +66,7 @@ export async function verify(
   const number = await activeInstrument(pool, id);
   if (number === undefined) throw new HttpProblem(409, "no_payout_number");
   requireNameCheck(number);
+  await requireLookedFor(pool, id);
   if ((await vault.compare(seen.nationalIdToken, nationalId)) !== 100) {
     throw new HttpProblem(422, "id_number_differs", "It is not the number they enrolled with.");
   }

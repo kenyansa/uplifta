@@ -2,7 +2,9 @@
 import { randomInt } from "node:crypto";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { HttpProblem } from "@uplifta/service";
+import type { Logger } from "@uplifta/logger";
 import { activeInstrument } from "./agents.ts";
+import { checkPerson, requireLookedFor, tryNow } from "./duplicates.ts";
 import {
   HELD_BY_STAFF,
   announceChange,
@@ -69,10 +71,11 @@ async function doubts(
 
 /** Safe to repeat with one id. Nobody is refused for being a surprise: they are flagged. */
 export async function enroll(
-  { pool, vault }: { pool: Pool; vault: Vault },
+  stores: { pool: Pool; vault: Vault; logger: Logger },
   enrollment: NewEnrollment,
   officer: string,
 ): Promise<{ beneficiary: Beneficiary; created: boolean }> {
+  const { pool, vault, logger } = stores;
   const { id, programmeId, beneficiaryId, consent } = enrollment;
   const { country } = await programmeById(pool, programmeId);
   const tokens = await vault.tokenise(id, country, [
@@ -82,7 +85,7 @@ export async function enroll(
     { kind: "gps", value: enrollment.place },
   ]);
   const cell = cellOf(enrollment.place);
-  return withTransaction(pool, async (client) => {
+  const done = await withTransaction(pool, async (client) => {
     const programme = await programmeById(client, programmeId);
     const known = await findBeneficiary(client, beneficiaryId, true);
     if (known !== undefined && known.programmeId !== programmeId) {
@@ -131,6 +134,8 @@ export async function enroll(
     });
     return { beneficiary, created: true };
   });
+  await tryNow(checkPerson(stores, beneficiaryId), logger);
+  return { ...done, beneficiary: await beneficiaryById(pool, beneficiaryId) };
 }
 
 export const DECISIONS = ["hold", "release", "reject", "withdraw", "approve", "graduate"] as const;
@@ -157,6 +162,7 @@ export async function decide(
     if (FORWARD.includes(decision)) {
       requireOther(person, by);
       await requireCalled(client, id);
+      await requireLookedFor(client, id);
       requireNameCheck(await activeInstrument(client, id));
     }
     if (decision === "approve" && person.verifiedBy === by) {

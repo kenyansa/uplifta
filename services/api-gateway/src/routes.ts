@@ -336,6 +336,12 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/beneficiaries/:id/decisions",
   },
   {
+    method: "GET",
+    path: "/api/beneficiaries/:id/duplicates",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id/duplicates",
+  },
+  {
     method: "PUT",
     path: "/api/programmes/:id/checks",
     service: "registry-svc",

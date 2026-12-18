@@ -20,6 +20,7 @@ npm run seed:demo                      # the demo's programmes, people and rail 
 | `POST /programmes/:id/enrollments`                            | `field_officer`                                       | enrolls somebody, and answers with their code for the agent                   |
 | `GET /programmes/:id/beneficiaries`, `GET /beneficiaries/:id` | field, verifying, programme, risk and audit staff     | states and reasons, no personal data                                          |
 | `POST /beneficiaries/:id/decisions`                           | by decision, see `DECIDERS`                           | hold, release, reject, withdraw, approve, graduate                            |
+| `GET /beneficiaries/:id/duplicates`                           | verifying, programme, risk and audit staff            | who may be the same person, why, and how alike                                |
 | `PUT /programmes/:id/checks`                                  | `programme_manager`                                   | how many in a hundred are called back, and how alike names have to be         |
 | `GET /programmes/:id/verifications`                           | `verifier`                                            | whom they may verify now                                                      |
 | `POST /beneficiaries/:id/verify`                              | `verifier`                                            | verifies somebody, or sets them aside with the reasons                        |
@@ -59,10 +60,28 @@ All but the payees and contacts can be reached through the gateway, under `/api`
 | `standard`  | yes           | 10%         | 85             |
 | `emergency` | no            | 5%          | 80             |
 
+## Duplicates (KYB-5)
+
+After each enrollment and each new payout number, `src/duplicates.ts` has `vault-svc` look who is here already, in any programme of the country. Here are only candidates and scores.
+
+| Found                                                               | What happens | Reason                  |
+| ------------------------------------------------------------------- | ------------ | ----------------------- |
+| the same ID number                                                  | `flagged`    | `same_national_id`      |
+| a similar name and birth date, 90 or more of 100                    | `flagged`    | `likely_duplicate`      |
+| the same, 75 to 89                                                  | `on_hold`    | `possible_duplicate`    |
+| more alike than can be looked at                                    | `on_hold`    | `too_many_alike`        |
+| one or two others with the same payout number                       | `on_hold`    | `number_shared`         |
+| three or more others with it                                        | `flagged`    | `number_shared_by_many` |
+| an agent who registered numbers for more than 60 people in 24 hours | `flagged`    | `agent_unusually_busy`  |
+
+- **A person decides.** Nobody is merged or rejected for a score. Only the newcomer is set aside; whoever was here first goes on being paid, and the pair shows for both.
+- **No answer is not a no.** If `vault-svc` is down, the check is tried again every few seconds, and until it is done they are neither verified nor released (`duplicates_not_checked`).
+- **Whoever was already past verification** when this came, and the seed's people, were not looked at.
+
 - **Only the seed makes approved beneficiaries without all this.** It writes to the database directly, is not part of the service's build, and refuses to run in production.
 - **A cycle pays** those who are `approved` or `active` and have a payout number in use, at the moment it is asked. `payout-svc` keeps its own copy in the batch. Whoever is approved later can be in another batch of the same cycle.
 - **Amounts** are in whole units of the country's own money.
 - **Ids come from the caller**, so a repeat makes nothing twice: 201 the first time, then 200; another programme or cycle under the same id is a 409.
 - **The ledger may be down** when a programme is made. It is `ready: false` until its accounts are open, which is tried every few seconds.
 
-The code: `src/programmes.ts` programmes and cycles, `src/places.ts` areas and census, `src/enrollment.ts` enrollment and decisions, `src/agents.ts` agents and payout numbers, `src/verification.ts` verification and back-checks, `src/checks.ts` the ID register and the rails, `src/beneficiaries.ts` whom a cycle pays, `src/vault.ts` and `src/ledger.ts` the calls to other services, `seed/` the demo's data.
+The code: `src/programmes.ts` programmes and cycles, `src/places.ts` areas and census, `src/enrollment.ts` enrollment and decisions, `src/agents.ts` agents and payout numbers, `src/verification.ts` verification and back-checks, `src/duplicates.ts` who is here already, `src/checks.ts` the ID register and the rails, `src/beneficiaries.ts` whom a cycle pays, `src/vault.ts` and `src/ledger.ts` the calls to other services, `seed/` the demo's data.

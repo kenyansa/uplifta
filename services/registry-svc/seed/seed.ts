@@ -71,8 +71,8 @@ async function addPerson(
   await withTransaction(pool, async (client) => {
     await client.query(
       `INSERT INTO beneficiaries (id, programme_id, country, status, language,
-         full_name_token, national_id_token, date_of_birth_token)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         full_name_token, national_id_token, date_of_birth_token, duplicates_checked_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())`,
       [
         person.id,
         programmeId,
@@ -87,8 +87,8 @@ async function addPerson(
     const instrumentId = seedId(`instrument:${person.id}`);
     await client.query(
       `INSERT INTO payout_instruments
-         (id, beneficiary_id, country, rail, number_token, agent_id)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+         (id, beneficiary_id, country, rail, number_token, agent_id, sharing_checked_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now())`,
       [instrumentId, person.id, country, person.rail, phone, person.agentId],
     );
     await recordAudit(client, {

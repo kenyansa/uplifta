@@ -6,6 +6,7 @@ import { authenticatorFor, runService, serviceConfig, serviceTokens } from "@upl
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { httpAccountNames, httpIdRegistry } from "./checks.ts";
+import { checkWaiting } from "./duplicates.ts";
 import { httpLedger } from "./ledger.ts";
 import { openAccounts } from "./programmes.ts";
 import { httpVault } from "./vault.ts";
@@ -67,10 +68,13 @@ export async function start(telemetry: Telemetry): Promise<void> {
           await openAccounts(pool, ledger, logger).catch((error: unknown) => {
             logger.error({ err: error }, "could not look for programmes without accounts");
           });
+          await checkWaiting({ pool, vault }, logger).catch((error: unknown) => {
+            logger.error({ err: error }, "could not look for people without a duplicate check");
+          });
           await sleep(EVERY_MS, undefined, { signal: stopping.signal }).catch(() => undefined);
         }
       })();
-      onShutdown("ledger accounts", async () => {
+      onShutdown("ledger accounts and duplicate checks", async () => {
         stopping.abort();
         await opening;
       });

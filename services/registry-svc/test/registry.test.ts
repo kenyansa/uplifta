@@ -46,6 +46,8 @@ const vault = {
     return Promise.resolve(values.map(({ kind }) => token(kind)));
   },
   compare: () => Promise.resolve(100),
+  equal: () => Promise.resolve([]),
+  similar: () => Promise.resolve({ similar: [], complete: true }),
 };
 /** Whom the seed made known to the ID registers. */
 const register = { kept: new Set<string>() };
@@ -80,7 +82,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await pool.query(
-    `TRUNCATE back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+    `TRUNCATE duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
               programme_areas, programme_cycles, programmes, outbox`,
   );
   ledger.down = false;

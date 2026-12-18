@@ -14,9 +14,23 @@ export interface Vault {
   ): Promise<string[]>;
   /** How alike a value is to the one behind a token, from 0 to 100. Nothing is read. */
   compare(token: string, value: string): Promise<number>;
+  /** The other tokens of the same phone, account or ID number. */
+  equal(token: string): Promise<string[]>;
+  /**
+   * Who may be the same person as somebody, by their name's token: of those in
+   * `near`, and of everybody in the country. Not complete if there are too many.
+   */
+  similar(
+    nameToken: string,
+    near: readonly string[],
+  ): Promise<{ similar: { token: string; score: number }[]; complete: boolean }>;
 }
 
 const answer = z.object({ tokens: z.array(z.object({ kind: z.string(), token: z.string() })) });
+const similarPeople = z.object({
+  similar: z.array(z.object({ name_token: z.string(), score: z.number().int().min(0).max(100) })),
+  complete: z.boolean(),
+});
 const problem = z.object({ code: z.string() });
 
 export function httpVault(options: {
@@ -39,6 +53,7 @@ export function httpVault(options: {
     const code = problem.safeParse(body).data?.code ?? "unknown";
     const message = `vault-svc refused: ${code}`;
     if (code === "invalid_value") throw new HttpProblem(400, code, message);
+    if (code === "too_many_questions") throw new HttpProblem(503, "vault_busy", message);
     if (code === "request_id_reused") throw new HttpProblem(409, "id_conflict", message);
     throw new Error(message);
   }
@@ -54,6 +69,19 @@ export function httpVault(options: {
     async compare(stored, value) {
       const body = await post(`/tokens/${stored}/compare`, { value });
       return z.object({ score: z.number().int().min(0).max(100) }).parse(body).score;
+    },
+    async equal(stored) {
+      const body = await post(`/tokens/${stored}/equal`, {});
+      return z.object({ tokens: z.array(z.string()) }).parse(body).tokens;
+    },
+    async similar(nameToken, near) {
+      const found = similarPeople.parse(
+        await post("/people/similar", { name_token: nameToken, near }),
+      );
+      return {
+        similar: found.similar.map((each) => ({ token: each.name_token, score: each.score })),
+        complete: found.complete,
+      };
     },
   };
 }

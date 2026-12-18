@@ -27,6 +27,15 @@ function standInVault() {
   const values = new Map<string, string>();
   /** What comparing with this value gives, where a test says so. */
   const scores = new Map<string, number>();
+  const looks = {
+    /** Whether it looks for duplicates at all; undefined is no answer. */
+    looks: false as boolean | undefined,
+    /** How alike anybody is to whoever has this name. */
+    alike: new Map<string, number>(),
+    complete: true,
+    /** Whom it was told of as neighbours, each time. */
+    near: [] as string[][],
+  };
   const vault: Vault = {
     tokenise(requestId, _country, given) {
       const before = requests.get(requestId);
@@ -48,8 +57,34 @@ function standInVault() {
     },
     compare: (token, value) =>
       Promise.resolve(scores.get(value) ?? (values.get(token) === value ? 100 : 40)),
+    equal: (token) =>
+      looking(() => {
+        const kind = token.slice(0, token.lastIndexOf("_"));
+        return [...values.keys()].filter(
+          (other) =>
+            other !== token && other.startsWith(kind) && values.get(other) === values.get(token),
+        );
+      }, []),
+    similar: (token, near) =>
+      looking(
+        () => {
+          looks.near.push([...near]);
+          return {
+            similar: [...values].flatMap(([other, value]) => {
+              const score = looks.alike.get(value);
+              return other === token || score === undefined ? [] : [{ token: other, score }];
+            }),
+            complete: looks.complete,
+          };
+        },
+        { similar: [], complete: true },
+      ),
   };
-  return { vault, values, scores };
+  function looking<T>(found: () => T, nothing: T): Promise<T> {
+    if (looks.looks === undefined) return Promise.reject(new Error("no answer"));
+    return Promise.resolve(looks.looks ? found() : nothing);
+  }
+  return { vault, values, scores, looks };
 }
 
 export interface Who {
@@ -60,6 +95,8 @@ export interface Who {
 }
 export interface Answer {
   code?: string;
+  looked: boolean;
+  duplicates: { beneficiary_id: string; why: string; score: number | null; status: string }[];
   verified_by: string | null;
   back_checks: { back_check_id: string; version: number; why: string; beneficiary_id: string }[];
   attempts: number;
@@ -86,24 +123,29 @@ export async function startHarness() {
   await migrate({ url, sets: migrationSets });
   const pool = createPool({ url, applicationName: "registry-test", max: 10 });
   const lines: string[] = [];
-  const { vault, values, scores } = standInVault();
+  const { vault, values, scores, looks } = standInVault();
   /** What the others say; null is nobody, and undefined is no answer. */
-  const world = {
-    person: { fullName: NAME, dateOfBirth: "1987-06-05" } as
-      Awaited<ReturnType<IdRegistry["find"]>> | undefined,
-    account: { account: "found", name: NAME } as
-      Awaited<ReturnType<AccountNames["find"]>> | undefined,
+  const others: {
+    person: Awaited<ReturnType<IdRegistry["find"]>> | undefined;
+    account: Awaited<ReturnType<AccountNames["find"]>> | undefined;
+    inSample: boolean;
+    percents: number[];
+  } = {
+    person: { fullName: NAME, dateOfBirth: "1987-06-05" },
+    account: { account: "found", name: NAME },
     inSample: false,
-    percents: [] as number[],
+    percents: [],
   };
+  const world = Object.assign(looks, others);
   const told = <T>(answer: T | undefined): Promise<T> =>
     answer === undefined ? Promise.reject(new Error("no answer")) : Promise.resolve(answer);
+  const logger = createLogger({
+    service: "registry-svc",
+    destination: { write: (line: string) => lines.push(line) },
+  });
   const app = buildApp({
     version: "test",
-    logger: createLogger({
-      service: "registry-svc",
-      destination: { write: (line: string) => lines.push(line) },
-    }),
+    logger,
     pool,
     vault,
     idRegistry: { find: () => told(world.person) },
@@ -245,6 +287,8 @@ export async function startHarness() {
 
   return {
     app,
+    logger,
+    stores: { pool, vault },
     world,
     scores,
     callBack,
@@ -268,7 +312,7 @@ export async function startHarness() {
     decide,
     async clear() {
       await pool.query(
-        `TRUNCATE back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+        `TRUNCATE duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
                   programme_areas, programme_cycles, programmes, outbox`,
       );
       lines.length = 0;
@@ -278,6 +322,10 @@ export async function startHarness() {
       world.account = { account: "found", name: NAME };
       world.inSample = false;
       world.percents.length = 0;
+      world.looks = false;
+      world.alike.clear();
+      world.complete = true;
+      world.near.length = 0;
     },
     async close() {
       await app.close();

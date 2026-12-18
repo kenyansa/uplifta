@@ -6,6 +6,8 @@ import { canonicalJson, recordAudit } from "@uplifta/audit-client";
 import { RAILS, type PayoutCountry, type Rail } from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { HttpProblem } from "@uplifta/service";
+import type { Logger } from "@uplifta/logger";
+import { checkNumber, tryNow } from "./duplicates.ts";
 import type { AccountNames } from "./checks.ts";
 import { beneficiaryById, requireVersion, setAside, type Beneficiary } from "./lifecycle.ts";
 import { programmeById, type Actor } from "./programmes.ts";
@@ -193,6 +195,7 @@ export interface Registering {
   pool: Pool;
   vault: Vault;
   accountNames: AccountNames;
+  logger: Logger;
 }
 
 /** Asks the rail whose number it is, and the vault whether that is them (EGR-5). */
@@ -229,7 +232,7 @@ export async function registerNumber(
   registration: Registration,
   signature: string,
 ): Promise<{ instrument: Instrument; beneficiary: Beneficiary; created: boolean }> {
-  const { pool, vault } = stores;
+  const { pool, vault, logger } = stores;
   const agent = await requireAgent(pool, registration, signature);
   const { registration_id: id, rail, number, bank_code: bankCode = null } = registration;
   const { rows } = await pool.query<{ id: string }>(
@@ -262,7 +265,7 @@ export async function registerNumber(
           name === "number_changed" ? "beneficiary.number_changed" : "beneficiary.held_by_check",
       },
     );
-  return withTransaction(pool, async (client) => {
+  const done = await withTransaction(pool, async (client) => {
     const person = await beneficiaryById(client, found.id, true);
     // Suspended a moment ago counts too.
     const { rows: still } = await client.query(
@@ -332,4 +335,6 @@ export async function registerNumber(
     if (doubt !== undefined) beneficiary = await hold(client, beneficiary, doubt);
     return { instrument, beneficiary, created: true };
   });
+  await tryNow(checkNumber(stores, id), logger);
+  return { ...done, beneficiary: await beneficiaryById(pool, found.id) };
 }

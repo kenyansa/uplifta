@@ -264,6 +264,11 @@ it("is open to these roles only", async () => {
     ["GET", `/programmes/${id}/verifications`, ["verifier"]],
     ["POST", `/beneficiaries/${id}/verify`, ["verifier"]],
     ["GET", `/programmes/${id}/back-checks`, ["verifier", "risk_analyst"]],
+    [
+      "GET",
+      `/beneficiaries/${id}/duplicates`,
+      ["verifier", "programme_manager", "risk_analyst", "auditor"],
+    ],
     ["POST", `/back-checks/${id}/results`, ["verifier", "risk_analyst"]],
     ["PUT", `/programmes/${id}/checks`, ["programme_manager"]],
   ];

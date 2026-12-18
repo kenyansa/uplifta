@@ -15,6 +15,7 @@ import {
   type Agent,
   type Registering,
 } from "./agents.ts";
+import { duplicatesOf, requireLookedFor } from "./duplicates.ts";
 import { DECISIONS, decide, enroll, type Decision } from "./enrollment.ts";
 import {
   STATUSES,
@@ -42,6 +43,8 @@ const FIELD: Access = { users: ["field_officer"] };
 const READ: Access = {
   users: ["field_officer", "verifier", "programme_manager", "risk_analyst", "auditor"],
 };
+/** Not for those who enroll: it would show them what is noticed. */
+const REVIEW: Access = { users: ["verifier", "programme_manager", "risk_analyst", "auditor"] };
 const AGENTS: Access = { users: ["admin", "programme_manager", "risk_analyst", "auditor"] };
 
 const DECIDERS: Record<Decision, readonly Role[]> = {
@@ -376,6 +379,55 @@ export function kybRoutes(app: App, stores: Registering & Verifying): void {
                 name_check: number.nameCheck,
                 name_score: number.nameScore,
               },
+      };
+    },
+  );
+
+  app.get(
+    "/beneficiaries/:id/duplicates",
+    {
+      config: { access: REVIEW },
+      schema: {
+        params: byId,
+        response: {
+          200: z.object({
+            /** False until it was looked for; until then nobody can verify them. */
+            looked: z.boolean(),
+            duplicates: z.array(
+              z.object({
+                /** Maybe in another programme, which the caller may not be allowed to open. */
+                beneficiary_id: z.string(),
+                programme_id: z.string(),
+                status,
+                why: z.enum(["same_national_id", "same_number", "similar"]),
+                score: z.number().int().nullable(),
+                found_at: z.string(),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, await beneficiaryById(pool, id));
+      const looked = await requireLookedFor(pool, id).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof HttpProblem) return false;
+          throw error;
+        },
+      );
+      return {
+        looked,
+        duplicates: (await duplicatesOf(pool, id)).map((found) => ({
+          beneficiary_id: found.id,
+          programme_id: found.programmeId,
+          status: found.status,
+          why: found.why,
+          score: found.score,
+          found_at: found.foundAt.toISOString(),
+        })),
       };
     },
   );
