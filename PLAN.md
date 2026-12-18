@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 3.3 (0.10 still waits for Airtel)
+**Next step:** 3.5 (0.10 still waits for Airtel)
 
 ---
 
@@ -244,15 +244,17 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** an enroller can't verify their own record; a name mismatch below threshold holds the beneficiary; sample rate is configurable per programme.
 - **Notes:** Proven live through the gateway, with real sign-ins: one person was verified, another was held because their phone was in a relative's name (score 83), called by a risk analyst, released and verified. Nothing about them was in the logs or the databases, and the audit chain was unbroken. **The registry reads no names:** `vault-svc` compares them and gives back a score, and the verifier types the ID number again from the card. Names have to be 85 alike (80 in an emergency), and 10% are called back (5%): first choices, set per programme. Whoever a rule set aside is called before anybody releases them. Safaricom and Vodacom do not say whose number it is, and the name on a sandbox's test number is nobody's, so those pass without this check. Of 15 planted bugs, two were caught only after correcting a test. The live check also found that a refused agent was told "service unavailable". For 3.3: `nameScore` in `vault-svc` can score names there. For 3.8: staff cannot reveal a phone number through the gateway yet, so a caller has no way to look it up.
 
-### ☐ 3.3 Deduplication
+### ☑ 3.3 Deduplication
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** exact match via blind index (national ID, phone); fuzzy candidates by place and by keyed lookups in `vault-svc` (D30, ADR-0009), scored with Jaro-Winkler/Levenshtein on normalised names, date-of-birth window and neighbouring H3 cells; thresholds → auto-flag / human review; shared phone or agent counts.
 - **Prove:** a test set with known duplicates (name order swapped, spelling variants, same phone) is caught; a precision/recall report is printed.
+- **Notes:** How it works: ADR-0009 and the READMEs of `vault-svc` and `registry-svc`. The owner chose place plus keyed lookups in the vault over `pg_trgm` (D30). On 240 planted duplicates among 1,000 made-up people, half of them elsewhere: 94.2% found, 90.8% of those named are right, and 99.6% of those scored 90 or more. Swapped and misspelled names, a missing middle name and wrong birth dates are all found; 14 of 40 with both names mistyped are not, because they live elsewhere. Real people will differ. Proven live: somebody enrolled again 600 km away, with another ID and spelling, was flagged at 98, and no database or log held their data. The thresholds (90 and 75, three others on one number, 60 people per agent and day) are first choices. Two planted bugs showed weak privacy tests, now corrected. People past verification before this, and the seed's, were not looked at.
 
-### ☐ 3.4 Eligibility rules
+### ☑ 3.4 Eligibility rules
 - **Read:** `docs/spec/09-beneficiaries.md`
 - **Build:** versioned JSON rule sets per programme; evaluator that stores which rules passed and the version.
 - **Prove:** changing the rule set creates a new version and doesn't change past decisions; explanations show in the API.
+- **Notes:** How it works: `services/registry-svc/README.md`. A programme manager runs the decisions, a page at a time; nothing runs them by itself. A rule that does not hold is `accepted` if a person had looked into that very doubt and released them: a first choice, so that not being counted means a closer look and not a refusal (KYB-1). Proven live up to `approved`. The precomputed poverty score of §19 is not a fact yet: nothing supplies one. Nothing moves `approved` to `active` after the first payment yet.
 
 ### ☐ 3.5 Fraud and insider-risk signals
 - **Read:** `docs/spec/09-beneficiaries.md`
@@ -389,3 +391,5 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-18 | Milestone | First demo, from a gift of £50 to 30 paid beneficiaries, recorded by `npm run demo`. Phase 2 is done; all tests pass. |
 | 2026-12-18 | 3.1 | Census, consent, enrollment and the lifecycle. Payout numbers come only from independent agents, who sign them; no member of staff can. |
 | 2026-12-18 | 3.2 | Verification against a simulated ID register and the rail's own name, by somebody other than the enroller; independent calls to a random share and to everybody in doubt. |
+| 2026-12-18 | 3.3 | Duplicates are found by ID, by number, around them and across the country, with names compared only inside the vault. A person decides. |
+| 2026-12-18 | 3.4 | Eligibility rules as data, in versions that cannot be changed. Each decision says which rules held, and with which version. |
