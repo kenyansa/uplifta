@@ -279,9 +279,14 @@ export function createKafkaConsumer<D extends EventDefinition>(
       const messages = stream;
       loop = (async () => {
         for await (const message of messages) {
-          if (stopping) break;
+          // Leaving the loop would tear the stream down under `stop`, which then
+          // fails and leaves connections open. What was fetched already is let
+          // go by, uncommitted, so that it is delivered again.
+          if (stopping) continue;
           inFlight = handle(message);
-          await inFlight;
+          await inFlight.catch((error: unknown) => {
+            if (!isStopping()) throw error;
+          });
         }
       })().catch((error: unknown) => {
         if (stopping) return;

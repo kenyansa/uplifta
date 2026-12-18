@@ -186,6 +186,43 @@ describe("Kafka consumer", () => {
     },
   );
 
+  it("stops cleanly with more messages waiting, and the next consumer gets them", async () => {
+    for (let round = 0; round < 5; round++) {
+      const { topic, consumer } = await setup();
+      const list = Array.from({ length: 30 }, (_, i) =>
+        makeEvent(`k-wait-${String(round)}-${String(i)}`),
+      );
+      await publisher.current?.publish(list.map((e) => message(topic, e)));
+      let began!: () => void;
+      const first = new Promise<void>((resolve) => (began = resolve));
+      const seen = new Set<string | undefined>();
+      const kafka = createKafkaConsumer({
+        consumer,
+        brokers,
+        topics: [topic],
+        pool,
+        registry: auditEvents,
+        sessionTimeoutMs: 6000,
+        onResult: ({ eventId }) => seen.add(eventId),
+        handler: async (client, event) => {
+          began();
+          await applyEffect(client, event);
+        },
+      });
+      await kafka.start();
+      await first;
+      await expect(kafka.stop()).resolves.toBeUndefined();
+
+      // The topic has several partitions, so the last one sent need not come last.
+      expect(seen.size).toBeLessThan(list.length);
+      await consumeUntil({ topic, consumer }, (results) => {
+        for (const { eventId } of results) seen.add(eventId);
+        return seen.size === list.length;
+      });
+      for (const e of list) expect(await effectCount(pool, e.aggregate_id)).toBe(1);
+    }
+  });
+
   it("retries a failing handler, then dead-letters it and moves on", async () => {
     const { topic, consumer, dlq } = await setup();
     const bad = makeEvent("k-dlq-bad");
