@@ -289,6 +289,81 @@ export const ROUTES: readonly ProxyRoute[] = [
   },
   {
     method: "POST",
+    path: "/api/programmes/:id/announce",
+    service: "registry-svc",
+    upstream: "/programmes/:id/announce",
+  },
+  {
+    method: "POST",
+    path: "/api/programmes/:id/areas",
+    service: "registry-svc",
+    upstream: "/programmes/:id/areas",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id/areas",
+    service: "registry-svc",
+    upstream: "/programmes/:id/areas",
+  },
+  {
+    method: "POST",
+    path: "/api/programmes/:id/households",
+    service: "registry-svc",
+    upstream: "/programmes/:id/households",
+  },
+  {
+    method: "POST",
+    path: "/api/programmes/:id/enrollments",
+    service: "registry-svc",
+    upstream: "/programmes/:id/enrollments",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id/beneficiaries",
+    service: "registry-svc",
+    upstream: "/programmes/:id/beneficiaries",
+  },
+  {
+    method: "GET",
+    path: "/api/beneficiaries/:id",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id",
+  },
+  {
+    method: "POST",
+    path: "/api/beneficiaries/:id/decisions",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id/decisions",
+  },
+  {
+    method: "POST",
+    path: "/api/agents",
+    service: "registry-svc",
+    upstream: "/agents",
+  },
+  {
+    method: "GET",
+    path: "/api/agents",
+    service: "registry-svc",
+    upstream: "/agents",
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/decisions",
+    service: "registry-svc",
+    upstream: "/agents/:id/decisions",
+  },
+  {
+    // From an independent agent, who is no user of ours: registry-svc checks
+    // the signature, and recognises repeats by the registration's id.
+    method: "POST",
+    path: "/api/payout-numbers",
+    service: "registry-svc",
+    upstream: "/payout-numbers",
+    webhook: ["x-uplifta-agent-signature"],
+  },
+  {
+    method: "POST",
     path: "/api/payout-batches",
     service: "payout-svc",
     upstream: "/batches",
