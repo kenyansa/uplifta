@@ -24,7 +24,7 @@ import {
   type Programme,
   type Template,
 } from "./programmes.ts";
-import type { AccountNames, IdRegistry } from "./checks.ts";
+import type { AccountNames, IdRegistry, SimSwaps } from "./checks.ts";
 import type { Vault } from "./vault.ts";
 
 export interface Dependencies {
@@ -35,6 +35,7 @@ export interface Dependencies {
   vault: Vault;
   idRegistry: IdRegistry;
   accountNames: AccountNames;
+  simSwaps: SimSwaps;
   sampled?: (percent: number) => boolean;
   authenticate: Authenticate;
 }

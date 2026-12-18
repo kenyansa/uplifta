@@ -20,6 +20,11 @@ export interface AccountNames {
   }): Promise<{ account: "found"; name: string } | { account: "not_found" | "not_supported" }>;
 }
 
+export interface SimSwaps {
+  /** When the carrier last gave this phone another SIM card. Throws if it cannot say. */
+  find(rail: Rail, phone: string): Promise<Date | null>;
+}
+
 interface Peer {
   baseUrl: string;
   token: () => Promise<string>;
@@ -91,5 +96,19 @@ export function httpAccountNames(peer: Peer): AccountNames {
           : { rail, account: number.replace(/[\s-]/g, "").toUpperCase(), bank_code: bankCode },
         accountAnswer,
       ),
+  };
+}
+
+export function httpSimSwaps(peer: Peer): SimSwaps {
+  return {
+    async find(rail, phone) {
+      const { swapped_at: at } = await ask(
+        peer,
+        "/sim-swaps/lookups",
+        { phone: international(phone, RAILS[rail].country) },
+        z.object({ swapped_at: z.iso.datetime().nullable() }),
+      );
+      return at === null ? null : new Date(at);
+    },
   };
 }

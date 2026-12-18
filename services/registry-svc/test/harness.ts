@@ -11,7 +11,7 @@ import { inject } from "vitest";
 import { signedText, type Registration } from "../src/agents.ts";
 import { buildApp } from "../src/app.ts";
 import { migrationSets } from "../src/server.ts";
-import type { AccountNames, IdRegistry } from "../src/checks.ts";
+import type { AccountNames, IdRegistry, SimSwaps } from "../src/checks.ts";
 import type { Vault } from "../src/vault.ts";
 
 /** In Siaya, and some 30 kilometres from there. */
@@ -65,6 +65,11 @@ function standInVault() {
             other !== token && other.startsWith(kind) && values.get(other) === values.get(token),
         );
       }, []),
+    samePlace: (token, among) =>
+      looking(
+        () => among.filter((other) => other !== token && values.get(other) === values.get(token)),
+        [],
+      ),
     similar: (token, near) =>
       looking(
         () => {
@@ -137,11 +142,13 @@ export async function startHarness() {
     person: Awaited<ReturnType<IdRegistry["find"]>> | undefined;
     account: Awaited<ReturnType<AccountNames["find"]>> | undefined;
     inSample: boolean;
+    simSwap: Awaited<ReturnType<SimSwaps["find"]>> | undefined;
     percents: number[];
   } = {
     person: { fullName: NAME, dateOfBirth: "1987-06-05" },
     account: { account: "found", name: NAME },
     inSample: false,
+    simSwap: null,
     percents: [],
   };
   const world = Object.assign(looks, others);
@@ -158,6 +165,7 @@ export async function startHarness() {
     vault,
     idRegistry: { find: () => told(world.person) },
     accountNames: { find: () => told(world.account) },
+    simSwaps: { find: () => told(world.simSwap) },
     sampled: (percent) => {
       world.percents.push(percent);
       return world.inSample;
@@ -329,6 +337,7 @@ export async function startHarness() {
       world.person = { fullName: NAME, dateOfBirth: "1987-06-05" };
       world.account = { account: "found", name: NAME };
       world.inSample = false;
+      world.simSwap = null;
       world.percents.length = 0;
       world.looks = false;
       world.alike.clear();

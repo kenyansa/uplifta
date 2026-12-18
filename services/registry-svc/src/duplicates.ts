@@ -1,8 +1,16 @@
 // Is somebody here already (§9.2 KYB-5)? vault-svc looks, because only it can
 // read names; here are candidates and scores. A person decides, and nobody is
 // ever merged.
+import {
+  BeneficiaryEnrolledV1,
+  PayoutNumberRegisteredV1,
+  createEvent,
+  type PayoutCountry,
+} from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
+import { eventTraceId } from "@uplifta/logger";
+import { enqueueAll, prepare } from "@uplifta/outbox";
 import { HttpProblem } from "@uplifta/service";
 import { gridDisk } from "h3-js";
 import { beneficiaryById, setAside, type Beneficiary, type Held } from "./lifecycle.ts";
@@ -74,13 +82,20 @@ async function keep(
  */
 export async function checkPerson({ pool, vault }: Stores, id: string): Promise<void> {
   const { rows } = await pool.query<{
-    country: string;
+    country: PayoutCountry;
     cell: string;
     name: string;
     nationalId: string;
+    place: string;
+    officer: string;
+    enrolledAt: Date;
+    outside: boolean;
   }>(
     `SELECT country, enrolled_cell AS cell, full_name_token AS name,
-            national_id_token AS "nationalId"
+            national_id_token AS "nationalId", enrolled_location_token AS place,
+            enrolled_by AS officer, enrolled_at AS "enrolledAt",
+            EXISTS (SELECT FROM review_reasons r WHERE r.beneficiary_id = beneficiaries.id
+                       AND r.reason = 'outside_target_area') AS outside
        FROM beneficiaries
       WHERE id = $1 AND enrolled_at IS NOT NULL AND duplicates_checked_at IS NULL`,
     [id],
@@ -102,6 +117,7 @@ export async function checkPerson({ pool, vault }: Stores, id: string): Promise<
     for (const { token, score } of found.similar) scores.set(token, score);
     complete &&= found.complete;
   }
+  const samePoint = await atSamePoint({ pool, vault }, id, seen);
   await withTransaction(pool, async (client) => {
     const person = await beneficiaryById(client, id, true);
     const { rowCount } = await client.query(
@@ -133,15 +149,66 @@ export async function checkPerson({ pool, vault }: Stores, id: string): Promise<
         ? { to: "flagged", name: "likely_duplicate", subject }
         : { to: "on_hold", name: "possible_duplicate", subject };
     });
+    await enqueueAll(client, [
+      prepare(
+        BeneficiaryEnrolledV1,
+        createEvent(BeneficiaryEnrolledV1, {
+          producer: "registry-svc",
+          trace_id: eventTraceId(),
+          aggregate_id: id,
+          aggregate_version: person.version,
+          payload: {
+            beneficiary_id: id,
+            programme_id: person.programmeId,
+            country: seen.country,
+            officer_id: seen.officer,
+            enrolled_at: seen.enrolledAt.toISOString(),
+            outside_area: seen.outside,
+            same_point: samePoint,
+          },
+        }),
+      ),
+    ]);
     if (!complete) doubts.push({ to: "on_hold", name: "too_many_alike", subject: "" });
     await keep(client, person, candidates, doubts);
   });
 }
 
+/** Whom the same officer enrolled at exactly this point. Homes have a place each (§9.4). */
+async function atSamePoint(
+  { pool, vault }: Stores,
+  id: string,
+  { officer, cell, place }: { officer: string; cell: string; place: string },
+): Promise<string[]> {
+  const { rows } = await pool.query<{ id: string; place: string }>(
+    `SELECT id, enrolled_location_token AS place FROM beneficiaries
+      WHERE enrolled_by = $1 AND enrolled_cell = $2 AND id <> $3
+      ORDER BY enrolled_at DESC LIMIT 500`,
+    [officer, cell, id],
+  );
+  if (rows.length === 0) return [];
+  const same = new Set(
+    await vault.samePlace(
+      place,
+      rows.map((row) => row.place),
+    ),
+  );
+  return rows.filter((row) => same.has(row.place)).map((row) => row.id);
+}
+
 /** Looks who else is or was paid on a number, and how much its agent does. */
 export async function checkNumber({ pool, vault }: Stores, instrumentId: string): Promise<void> {
-  const { rows } = await pool.query<{ person: string; token: string }>(
-    `SELECT beneficiary_id AS person, number_token AS token FROM payout_instruments
+  const { rows } = await pool.query<{
+    person: string;
+    token: string;
+    agent: string;
+    nameScore: number | null;
+    simSwappedAt: Date | null;
+    createdAt: Date;
+  }>(
+    `SELECT beneficiary_id AS person, number_token AS token, agent_id AS agent,
+            name_score AS "nameScore", sim_swapped_at AS "simSwappedAt", created_at AS "createdAt"
+       FROM payout_instruments
       WHERE id = $1 AND sharing_checked_at IS NULL`,
     [instrumentId],
   );
@@ -176,6 +243,28 @@ export async function checkNumber({ pool, vault }: Stores, instrumentId: string)
       why: "same_number",
       score: null,
     }));
+    await enqueueAll(client, [
+      prepare(
+        PayoutNumberRegisteredV1,
+        createEvent(PayoutNumberRegisteredV1, {
+          producer: "registry-svc",
+          trace_id: eventTraceId(),
+          aggregate_id: person.id,
+          aggregate_version: person.version,
+          payload: {
+            instrument_id: instrumentId,
+            beneficiary_id: person.id,
+            programme_id: person.programmeId,
+            country: person.country,
+            agent_id: seen.agent,
+            registered_at: seen.createdAt.toISOString(),
+            name_score: seen.nameScore,
+            sim_swapped_at: seen.simSwappedAt?.toISOString() ?? null,
+            shared_with: candidates.map(({ id }) => id).slice(0, 500),
+          },
+        }),
+      ),
+    ]);
     const doubts: Doubt[] = [];
     if (candidates.length >= MOST_PER_NUMBER) {
       doubts.push({ to: "flagged", name: "number_shared_by_many", subject: instrumentId });

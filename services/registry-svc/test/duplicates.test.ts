@@ -212,6 +212,53 @@ describe("without vault-svc's answer", () => {
   });
 });
 
+describe("what risk-svc is told (§9.4)", () => {
+  const told = async (type: string) => {
+    const { rows } = await h.pool.query<{ payload: Record<string, unknown> }>(
+      `SELECT payload->'payload' AS payload FROM outbox WHERE payload->>'type' = $1 ORDER BY seq`,
+      [type],
+    );
+    return rows.map(({ payload }) => payload);
+  };
+
+  it("is who enrolled them, when, and whom else at that very point", async () => {
+    const programme = await h.programme({ template: "emergency" });
+    const first = await enroll({}, programme);
+    const beside = await enroll({ gps: away(1) }, programme);
+    const second = await enroll({}, programme);
+    await checkWaiting(h.stores, h.logger);
+    const events = await told("registry.beneficiary_enrolled");
+    expect(events.map((each) => [each["beneficiary_id"], each["same_point"]])).toEqual([
+      [first.id, []],
+      [beside.id, []],
+      [second.id, [first.id]],
+    ]);
+    expect(events[0]).toMatchObject({ officer_id: h.officer.role, outside_area: false });
+    expect(JSON.stringify(events)).not.toMatch(/34\.2|tok_/);
+  });
+
+  it("is each number's agent, score, SIM swap and others on it", async () => {
+    const programme = await h.programme({ template: "emergency" });
+    const key = await h.agent();
+    const [one, two] = [await enroll({}, programme), await enroll({}, programme)];
+    h.world.simSwap = new Date("2026-12-17T08:00:00Z");
+    await h.register(key, h.registration(one.code));
+    // A carrier that does not answer stops nobody.
+    h.world.simSwap = undefined;
+    expect((await h.register(key, h.registration(two.code))).http).toBe(201);
+    expect(await told("registry.payout_number_registered")).toMatchObject([
+      {
+        beneficiary_id: one.id,
+        agent_id: "agent-ke-1",
+        name_score: 100,
+        sim_swapped_at: "2026-12-17T08:00:00.000Z",
+        shared_with: [],
+      },
+      { beneficiary_id: two.id, sim_swapped_at: null, shared_with: [one.id] },
+    ]);
+  });
+});
+
 it("keeps and tells no personal data about a pair", async () => {
   const first = await enroll({ full_name: "Achieng Odhiambo" });
   h.world.alike.set("Achieng Odhiambo", 95);

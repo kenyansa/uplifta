@@ -8,7 +8,7 @@ import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { HttpProblem } from "@uplifta/service";
 import type { Logger } from "@uplifta/logger";
 import { checkNumber, tryNow } from "./duplicates.ts";
-import type { AccountNames } from "./checks.ts";
+import type { AccountNames, SimSwaps } from "./checks.ts";
 import { beneficiaryById, requireVersion, setAside, type Beneficiary } from "./lifecycle.ts";
 import { programmeById, type Actor } from "./programmes.ts";
 import type { Vault } from "./vault.ts";
@@ -195,6 +195,7 @@ export interface Registering {
   pool: Pool;
   vault: Vault;
   accountNames: AccountNames;
+  simSwaps: SimSwaps;
   logger: Logger;
 }
 
@@ -251,6 +252,14 @@ export async function registerNumber(
     number,
     bankCode,
   });
+  // A signal and no more (§9.4): nobody waits for a carrier that does not answer.
+  const simSwappedAt =
+    RAILS[rail].pays !== "phone"
+      ? null
+      : await stores.simSwaps.find(rail, number).catch((error: unknown) => {
+          logger.warn({ err: error, rail }, "the carrier did not say when the SIM was changed");
+          return null;
+        });
   const doubt = DOUBTS[nameCheck];
   const actor: Actor = { type: "system", id: `agent:${agent.id}` };
   const hold = (client: Queryable, person: Beneficiary, name: string) =>
@@ -315,9 +324,20 @@ export async function registerNumber(
     await client.query(
       `INSERT INTO payout_instruments
          (id, beneficiary_id, country, rail, number_token, bank_code, agent_id, name_check,
-          name_score)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [id, person.id, agent.country, rail, numberToken, bankCode, agent.id, nameCheck, nameScore],
+          name_score, sim_swapped_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        id,
+        person.id,
+        agent.country,
+        rail,
+        numberToken,
+        bankCode,
+        agent.id,
+        nameCheck,
+        nameScore,
+        simSwappedAt,
+      ],
     );
     const instrument = await activeInstrument(client, person.id);
     if (instrument === undefined) throw new Error("a payout number disappeared");

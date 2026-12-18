@@ -24,6 +24,8 @@ export interface Vault {
     nameToken: string,
     near: readonly string[],
   ): Promise<{ similar: { token: string; score: number }[]; complete: boolean }>;
+  /** Which of these places are exactly the same point. */
+  samePlace(locationToken: string, among: readonly string[]): Promise<string[]>;
 }
 
 const answer = z.object({ tokens: z.array(z.object({ kind: z.string(), token: z.string() })) });
@@ -72,6 +74,10 @@ export function httpVault(options: {
     },
     async equal(stored) {
       const body = await post(`/tokens/${stored}/equal`, {});
+      return z.object({ tokens: z.array(z.string()) }).parse(body).tokens;
+    },
+    async samePlace(locationToken, among) {
+      const body = await post("/places/same", { location_token: locationToken, among });
       return z.object({ tokens: z.array(z.string()) }).parse(body).tokens;
     },
     async similar(nameToken, near) {

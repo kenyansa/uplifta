@@ -149,7 +149,8 @@ describe("the census and enrollment", () => {
     const { rows } = await h.pool.query(
       `SELECT payload->>'type' AS type, payload->'payload'->>'status' AS status,
               payload->'payload'->>'previous_status' AS before, payload->>'aggregate_version' AS v
-         FROM outbox WHERE topic = 'registry.beneficiary.events' AND message_key = $1 ORDER BY seq`,
+         FROM outbox WHERE payload->>'type' = 'registry.beneficiary_changed'
+            AND message_key = $1 ORDER BY seq`,
       [id],
     );
     const type = "registry.beneficiary_changed";

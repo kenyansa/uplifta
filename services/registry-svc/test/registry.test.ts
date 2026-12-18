@@ -47,6 +47,7 @@ const vault = {
   },
   compare: () => Promise.resolve(100),
   equal: () => Promise.resolve([]),
+  samePlace: () => Promise.resolve([]),
   similar: () => Promise.resolve({ similar: [], complete: true }),
 };
 /** Whom the seed made known to the ID registers. */
@@ -73,6 +74,7 @@ beforeAll(async () => {
     vault,
     idRegistry: nobody,
     accountNames: nobody,
+    simSwaps: nobody,
     authenticate: auth.authenticatorOf("registry-svc"),
   });
 });
