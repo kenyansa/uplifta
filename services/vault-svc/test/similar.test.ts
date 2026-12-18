@@ -109,12 +109,12 @@ describe("anywhere in the country", () => {
 
   it("finds whoever was stored before there was an index, and nobody abroad", async () => {
     const before = await store();
-    await store(NAME, BORN, "MW");
+    const abroad = await store(NAME, BORN, "MW");
     const mine = await store();
     expect(await search(mine)).toEqual([]);
     expect(await indexPeople({ pool, keys })).toBe(2);
     expect(await indexPeople({ pool, keys })).toBe(0);
-    expect(await search(mine)).toEqual([{ name_token: before, score: 100 }]);
+    expect(await search(mine, [abroad])).toEqual([{ name_token: before, score: 100 }]);
   });
 
   it("finds one of two who are stored at the same moment", async () => {
@@ -134,9 +134,11 @@ describe("around somebody", () => {
     const mine = await store("Achieng Kwillfeather", BORN);
     expect(await search(mine)).toEqual([]);
     const other = await store("Achieng Quillfeather", "1957-06-05");
-    expect((await search(mine, [neighbour, stranger, other])).map((f) => f.name_token)).toContain(
-      other,
-    );
+    const found = await search(mine, [neighbour, stranger, other]);
+    expect(found.map(({ name_token }) => name_token)).toContain(other);
+    // Those who are not alike are not mentioned, not even with a low score.
+    expect(found.map(({ name_token }) => name_token)).not.toContain(stranger);
+    expect(Math.min(...found.map(({ score }) => score))).toBeGreaterThanOrEqual(75);
   });
 });
 
@@ -148,6 +150,11 @@ describe("what it gives away", () => {
     expect(kept).toHaveLength(3 * keysOf({ fullName: NAME, dateOfBirth: BORN }).length);
     expect(new Set(kept.map(({ hash }) => hash)).size).toBe(kept.length);
     expect(new Set(kept.map(({ sealed }) => sealed)).size).toBe(kept.length);
+    // Nor does any part of a hash say which rows belong together.
+    for (const part of [0, 16, 32, 48]) {
+      const parts = new Set(kept.map(({ hash }) => hash.slice(part, part + 16)));
+      expect(parts.size).toBe(kept.length);
+    }
     const { rows: requests } = await pool.query<{ request_id: string }>(
       "SELECT request_id FROM requests",
     );
