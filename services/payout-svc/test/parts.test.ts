@@ -129,7 +129,31 @@ describe("the calls to the other services", () => {
         amount: { amount_minor: "2303", currency: "USD" },
       },
     ]);
-    for (const ask of [settle, release]) {
+    const many = (baseUrl: string) =>
+      httpLedger({ baseUrl, token }).settleMany({
+        programmeId: id,
+        rail: "mpesa-ke",
+        fxRateId: "r1",
+        payments: [{ attemptId: id, reserved: amount, amount: money(300_000n, "KES") }],
+      });
+    const together = await answering(201, { entries: [{ attempt_id: id, entry_id: id }] }, many);
+    expect([together.request?.url, JSON.parse(together.body)]).toEqual([
+      "/funds/settle-many",
+      {
+        programme_id: id,
+        rail: "mpesa-ke",
+        fx_rate_id: "r1",
+        payments: [
+          {
+            attempt_id: id,
+            reserved: { amount_minor: "2303", currency: "USD" },
+            paid: { amount_minor: "300000", currency: "KES" },
+          },
+        ],
+      },
+    ]);
+    await expect(answering(200, { entries: [] }, many)).rejects.toThrow("every payment");
+    for (const ask of [settle, release, many]) {
       const refused = answering(409, { code: "posting_conflict" }, ask);
       await expect(refused).rejects.toBeInstanceOf(Refusal);
       const down = answering(503, { code: "insufficient_funds" }, ask);

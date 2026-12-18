@@ -39,8 +39,13 @@ let books: TestLedger;
 let real: Ledger;
 /** The real one, but a test can lose its answers. */
 let losesAnswers = false;
-const ledger: Pick<Ledger, "settle" | "release"> = {
-  settle: (paid) => real.settle(paid).then(lose),
+let alone = 0;
+const ledger: Pick<Ledger, "settle" | "settleMany" | "release"> = {
+  settleMany: (paid) => real.settleMany(paid).then(lose),
+  settle: (paid) => {
+    alone++;
+    return real.settle(paid).then(lose);
+  },
   release: (unpaid) => real.release(unpaid).then(lose),
 };
 const lose = () => {
@@ -60,6 +65,7 @@ beforeAll(async () => {
 afterAll(() => books.close());
 beforeEach(() => {
   losesAnswers = false;
+  alone = 0;
 });
 
 async function balance(account: string): Promise<bigint> {
@@ -139,6 +145,7 @@ describe("a payment that arrived", () => {
     await Promise.all([bookNow(), bookNow()]);
     await bookNow();
     expect(await statuses()).toEqual({ booked: 12 });
+    expect(alone).toBe(0);
     expect(await batch.holds()).toEqual({ fund: 0n, reserved: 0n });
     expect(await balance(FLOAT)).toBe(float - 12n * AMOUNT.amount);
     expect(await closings()).toBe(before + 12);
@@ -206,6 +213,50 @@ describe("a payment that arrived", () => {
       status: "booked",
       booking_problem: null,
     });
+    expect(await batchStatus(batch.id)).toBe("completed");
+  });
+
+  it("is booked though the float has not enough for all that arrived with it", async () => {
+    const left = await balance(FLOAT);
+    const wanted = 2n * AMOUNT.amount + 1n;
+    const [more, less] = [wanted > left ? wanted - left : 0n, left > wanted ? left - wanted : 0n];
+    const reserve = "general_reserve:KES";
+    const change =
+      more > 0n
+        ? [debit(FLOAT, more, "KES"), credit(reserve, more, "KES")]
+        : [credit(FLOAT, less, "KES"), debit(reserve, less, "KES")];
+    if (more + less > 0n) await post(books.pool, posting(change), LEDGER);
+    const before = await closings();
+    const batch = await reserved(5);
+    await round(await startCopy());
+    await settles({ confirmed: 5 });
+    await bookNow();
+    expect(await statuses()).toEqual({ booked: 2, confirmed: 3 });
+    expect([alone, await closings(), await balance(FLOAT)]).toEqual([5, before + 2, 1n]);
+    expect(await batch.holds()).toEqual({ fund: 0n, reserved: 3n * batch.each });
+    // They wait their minute, and are not asked about meanwhile.
+    await bookNow();
+    expect(alone).toBe(5);
+
+    await fillFloat(3n);
+    await pool.query("UPDATE transfers SET book_after = now() WHERE status = 'confirmed'");
+    await bookNow();
+    expect([alone, await statuses()]).toEqual([5, { booked: 5 }]);
+    expect(await batch.holds()).toEqual({ fund: 0n, reserved: 0n });
+    expect(await closings()).toBe(before + 5);
+    expect(await batchStatus(batch.id)).toBe("completed");
+  });
+
+  it("is booked with all the others, however many there are", async () => {
+    await fillFloat(230n);
+    const before = await closings();
+    const batch = await reserved(230);
+    await round(await startCopy());
+    await settles({ confirmed: 230 });
+    await bookNow();
+    expect([alone, await statuses()]).toEqual([0, { booked: 230 }]);
+    expect(await closings()).toBe(before + 230);
+    expect(await batch.holds()).toEqual({ fund: 0n, reserved: 0n });
     expect(await batchStatus(batch.id)).toBe("completed");
   });
 

@@ -48,6 +48,13 @@ export interface Ledger {
     amount: Money;
     fxRateId: string;
   }): Promise<void>;
+  /** `settle` for many payments of one programme and rail. Refused, none of them is booked. */
+  settleMany(paid: {
+    programmeId: string;
+    rail: Rail;
+    fxRateId: string;
+    payments: readonly { attemptId: string; reserved: Money; amount: Money }[];
+  }): Promise<void>;
   /** Gives back to the fund what nobody was paid. The same goes for it. */
   release(unpaid: { attemptId: string; programmeId: string; amount: Money }): Promise<void>;
 }
@@ -206,6 +213,27 @@ export function httpLedger(peer: Peer): Ledger {
         answer: z.object({ entry_id: z.string() }),
         refusals: CANNOT_BE_BOOKED,
       });
+    },
+    async settleMany({ programmeId, rail, fxRateId, payments }) {
+      const { entries } = await ask("ledger-svc", peer, {
+        path: "/funds/settle-many",
+        body: {
+          programme_id: programmeId,
+          rail,
+          fx_rate_id: fxRateId,
+          payments: payments.map(({ attemptId, reserved, amount }) => ({
+            attempt_id: attemptId,
+            reserved: wire(reserved),
+            paid: wire(amount),
+          })),
+        },
+        answer: z.object({ entries: z.array(z.object({ attempt_id: z.string() })) }),
+        refusals: CANNOT_BE_BOOKED,
+      });
+      const booked = new Set(entries.map((entry) => entry.attempt_id));
+      if (!payments.every(({ attemptId }) => booked.has(attemptId))) {
+        throw new Error("the ledger did not say that it booked every payment");
+      }
     },
     async release({ attemptId, programmeId, amount }) {
       await ask("ledger-svc", peer, {
