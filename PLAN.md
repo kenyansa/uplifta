@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** Milestone: first demo (0.10 still waits for Airtel)
+**Next step:** 3.1 (0.10 still waits for Airtel)
 
 ---
 
@@ -222,8 +222,9 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** after every scenario: **zero double payments**, ledger balanced, every transfer in a final state or `MANUAL_REVIEW`, audit chain verifies. A batch of 3,000 completes within rail limits. _Changed on 2026-12-18, agreed with the owner: it was the 100,000 of §8.1 EGR-7, which moved to 5.2._
 - **Notes:** The suite passes, 17 of 17 in 13.5 minutes: six batches of 200, every rail misbehaving in every way, and services, Kafka and RabbitMQ killed or frozen in the middle. Who was paid is counted in the rails' own books. Two bugs planted on purpose, people paid twice and lost audit events, were caught. The batch of 3,000 (`CHAOS_TRANSFERS=3000 npm run test:chaos:large`) was paid and booked once each in 4.6 minutes, no rail beyond its pace, and the audit chain was whole. **A batch of 100,000 has not been shown to complete:** the furthest attempt was priced and approved, and then stopped with about 3,700 paid, because booking was too slow. Found and corrected on the way: a lost status question was asked again only after 30 minutes, now 10; a batch of 100,000 could not be priced within a statement's time limit, so it is now priced 5,000 at a time, and the database checks a payment's steps only when its status changes; booking went one payment at a time, 2.3 a second on a busy machine, so the ledger now books up to 100 of a batch and rail together (`POST /funds/settle-many`), and keeps up with sending. **Still slow, for 5.2:** sending came to 10.8 payments a second over three rails on the 4-core development machine (§13 wants 50 for each rail), and the audit trail takes in about 50 events a second, with nine events for each payment.
 
-### ☐ Milestone: first demo
+### ☑ Milestone: first demo
 - **Prove:** `docs/demo-script.md` v0 runs end to end: donate £50 → allocate → batch → two approvals → paid via Daraja sandbox + simulator → one timeout resolved safely → Trace verifies. Record a short screen capture.
+- **Notes:** `npm run demo` does all of it in a real browser and records it, in under three minutes: £50 by card in PayPal's sandbox, allocated to Siaya, a batch of 30 approved by two people, 20 paid through Safaricom's sandbox and 10 through the simulated Airtel, and an unbroken audit chain. Airtel lost every answer and callback, so all ten payments became unknown and were asked about: one attempt each, and Airtel's own books show ten payments. The recording stays in `.data/demo/`, which git ignores. Allocating a gift and adding a cycle have no page in Admin, so the demo does them through the API. The fund needs more than £50 for a batch, so sandbox gifts top it up first. **Full `npm test` at the end of the phase: all 26 projects pass, 1,705 tests.**
 
 ---
 
@@ -383,3 +384,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-17 | 2.9 | Outcomes are booked once in the ledger and batches end; beneficiaries get an SMS in Swahili or English, through Africa's Talking's real sandbox. |
 | 2026-12-17 | 2.10 | `admin-web`: sign-in, a menu by role, Programmes, Pay and Trace. Two people pay a batch and follow it live, tested in a real browser; sign-in checked with the real Keycloak. |
 | 2026-12-18 | 2.11 | The chaos suite: services and brokers die in the middle of batches, and nobody is paid twice or forgotten. Payments are booked together. The batch of 100,000 moved to 5.2; 3,000 were paid here. |
+| 2026-12-18 | Milestone | First demo, from a gift of £50 to 30 paid beneficiaries, recorded by `npm run demo`. Phase 2 is done; all tests pass. |
