@@ -45,6 +45,22 @@ const command = fc.oneof(
   }),
 );
 
+type Command = typeof command extends fc.Arbitrary<infer T> ? T : never;
+/** Has every outcome in it, which chance alone does not promise: see the end of the test. */
+const everything: Command[] = [
+  { kind: "give", pence: 2000n, id: 0 },
+  { kind: "give", pence: 1999n, id: 0 },
+  { kind: "allocate", pence: 2000n, id: 0 },
+  { kind: "float", shillings: 2000n, id: 0 },
+  { kind: "reserve", cents: 1000n, id: 0 },
+  { kind: "reserve", cents: 2000n, id: 1 },
+  { kind: "reserve", cents: 2000n, id: 2 },
+  { kind: "release", cents: 100n, id: 0 },
+  { kind: "settle", shillings: 100n, id: 1, off: 0n },
+  { kind: "settle", shillings: 100n, id: 2, off: 2n },
+  { kind: "settle many", payments: [{ shillings: 100n, id: 3 }] },
+];
+
 it("any sequence of operations, one by one or at once, keeps the books balanced", async () => {
   const { pool } = ledger;
   const toUsd = await latestRate(pool, "GBP", "USD");
@@ -180,7 +196,7 @@ it("any sequence of operations, one by one or at once, keeps the books balanced"
         }
       },
     ),
-    { numRuns: 60 },
+    { numRuns: 60, examples: [[everything, false]] },
   );
 
   // The test is worth something only if all of this really happened.
