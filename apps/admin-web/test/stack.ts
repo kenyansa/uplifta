@@ -179,6 +179,8 @@ async function seed(services: Services<ServiceName>, auth: SignInServer["auth"])
       vault: httpVault(asRegistry("vault-svc")),
       ledger: httpLedger(asRegistry("ledger-svc")),
       logger: createLogger({ service: "seed", level: "silent" }),
+      // Nobody is verified in these journeys, so no ID register is asked.
+      keepPerson: () => Promise.resolve(),
     });
     await seedFloats(ledger);
     for (const { programme } of DEMO) {
