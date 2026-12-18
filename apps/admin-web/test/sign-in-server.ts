@@ -19,11 +19,10 @@ export interface SignInServer {
   close(): void;
 }
 
-const CLIENT = "admin-web";
-
 export async function startSignInServer(
   site: string,
   users: Record<string, TestUser & { id: string }>,
+  client = "admin-web",
 ): Promise<SignInServer> {
   const server = createServer((request, response) => {
     answer(request, response).catch((error: unknown) => {
@@ -91,12 +90,12 @@ export async function startSignInServer(
         const redirect = query.get("redirect_uri") ?? "";
         const challenge = query.get("code_challenge") ?? "";
         if (
-          query.get("client_id") !== CLIENT ||
+          query.get("client_id") !== client ||
           redirect !== `${site}/auth/callback` ||
           query.get("code_challenge_method") !== "S256" ||
           challenge === ""
         ) {
-          response.writeHead(400).end("this is not how Admin signs in");
+          response.writeHead(400).end("this is not how our apps sign in");
           return;
         }
         const back = (said: Record<string, string>) =>

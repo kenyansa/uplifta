@@ -1,0 +1,18 @@
+import { defineProject } from "vitest/config";
+import { workspaceTestDefaults } from "../../vitest.shared.ts";
+
+// Whole journeys in a real browser, against the real gateway and registry.
+export default defineProject({
+  ...workspaceTestDefaults,
+  test: {
+    name: "field-app",
+    include: ["test/*.test.ts"],
+    globalSetup: [
+      "../../packages/test-utils/src/vitest/postgres.setup.ts",
+      "../../packages/test-utils/src/vitest/redis.setup.ts",
+      "../../packages/test-utils/src/vitest/redpanda.setup.ts",
+    ],
+    testTimeout: 180_000,
+    hookTimeout: 400_000,
+  },
+});
