@@ -59,6 +59,7 @@ beforeAll(async () => {
     logger,
     pool,
     ledger,
+    vault,
     authenticate: auth.authenticatorOf("registry-svc"),
   });
 });
@@ -68,7 +69,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await pool.query(
-    "TRUNCATE payout_instruments, beneficiaries, programme_cycles, programmes, outbox",
+    `TRUNCATE payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+              programme_areas, programme_cycles, programmes, outbox`,
   );
   ledger.down = false;
   ledger.opened.clear();
@@ -301,11 +303,6 @@ it("says how to write to somebody, as a token, and to nobody else", async () => 
   expect((await ask(uuidV7())).statusCode).toBe(404);
 });
 
-it("has no way in for beneficiaries or payout numbers yet (§5.4)", () => {
-  const changes = [...app.access.keys()].filter((route) => !route.startsWith("GET"));
-  expect(changes.sort()).toEqual(["POST /programmes", "POST /programmes/:id/cycles"]);
-});
-
 describe("the demo seed", () => {
   const seed = () => seedRegistry({ pool, vault, ledger, logger });
   const [kenya, malawi] = DEMO;
@@ -425,7 +422,7 @@ it("says when a payout number replaced another, for the risk rules", async () =>
   await pool.query(
     `INSERT INTO payout_instruments (id, beneficiary_id, country, rail, number_token, agent_id,
                                      created_at)
-     VALUES ($1, $2, 'KE', 'mpesa-ke', $3, 'agent-1', '2026-12-10T08:00:00Z')`,
+     VALUES ($1, $2, 'KE', 'mpesa-ke', $3, 'agent-ke-siaya-1', '2026-12-10T08:00:00Z')`,
     [uuidV7(), changed?.beneficiary_id, `tok_phone_${"a".repeat(32)}`],
   );
   const after = await ask();
@@ -481,6 +478,10 @@ describe("the database itself refuses", () => {
   });
 
   it("a second number in use, a rail of another country, and a raw number", async () => {
+    await pool.query(
+      `INSERT INTO agents (id, country, public_key, status, proposed_by, approved_by)
+       VALUES ('agent-1', 'KE', 'key', 'approved', 'a', 'b')`,
+    );
     const someone = person(await made());
     await insert("beneficiaries", someone);
     await insert("payout_instruments", number(someone.id));
@@ -494,6 +495,7 @@ describe("the database itself refuses", () => {
       { rail: "bank-ke", bank_code: "01" },
       { bank_code: "01" },
       { agent_id: null },
+      { agent_id: "nobody-knows" },
     ]) {
       await expect(
         insert("payout_instruments", number(someone.id, { active: false, ...fields })),

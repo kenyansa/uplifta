@@ -1,21 +1,6 @@
 import type { Rail } from "@uplifta/contracts";
 import type { Queryable } from "@uplifta/db";
-
-/** The lifecycle of §9.1. */
-export const STATUSES = [
-  "censused",
-  "enrolled",
-  "verified",
-  "eligible",
-  "approved",
-  "active",
-  "graduated",
-  "rejected",
-  "on_hold",
-  "flagged",
-  "withdrawn",
-] as const;
-export type Status = (typeof STATUSES)[number];
+import type { Status } from "./lifecycle.ts";
 
 export async function countByStatus(
   db: Queryable,

@@ -1,7 +1,8 @@
 // Puts the demo's beneficiaries straight into the database, already approved.
-// The service has no way to do that, on purpose: there, approval will take an
-// enroller, a verifier and an independent agent (§9, PLAN 3.1 and 3.2). This
+// The service has no way to do that, on purpose: there, approval takes an
+// enroller, a verifier and an independent agent (§9). This
 // folder is not part of the service's build.
+import { generateKeyPairSync } from "node:crypto";
 import { recordAudit } from "@uplifta/audit-client";
 import { withTransaction, type Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
@@ -28,12 +29,25 @@ export async function seedRegistry(
   for (const { programme, cycle, people } of demo) {
     await createProgramme(pool, programme, ACTOR);
     await createCycle(pool, cycle, ACTOR);
+    for (const agent of new Set(people.map(({ agentId }) => agentId))) {
+      await addAgent(pool, agent, programme.country);
+    }
     for (const person of people) {
       if (await addPerson(pool, vault, programme, person)) added++;
     }
   }
   await openAccounts(pool, ledger, logger);
   return added;
+}
+
+/** Nobody has the private half of its key, so it cannot register anybody. */
+async function addAgent(pool: Pool, id: string, country: string): Promise<void> {
+  const { publicKey } = generateKeyPairSync("ed25519");
+  await pool.query(
+    `INSERT INTO agents (id, country, public_key, status, proposed_by, approved_by)
+     VALUES ($1, $2, $3, 'approved', 'seed:demo:1', 'seed:demo:2') ON CONFLICT DO NOTHING`,
+    [id, country, publicKey.export({ format: "der", type: "spki" }).toString("base64")],
+  );
 }
 
 async function addPerson(

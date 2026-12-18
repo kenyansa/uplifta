@@ -5,17 +5,13 @@ import type { Logger } from "@uplifta/logger";
 import { isPositive, multiply } from "@uplifta/money";
 import { HttpProblem, createApp, principalOf, requireScope, type App } from "@uplifta/service";
 import { z } from "zod";
-import {
-  STATUSES,
-  contact,
-  countByStatus,
-  countPayees,
-  payee,
-  payees,
-  type Payee,
-} from "./beneficiaries.ts";
+import { contact, countByStatus, countPayees, payee, payees, type Payee } from "./beneficiaries.ts";
+import { kybRoutes } from "./kyb-routes.ts";
 import type { Ledger } from "./ledger.ts";
+import { STATUSES } from "./lifecycle.ts";
 import {
+  TEMPLATES,
+  announce,
   createCycle,
   createProgramme,
   cycleById,
@@ -25,13 +21,16 @@ import {
   programmes,
   type Cycle,
   type Programme,
+  type Template,
 } from "./programmes.ts";
+import type { Vault } from "./vault.ts";
 
 export interface Dependencies {
   version: string;
   logger: Logger;
   pool: Pool;
   ledger: Ledger;
+  vault: Vault;
   authenticate: Authenticate;
 }
 
@@ -41,6 +40,7 @@ const READ: Access = { users: STAFF_ROLES, services: ["payout-svc"] };
 const PAY: Access = { services: ["payout-svc"] };
 
 const name = z.string().trim().min(3).max(100);
+const template = z.enum(Object.keys(TEMPLATES) as [Template, ...Template[]]);
 const byId = z.object({ id: uuidV7String });
 
 const programmeView = z.object({
@@ -50,6 +50,9 @@ const programmeView = z.object({
   currency: z.string(),
   /** False for a moment, until the ledger has opened its accounts. */
   ready: z.boolean(),
+  template,
+  announced_at: z.string().nullable(),
+  version: z.number().int(),
   created_at: z.string(),
 });
 const show = (programme: Programme) => ({
@@ -58,6 +61,9 @@ const show = (programme: Programme) => ({
   country: programme.country,
   currency: programme.currency,
   ready: programme.ready,
+  template: programme.template,
+  announced_at: programme.announcedAt?.toISOString() ?? null,
+  version: programme.version,
   created_at: programme.createdAt.toISOString(),
 });
 
@@ -96,7 +102,7 @@ const showPayee = (payee: Payee) => ({
 });
 
 export function buildApp(dependencies: Dependencies): App {
-  const { version, logger, pool, ledger, authenticate } = dependencies;
+  const { version, logger, pool, ledger, vault, authenticate } = dependencies;
   const app = createApp({
     service: "registry-svc",
     version,
@@ -111,7 +117,12 @@ export function buildApp(dependencies: Dependencies): App {
     {
       config: { access: MANAGE },
       schema: {
-        body: z.strictObject({ programme_id: uuidV7String, name, country: payoutCountry }),
+        body: z.strictObject({
+          programme_id: uuidV7String,
+          name,
+          country: payoutCountry,
+          template: template.default("standard"),
+        }),
         response: { 200: programmeView, 201: programmeView },
       },
     },
@@ -120,7 +131,7 @@ export function buildApp(dependencies: Dependencies): App {
       requireScope(request, { country, programmeId: id });
       const { created } = await createProgramme(
         pool,
-        { id, name: request.body.name, country },
+        { id, name: request.body.name, country, template: request.body.template },
         { type: "user", id: principalOf(request).id },
       );
       // Now, if the ledger is up. If not, the job does it (server.ts).
@@ -164,6 +175,25 @@ export function buildApp(dependencies: Dependencies): App {
       const programme = await programmeById(pool, id);
       requireScope(request, { country: programme.country, programmeId: id });
       return { ...show(programme), beneficiaries: await countByStatus(pool, id) };
+    },
+  );
+
+  app.post(
+    "/programmes/:id/announce",
+    {
+      config: { access: MANAGE },
+      schema: {
+        params: byId,
+        body: z.strictObject({ version: z.number().int().min(1) }),
+        response: { 200: programmeView },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      const actor = { type: "user", id: principalOf(request).id } as const;
+      return show(await announce(pool, id, request.body.version, actor));
     },
   );
 
@@ -314,5 +344,6 @@ export function buildApp(dependencies: Dependencies): App {
     },
   );
 
+  kybRoutes(app, { pool, vault });
   return app;
 }

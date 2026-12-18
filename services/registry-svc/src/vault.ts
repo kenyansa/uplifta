@@ -1,5 +1,6 @@
 // Personal data goes to vault-svc, and only its tokens stay here (§5.5).
 import type { PayoutCountry } from "@uplifta/contracts";
+import { HttpProblem } from "@uplifta/service";
 import { z } from "zod";
 
 export type PiiKind = "phone" | "account" | "national_id" | "full_name" | "date_of_birth" | "gps";
@@ -37,7 +38,11 @@ export function httpVault(options: {
       const body: unknown = await response.json();
       if (!response.ok) {
         // Its code, never its text: what we sent was personal.
-        throw new Error(`vault-svc refused: ${problem.safeParse(body).data?.code ?? "unknown"}`);
+        const code = problem.safeParse(body).data?.code ?? "unknown";
+        const message = `vault-svc refused: ${code}`;
+        if (code === "invalid_value") throw new HttpProblem(400, code, message);
+        if (code === "request_id_reused") throw new HttpProblem(409, "id_conflict", message);
+        throw new Error(message);
       }
       const { tokens } = answer.parse(body);
       if (tokens.length !== values.length || tokens.some((t, n) => t.kind !== values[n]?.kind)) {

@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import type { PayoutCountry, Rail } from "@uplifta/contracts";
 import { money } from "@uplifta/money";
-import type { Status } from "../src/beneficiaries.ts";
+import type { Status } from "../src/lifecycle.ts";
 import type { NewCycle, NewProgramme } from "../src/programmes.ts";
 
 /** The same id every time for the same label, so seeding twice adds nothing. */

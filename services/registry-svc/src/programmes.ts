@@ -9,6 +9,16 @@ import type { Ledger } from "./ledger.ts";
 export type Actor = AuditEntry["actor"];
 const PRODUCER = "registry-svc";
 
+/**
+ * What a new programme starts with (§2 Programmes). In an emergency there is no
+ * time to count everybody first, so nobody needs a closer look for that alone.
+ */
+export const TEMPLATES = {
+  standard: { censusRequired: true },
+  emergency: { censusRequired: false },
+} as const;
+export type Template = keyof typeof TEMPLATES;
+
 export interface Programme {
   id: string;
   name: string;
@@ -16,6 +26,10 @@ export interface Programme {
   currency: (typeof PAYOUT_CURRENCY)[PayoutCountry];
   /** Its ledger accounts are open: gifts can reach it. */
   ready: boolean;
+  template: Template;
+  /** From when people know about it: whoever is counted later needs a closer look. */
+  announcedAt: Date | null;
+  version: number;
   createdAt: Date;
 }
 export interface Cycle {
@@ -30,10 +44,10 @@ export interface Cycle {
 }
 
 const PROGRAMME = `id, name, country, currency, accounts_opened_at IS NOT NULL AS ready,
-  created_at AS "createdAt"`;
+  template, announced_at AS "announcedAt", version, created_at AS "createdAt"`;
 
 /** A name that is taken fails on its unique index, also for two at one moment. */
-async function unlessTaken<T>(work: Promise<T>): Promise<T> {
+export async function unlessTaken<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
@@ -62,25 +76,30 @@ export interface NewProgramme {
   id: string;
   name: string;
   country: PayoutCountry;
+  template?: Template;
 }
 
 /** Safe to repeat with one id: `created` is false the second time. */
 export async function createProgramme(
   pool: Pool,
-  { id, name, country }: NewProgramme,
+  { id, name, country, template = "standard" }: NewProgramme,
   actor: Actor,
 ): Promise<{ programme: Programme; created: boolean }> {
   return unlessTaken(
     withTransaction(pool, async (client) => {
       const currency = PAYOUT_CURRENCY[country];
       const { rowCount } = await client.query(
-        `INSERT INTO programmes (id, name, country, currency) VALUES ($1, $2, $3, $4)
+        `INSERT INTO programmes (id, name, country, currency, template) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id) DO NOTHING`,
-        [id, name, country, currency],
+        [id, name, country, currency, template],
       );
       const programme = await programmeById(client, id);
       if (rowCount === 0) {
-        if (programme.name !== name || programme.country !== country) {
+        const same =
+          programme.name === name &&
+          programme.country === country &&
+          programme.template === template;
+        if (!same) {
           throw new HttpProblem(409, "programme_conflict", "This id is another programme's.");
         }
         return { programme, created: false };
@@ -91,11 +110,46 @@ export async function createProgramme(
         action: "programme.created",
         target: { type: "programme", id },
         before: null,
-        after: { id, name, country, currency },
+        after: { id, name, country, currency, template },
       });
       return { programme, created: true };
     }),
   );
+}
+
+/** People hear of it now: the census that counts is the one made before this. */
+export async function announce(
+  pool: Pool,
+  id: string,
+  version: number,
+  actor: Actor,
+): Promise<Programme> {
+  return withTransaction(pool, async (client) => {
+    const before = await programmeById(client, id);
+    const { rowCount } = await client.query(
+      `UPDATE programmes SET announced_at = now(), version = version + 1
+        WHERE id = $1 AND version = $2 AND announced_at IS NULL`,
+      [id, version],
+    );
+    if (rowCount !== 1) {
+      const now = await programmeById(client, id);
+      throw new HttpProblem(
+        409,
+        now.announcedAt === null ? "version_conflict" : "already_announced",
+      );
+    }
+    const after = await programmeById(client, id);
+    await recordAudit(client, {
+      producer: PRODUCER,
+      actor,
+      action: "programme.announced",
+      target: { type: "programme", id },
+      targetVersion: after.version,
+      before,
+      after,
+    });
+    return after;
+  });
 }
 
 /**

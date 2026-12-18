@@ -7,6 +7,7 @@ import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { httpLedger } from "./ledger.ts";
 import { openAccounts } from "./programmes.ts";
+import { httpVault } from "./vault.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
   outboxMigrations,
@@ -15,14 +16,22 @@ export const migrationSets: readonly MigrationSet[] = [
 
 const EVERY_MS = 5000;
 
+const setting = (name: string, otherwise: string) => {
+  const value = process.env[name]?.trim() ?? "";
+  return value === "" ? otherwise : value;
+};
+
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "registry-svc", port: 4005 });
   const authenticate = authenticatorFor(config);
   const tokens = serviceTokens(config.service);
-  const ledgerUrl = process.env["LEDGER_SVC_URL"]?.trim() ?? "";
   const ledger = httpLedger({
-    baseUrl: ledgerUrl === "" ? "http://127.0.0.1:4002" : ledgerUrl,
+    baseUrl: setting("LEDGER_SVC_URL", "http://127.0.0.1:4002"),
     token: () => tokens.for("ledger-svc"),
+  });
+  const vault = httpVault({
+    baseUrl: setting("VAULT_SVC_URL", "http://127.0.0.1:4006"),
+    token: () => tokens.for("vault-svc"),
   });
   await runService({
     ...config,
@@ -56,7 +65,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         stopping.abort();
         await opening;
       });
-      return buildApp({ version: config.version, logger, pool, ledger, authenticate });
+      return buildApp({ version: config.version, logger, pool, ledger, vault, authenticate });
     },
   });
 }
