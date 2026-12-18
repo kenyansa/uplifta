@@ -78,6 +78,7 @@ After each enrollment and each new payout number, `src/duplicates.ts` has `vault
 | an agent who registered numbers for more than 60 people in 24 hours | `flagged`    | `agent_unusually_busy`  |
 
 - **A person decides.** Nobody is merged or rejected for a score. Only the newcomer is set aside; whoever was here first goes on being paid, and the pair shows for both.
+- **The same check tells `risk-svc`** who enrolled them, whom else at exactly that point, and what was noticed about their number (§9.4). It sends ids and findings, never a place or a name.
 - **No answer is not a no.** If `vault-svc` is down, the check is tried again every few seconds, and until it is done they are neither verified nor released (`duplicates_not_checked`).
 - **Whoever was already past verification** when this came, and the seed's people, were not looked at.
 
