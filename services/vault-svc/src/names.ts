@@ -2,7 +2,8 @@
 // write the same person differently: in another order, without the middle name,
 // or with other letters.
 
-const words = (name: string): string[] =>
+/** Its words, all written one way. */
+export const words = (name: string): string[] =>
   name
     .normalize("NFD")
     // Accents, and apostrophes as in Ng'ang'a.

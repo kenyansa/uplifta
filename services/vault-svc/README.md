@@ -8,13 +8,15 @@ npm test -- --project vault-svc     # needs Docker: a real Vault and Postgres
 npm run infra:rotate-key            # a new version of the master key
 ```
 
-| Path                             | Who                          | What                                                         |
-| -------------------------------- | ---------------------------- | ------------------------------------------------------------ |
-| `POST /tokens`                   | `registry-svc`               | stores up to 20 values of one person, gives a token for each |
-| `POST /tokens/lookup`            | `registry-svc`               | the tokens of an equal phone, account or ID number           |
-| `POST /tokens/:token/compare`    | `registry-svc`               | how alike a value is to the stored one, from 0 to 100        |
-| `POST /tokens/:token/detokenise` | per field, always a `reason` | the value                                                    |
-| `/health`, `/ready`, `/metrics`  | anyone inside                | `/ready` fails while Postgres or Vault cannot be used        |
+| Path                             | Who                          | What                                                                   |
+| -------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| `POST /tokens`                   | `registry-svc`               | stores up to 20 values of one person, gives a token for each           |
+| `POST /tokens/lookup`            | `registry-svc`               | the tokens of an equal phone, account or ID number                     |
+| `POST /tokens/:token/compare`    | `registry-svc`               | how alike a value is to the stored one, from 0 to 100                  |
+| `POST /tokens/:token/equal`      | `registry-svc`               | the other tokens of the same phone, account or ID number               |
+| `POST /people/similar`           | `registry-svc`               | who may be the same person as somebody stored here, by token and score |
+| `POST /tokens/:token/detokenise` | per field, always a `reason` | the value                                                              |
+| `/health`, `/ready`, `/metrics`  | anyone inside                | `/ready` fails while Postgres or Vault cannot be used                  |
 
 None of it can be reached through the gateway yet. A route for staff must not let the gateway store the answer, as it does for repeated requests.
 
@@ -39,8 +41,28 @@ None of it can be reached through the gateway yet. A route for staff must not le
 2. It is encrypted with a data key made for it alone (AES-256-GCM), bound to its token and country: moved to another row, it does not open.
 3. Vault encrypts that data key with the master key, which never leaves Vault. We store the result and forget the data key.
 4. Phone, account and ID numbers also get a **blind index**: a keyed hash made by Vault, whose key never leaves it either. Equal values have equal hashes, so duplicates are found without decrypting. Names, birth dates and places have none.
+5. Somebody's name and birth date together get rows in the **person index**, described next.
 
 So a copy of the database alone shows nothing, and neither does Vault alone.
+
+## How similar people are found
+
+Why it is like this: [ADR-0009](../../docs/adr/0009-similar-people-are-found-in-the-vault.md).
+
+1. `registry-svc` gives the token of somebody's name, and those of their neighbours. It cannot give a name, so nobody can try names out.
+2. **Lookup keys** find others in the same country (`keysOf` in `src/alike.ts`): how a name sounds with the birth date, or how two names sound with the birth year. Never a name alone.
+3. Vault makes a **secret** from each key. The nth person under it is the row `HMAC(secret, n)`, so no two rows are equal and there is nothing to count. Whose row it is, is encrypted with the same secret. The secret is never stored.
+4. Those found are opened in memory and scored: 70% name, 30% birth date. From 75 they are given back, as tokens and scores.
+
+Comparing and searching is limited to 1,200 questions a minute, and every one is audited (`vault.similar_searched`, `vault.equal_searched`). `test/alike.test.ts` measures how well it works and prints it:
+
+| 240 duplicates among 1,000 made-up people | Right, of those found | Found |
+| ----------------------------------------- | --------------------- | ----- |
+| By place alone                            | 96.0%                 | 50.0% |
+| By place and lookups                      | 90.8%                 | 94.2% |
+| Of these, scored 90 and more              | 99.6%                 | 94.2% |
+
+Half of the duplicates live elsewhere. The ones missed have two letters wrong, one in the first name and one in the last, and live elsewhere. The people, names and mistakes are ours, so this says how the method behaves, not how well it would do in a real country.
 
 The same value gets a new token each time: `lookup` finds the others. `request_id` is the caller's own id: asked again with the same values, `POST /tokens` gives the same tokens; with other values, 422.
 
@@ -50,4 +72,4 @@ Vault makes a new version of the master key every 90 days, or at once with `npm 
 
 `vault-svc` may use these keys, but not read, change or rotate them (`infra/vault/vault-svc.hcl`). It renews its token every night; unused for 32 days, the token ends, and `npm run infra:up` makes another.
 
-The code: `src/fields.ts` the kinds, how they are written and who may read them; `src/tokens.ts` storing, finding, reading, re-wrapping; `src/envelope.ts` the encryption; `src/keys.ts` the calls to Vault. `scripts/lib/vault.ts` sets Vault up.
+The code: `src/fields.ts` the kinds, how they are written and who may read them; `src/tokens.ts` storing, finding, reading, re-wrapping; `src/envelope.ts` the encryption; `src/keys.ts` the calls to Vault; `src/alike.ts` when two people are alike, `src/similar.ts` finding them, `src/guard.ts` the limit. `scripts/lib/vault.ts` sets Vault up.

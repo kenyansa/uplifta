@@ -10,6 +10,7 @@ export interface Keys {
   /** Encrypts data keys with the master key's newest version. */
   wrap(keys: readonly Buffer[]): Promise<string[]>;
   unwrap(wrapped: string): Promise<Buffer>;
+  unwrapAll(wrapped: readonly string[]): Promise<Buffer[]>;
   /** Encrypts wrapped keys anew, with the newest version, without showing them to us. */
   rewrap(wrapped: readonly string[]): Promise<string[]>;
   /** Keyed hashes: the same for the same text. */
@@ -74,6 +75,14 @@ export function vaultKeys({ address, token, timeoutMs = 3000 }: Options): Keys {
       const answer = await call("transit/decrypt/pii", { ciphertext: wrapped });
       return Buffer.from((answer as { data: { plaintext: string } }).data.plaintext, "base64");
     },
+    unwrapAll: async (wrapped) =>
+      (
+        await batch(
+          "transit/decrypt/pii",
+          wrapped.map((ciphertext) => ({ ciphertext })),
+          "plaintext",
+        )
+      ).map((key) => Buffer.from(key, "base64")),
     rewrap: (wrapped) =>
       batch(
         "transit/rewrap/pii",

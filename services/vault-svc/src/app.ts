@@ -4,13 +4,17 @@ import type { Logger } from "@uplifta/logger";
 import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import { COUNTRIES, KINDS, LOOKUP_KINDS, READERS } from "./fields.ts";
+import { perMinute } from "./guard.ts";
 import { KeysUnavailable } from "./keys.ts";
+import { findEqual, findSimilar } from "./similar.ts";
 import { compare, detokenise, lookUp, tokenise, type Vault } from "./tokens.ts";
 
 export interface Dependencies extends Vault {
   version: string;
   logger: Logger;
   authenticate: Authenticate;
+  /** How many comparisons and searches in a minute. */
+  questionsPerMinute?: number;
 }
 
 const unique = <T>(lists: readonly (readonly T[])[]) => [...new Set(lists.flat())];
@@ -35,7 +39,8 @@ async function withKeys<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-export function buildApp({ version, logger, pool, keys, authenticate }: Dependencies): App {
+export function buildApp(dependencies: Dependencies): App {
+  const { version, logger, pool, keys, authenticate, questionsPerMinute = 1200 } = dependencies;
   const app = createApp({
     service: "vault-svc",
     version,
@@ -44,6 +49,7 @@ export function buildApp({ version, logger, pool, keys, authenticate }: Dependen
     checks: { postgres: () => pool.query("SELECT 1"), vault: () => keys.newestVersion() },
   });
   const vault: Vault = { pool, keys };
+  const mayAsk = perMinute(questionsPerMinute);
 
   // Asked again with the same request_id, it gives the same tokens.
   app.post(
@@ -102,11 +108,68 @@ export function buildApp({ version, logger, pool, keys, authenticate }: Dependen
         response: { 200: z.object({ score: z.number().int().min(0).max(100) }) },
       },
     },
-    async (request) => ({
-      score: await withKeys(
-        compare(vault, principalOf(request).id, request.params.token, request.body.value),
-      ),
-    }),
+    async (request) => {
+      mayAsk();
+      const { id } = principalOf(request);
+      return {
+        score: await withKeys(compare(vault, id, request.params.token, request.body.value)),
+      };
+    },
+  );
+
+  // Who else has this number? By token, so that no number has to be sent.
+  app.post(
+    "/tokens/:token/equal",
+    {
+      config: { access: WRITE },
+      schema: {
+        params: z.object({
+          token: z
+            .string()
+            .regex(TOKEN)
+            .regex(new RegExp(`^tok_(?:${LOOKUP_KINDS.join("|")})_`), "expected a number's token"),
+        }),
+        response: { 200: z.object({ tokens: z.array(z.string()) }) },
+      },
+    },
+    async (request) => {
+      mayAsk();
+      return { tokens: await findEqual(pool, principalOf(request).id, request.params.token) };
+    },
+  );
+
+  const nameToken = z.string().regex(/^tok_full_name_[0-9a-f]{32}$/, "expected a name's token");
+  app.post(
+    "/people/similar",
+    {
+      config: { access: WRITE },
+      schema: {
+        body: z.strictObject({
+          /** Somebody whose name and birth date were stored together. */
+          name_token: nameToken,
+          /** Who lives around them. Others in the country are found here. */
+          near: z.array(nameToken).max(1000).default([]),
+        }),
+        response: {
+          200: z.object({
+            similar: z.array(
+              z.object({ name_token: z.string(), score: z.number().int().min(0).max(100) }),
+            ),
+            /** False: too many share a name and a birth year to look at all of them. */
+            complete: z.boolean(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      mayAsk();
+      const { name_token: token, near } = request.body;
+      const found = await withKeys(findSimilar(vault, principalOf(request).id, token, near));
+      return {
+        similar: found.similar.map((each) => ({ name_token: each.token, score: each.score })),
+        complete: found.complete,
+      };
+    },
   );
 
   app.post(

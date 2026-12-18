@@ -26,7 +26,7 @@ const about = (token: string): Pick<AuditEntry, "producer" | "target"> => ({
   target: { type: "token", id: token },
 });
 /** A row's value opens only as this token, of this kind, in this country. */
-const bond = (token: string, country: string) => `${token}:${country}`;
+export const bond = (token: string, country: string) => `${token}:${country}`;
 
 function clean(kind: Kind, value: string, country: Country, where: string): string {
   const written = normalise(kind, value, country);
