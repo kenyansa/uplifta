@@ -6,6 +6,7 @@ import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
+import { noteSignal, riskEvents } from "./cases.ts";
 import { forget, notePayment } from "./screening.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
@@ -57,7 +58,20 @@ export async function start(telemetry: Telemetry): Promise<void> {
         },
       });
       onShutdown("kafka consumer", () => consumer.stop());
-      await consumer.start();
+      const signals = createKafkaConsumer({
+        consumer: `${config.service}-signals`,
+        brokers: config.kafkaBrokers,
+        topics: ["registry.beneficiary.events", "payout.transfer.events"],
+        pool,
+        registry: riskEvents,
+        handler: noteSignal,
+        logger,
+        onCrash: (error) => {
+          throw error;
+        },
+      });
+      onShutdown("signals consumer", () => signals.stop());
+      await Promise.all([consumer.start(), signals.start()]);
       return buildApp({ version: config.version, logger, pool, authenticate });
     },
   });

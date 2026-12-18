@@ -9,20 +9,26 @@ npm run dev -w @uplifta/risk-svc   # needs `npm run infra:up`
 npm test -- --project risk-svc     # needs Docker
 ```
 
-| Path                      | Answers                                                         |
-| ------------------------- | --------------------------------------------------------------- |
-| `POST /screenings`        | for `donation-svc`: one decision per `screening_id`             |
-| `POST /payout-screenings` | for `payout-svc`: whom in a batch not to pay now, and why       |
-| `GET /decisions`          | the latest decisions, for risk analysts and auditors            |
-| `GET /blocks`             | networks that are blocked now                                   |
-| `POST /blocks/:id/lift`   | a risk analyst ends a block, with a reason                      |
-| `/health`                 | the process is up (dependencies not checked)                    |
-| `/ready`                  | its dependencies are usable; 503 and the failing check when not |
-| `/metrics`                | Prometheus metrics                                              |
+| Path                                    | Answers                                                                             |
+| --------------------------------------- | ----------------------------------------------------------------------------------- |
+| `POST /screenings`                      | for `donation-svc`: one decision per `screening_id`                                 |
+| `POST /payout-screenings`               | for `payout-svc`: whom in a batch not to pay now, and why                           |
+| `GET /decisions`                        | the latest decisions, for risk analysts and auditors                                |
+| `GET /blocks`                           | networks that are blocked now                                                       |
+| `POST /blocks/:id/lift`                 | a risk analyst ends a block, with a reason                                          |
+| `GET /cases`, `GET /cases/:id`          | fraud cases, for risk analysts and auditors where they work                         |
+| `POST /cases/:id/decisions`             | a risk analyst takes a case on, with a reason                                       |
+| `GET /programmes/:id/thresholds`, `PUT` | from which score a case is opened, and a person is not paid                         |
+| `GET /fraud-loss`                       | paid to fraud, of everything paid, by programme; the target is below half a percent |
+| `/health`                               | the process is up (dependencies not checked)                                        |
+| `/ready`                                | its dependencies are usable; 503 and the failing check when not                     |
+| `/metrics`                              | Prometheus metrics                                                                  |
 
 - `src/rules.ts`: the rules and their limits. Change how strict we are here.
 - `src/sanctions.ts`: the mock list, and when a name is like one on it.
 - `src/payouts.ts`: the same for payout batches.
+- `src/signals.ts`: what points to fraud, and how much each thing counts.
+- `src/cases.ts`: fraud cases, the thresholds and the fraud-loss rate.
 - `src/screening.ts`: what is known about a try, the decision, and what became of the payment.
 
 ## Rules
@@ -48,7 +54,34 @@ Tries that were blocked do not count, so waiting always helps. Phones of one car
 | `number_changed` | the payout number replaced another less than 7 days ago (§5.4, §9.4) |
 | `unusual_amount` | one person would get more than about 1,500 dollars                   |
 
-Whoever a rule names is held back; the rest of the batch can be paid. If this service is down, no batch goes on (§5.7). The other signals of §9.4, such as a SIM swap, a low name match or a shared number, come with PLAN 3.5.
+Whoever a rule names is held back; the rest of the batch can be paid. If this service is down, no batch goes on (§5.7). Somebody in a fraud case (`fraud_case`), or with too many signals of their own, is held back too.
+
+## Fraud signals and cases
+
+`registry-svc` tells who enrolled whom, whom else at exactly that point, and what was noticed about a payout number. It sends ids, never a place, a name or a number.
+
+| About an officer, in 30 days | When                                                         | Counts |
+| ---------------------------- | ------------------------------------------------------------ | ------ |
+| `same_point`                 | 3 or more people at exactly one point                        | 60     |
+| `many_enrollments`           | more than 40 within 24 hours                                 | 40     |
+| `shared_numbers`             | 3 or more people whose payout number is also somebody else's | 40     |
+| `odd_hours`                  | 3 or more enrollments between 21:00 and 05:00 there          | 30     |
+| `one_agent`                  | 9 of 10 people or more, of at least 5, with one agent        | 30     |
+
+| About a payee    | When                                                  | Counts |
+| ---------------- | ----------------------------------------------------- | ------ |
+| `sim_swapped`    | their phone got another SIM card less than 7 days ago | 60     |
+| `low_name_score` | the rail's name is less than 85 like theirs           | 30     |
+| `shared_number`  | somebody else is or was paid on their number          | 30     |
+| `outside_area`   | enrolled outside the target area                      | 20     |
+
+- **From 60 an officer gets a case; from 50 a payee is held back and gets one.** A risk analyst can set other thresholds for a programme.
+- **A case** goes from `open` to `investigating`, and from there to `confirmed` and `closed`, or is cleared and `closed`. Confirming it needs the names of those who were fraud.
+- **A live case stops pay only to those its signals point to,** such as the people at one point. The officer's other people are paid.
+- **Whoever was found to be fraud is never paid again,** and what they were paid counts as lost (`risk_fraud_loss_ratio` in Prometheus).
+- **Once cleared,** what was known by then does not open another case.
+- **The SIM swap is a mock.** The simulator tells it when a number is registered, not again before each payment.
+- **Not yet:** photos used twice come with their upload (PLAN 3.7). Enrollments are timed when they arrive here, so odd hours mean little until a device sends its own time with them (3.7).
 
 ## What it knows
 

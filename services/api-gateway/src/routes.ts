@@ -252,6 +252,42 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/blocks/:id/lift",
   },
   {
+    method: "GET",
+    path: "/api/risk/cases",
+    service: "risk-svc",
+    upstream: "/cases",
+  },
+  {
+    method: "GET",
+    path: "/api/risk/cases/:id",
+    service: "risk-svc",
+    upstream: "/cases/:id",
+  },
+  {
+    method: "POST",
+    path: "/api/risk/cases/:id/decisions",
+    service: "risk-svc",
+    upstream: "/cases/:id/decisions",
+  },
+  {
+    method: "GET",
+    path: "/api/risk/programmes/:id/thresholds",
+    service: "risk-svc",
+    upstream: "/programmes/:id/thresholds",
+  },
+  {
+    method: "PUT",
+    path: "/api/risk/programmes/:id/thresholds",
+    service: "risk-svc",
+    upstream: "/programmes/:id/thresholds",
+  },
+  {
+    method: "GET",
+    path: "/api/risk/fraud-loss",
+    service: "risk-svc",
+    upstream: "/fraud-loss",
+  },
+  {
     method: "POST",
     path: "/api/programmes",
     service: "registry-svc",

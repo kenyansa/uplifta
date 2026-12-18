@@ -1,10 +1,26 @@
-import type { Access, Authenticate } from "@uplifta/auth";
-import { moneyWire, uuidV7String } from "@uplifta/contracts";
+import { inScope, type Access, type Authenticate } from "@uplifta/auth";
+import { moneyWire, payoutCountry, uuidV7String } from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { isPositive } from "@uplifta/money";
-import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
+import { HttpProblem, createApp, principalOf, requireScope, type App } from "@uplifta/service";
+import { Gauge } from "prom-client";
 import { z } from "zod";
+import {
+  CASE_DECISIONS,
+  CASE_STATUSES,
+  FRAUD_LOSS_TARGET,
+  caseById,
+  caseScore,
+  changeThresholds,
+  countryOf,
+  decideCase,
+  fraudCases,
+  fraudLoss,
+  thresholdsOf,
+  type FraudCase,
+  type Thresholds,
+} from "./cases.ts";
 import { screenPayouts } from "./payouts.ts";
 import { activeBlocks, decisions, liftBlock, screen } from "./screening.ts";
 
@@ -18,6 +34,9 @@ export interface Dependencies {
 const ASK: Access = { services: ["donation-svc"] };
 const ASK_PAYOUTS: Access = { services: ["payout-svc"] };
 const READ: Access = { users: ["risk_analyst", "auditor"] };
+const LOSS: Access = {
+  users: ["risk_analyst", "auditor", "programme_manager", "finance_approver"],
+};
 const DECIDE: Access = { users: ["risk_analyst"] };
 
 /** As the keyed hashes of donation-svc look. An address or a number does not. */
@@ -27,6 +46,53 @@ const keyedHash = z
   .nullable();
 const outcome = z.enum(["allow", "verify", "block"]);
 const stage = z.enum(["gift", "payment"]);
+
+const byId = z.object({ id: uuidV7String });
+const versionSeen = z.number().int().min(0);
+const reason = z.string().trim().min(5).max(500);
+const score = z.number().int().min(1).max(100);
+
+const caseView = z.object({
+  case_id: z.string(),
+  programme_id: z.string(),
+  country: payoutCountry,
+  /** An officer by their user id, or a beneficiary. */
+  subject: z.object({ type: z.enum(["officer", "beneficiary"]), id: z.string() }),
+  status: z.enum(CASE_STATUSES),
+  /** Null until somebody has found out. */
+  fraud: z.boolean().nullable(),
+  score: z.number().int(),
+  /** Why it was opened: each signal, what it counts, and how many people it points to. */
+  signals: z.array(
+    z.object({ signal: z.string(), score: z.number().int(), people: z.number().int() }),
+  ),
+  people: z.array(z.object({ beneficiary_id: z.string(), fraud: z.boolean() })),
+  analyst: z.string().nullable(),
+  opened_at: z.string(),
+  closed_at: z.string().nullable(),
+  version: versionSeen,
+});
+const showCase = (found: FraudCase) => ({
+  case_id: found.id,
+  programme_id: found.programmeId,
+  country: found.country,
+  subject: { type: found.subjectType, id: found.subjectId },
+  status: found.status,
+  fraud: found.fraud,
+  score: caseScore(found),
+  signals: found.signals,
+  people: found.people.map(({ id, fraud }) => ({ beneficiary_id: id, fraud })),
+  analyst: found.analyst,
+  opened_at: found.openedAt.toISOString(),
+  closed_at: found.closedAt?.toISOString() ?? null,
+  version: found.version,
+});
+const thresholdsView = z.object({ case_from: score, hold_from: score, version: versionSeen });
+const showThresholds = ({ caseFrom, holdFrom, version: seen }: Thresholds) => ({
+  case_from: caseFrom,
+  hold_from: holdFrom,
+  version: seen,
+});
 
 export function buildApp({ version, logger, pool, authenticate }: Dependencies): App {
   const app = createApp({
@@ -214,6 +280,146 @@ export function buildApp({ version, logger, pool, authenticate }: Dependencies):
       return reply.code(204).send(null);
     },
   );
+
+  app.get(
+    "/cases",
+    {
+      config: { access: READ },
+      schema: {
+        querystring: z.strictObject({
+          status: z.enum(CASE_STATUSES).optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+        }),
+        response: { 200: z.object({ cases: z.array(caseView) }) },
+      },
+    },
+    async (request) => {
+      const reader = principalOf(request);
+      if (reader.type !== "user") throw new HttpProblem(403, "forbidden");
+      const { status, limit } = request.query;
+      return { cases: (await fraudCases(pool, status, limit, reader)).map(showCase) };
+    },
+  );
+
+  app.get(
+    "/cases/:id",
+    { config: { access: READ }, schema: { params: byId, response: { 200: caseView } } },
+    async (request) => {
+      const found = await caseById(pool, request.params.id);
+      requireScope(request, found);
+      return showCase(found);
+    },
+  );
+
+  app.post(
+    "/cases/:id/decisions",
+    {
+      config: { access: DECIDE },
+      schema: {
+        params: byId,
+        body: z.strictObject({
+          decision: z.enum(CASE_DECISIONS),
+          version: versionSeen,
+          reason,
+          /** Who was fraud. Only to confirm, and then at least one. */
+          beneficiary_ids: z.array(uuidV7String).max(1000).default([]),
+        }),
+        response: { 200: caseView },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, await caseById(pool, id));
+      const { beneficiary_ids: people, ...decision } = request.body;
+      return showCase(await decideCase(pool, id, { ...decision, people }, principalOf(request).id));
+    },
+  );
+
+  app.get(
+    "/programmes/:id/thresholds",
+    { config: { access: READ }, schema: { params: byId, response: { 200: thresholdsView } } },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, { country: await countryOf(pool, id), programmeId: id });
+      return showThresholds(await thresholdsOf(pool, id));
+    },
+  );
+
+  app.put(
+    "/programmes/:id/thresholds",
+    {
+      config: { access: DECIDE },
+      schema: {
+        params: byId,
+        /** `version` is the one they replace; 0 for the usual ones. */
+        body: thresholdsView.extend({ reason }).strict(),
+        response: { 200: thresholdsView },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, { country: await countryOf(pool, id), programmeId: id });
+      const { body } = request;
+      return showThresholds(
+        await changeThresholds(
+          pool,
+          id,
+          { caseFrom: body.case_from, holdFrom: body.hold_from, version: body.version },
+          { by: principalOf(request).id, reason: body.reason },
+        ),
+      );
+    },
+  );
+
+  app.get(
+    "/fraud-loss",
+    {
+      config: { access: LOSS },
+      schema: {
+        response: {
+          200: z.object({
+            target: z.number(),
+            programmes: z.array(
+              z.object({
+                programme_id: z.string(),
+                paid: moneyWire,
+                lost: moneyWire,
+                rate: z.number(),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const reader = principalOf(request);
+      return {
+        target: FRAUD_LOSS_TARGET,
+        programmes: (await fraudLoss(pool))
+          .filter((each) => inScope(reader, each))
+          .map(({ programmeId, paid, lost, rate }) => ({
+            programme_id: programmeId,
+            paid,
+            lost,
+            rate,
+          })),
+      };
+    },
+  );
+
+  // A ratio, so that programmes in different currencies can be in one chart.
+  new Gauge({
+    name: "risk_fraud_loss_ratio",
+    help: "Paid to people found to be fraud, of everything paid; the target is below 0.005",
+    labelNames: ["programme_id"] as const,
+    registers: [app.metrics],
+    async collect() {
+      this.reset();
+      for (const { programmeId, rate } of await fraudLoss(pool)) {
+        this.set({ programme_id: programmeId }, rate);
+      }
+    },
+  });
 
   return app;
 }

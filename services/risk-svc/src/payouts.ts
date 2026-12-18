@@ -1,8 +1,10 @@
-// Payout rules (spec §9.4): whom a batch must not pay for now. Officer-level
-// signals, and people flagged in fraud cases, come with PLAN 3.5.
+// Payout rules (spec §9.4): whom a batch must not pay for now. People in fraud
+// cases, and those with too many signals of their own, come from cases.ts.
 import { recordAudit } from "@uplifta/audit-client";
 import { withTransaction, type Pool } from "@uplifta/db";
 import { compare, money, toMinorString, type CurrencyCode, type Money } from "@uplifta/money";
+
+import { suspects } from "./cases.ts";
 
 export interface PayeeFacts {
   /** What this person would get. */
@@ -74,10 +76,19 @@ export async function screenPayouts(pool: Pool, question: PayoutQuestion): Promi
       return rows;
     }
     const now = new Date();
+    const suspected = await suspects(
+      client,
+      programmeId,
+      payees.map(({ beneficiaryId }) => beneficiaryId),
+      now,
+    );
     const held = payees.flatMap(({ transferId, beneficiaryId, numberChangedAt }) => {
-      const rules = PAYOUT_RULES.filter((rule) =>
-        rule.applies({ amount, numberChangedAt, now }),
-      ).map(({ name }) => name);
+      const rules = [
+        ...PAYOUT_RULES.filter((rule) => rule.applies({ amount, numberChangedAt, now })).map(
+          ({ name }) => name,
+        ),
+        ...(suspected.get(beneficiaryId) ?? []),
+      ];
       return rules.length === 0 ? [] : [{ transferId, beneficiaryId, rules }];
     });
     for (const { transferId, beneficiaryId, rules } of held) {
