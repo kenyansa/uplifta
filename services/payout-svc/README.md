@@ -107,6 +107,7 @@ Once a second, `src/booking.ts` has the ledger book what is certain:
 Things to know:
 
 - **Once:** the attempt's id is the ledger's key, and settling and releasing share it. After a lost answer the same question is asked again.
+- **Together:** payments of one batch and rail that arrived are booked up to 100 at a time, because they all change the same two balances. Each still has its own entry. If the ledger refuses a group, nothing of it is booked, and each payment in it is asked about by itself.
 - **The ledger says no**, mostly because a rail's float is too low in the books: the payment stays `confirmed` with a `booking_problem`, is tried again every minute, and the log has one error for each rail. The beneficiary has the money either way. Locally, `npm run seed:demo` fills the floats.
 - **A rail says "paid" after the release:** nothing is changed by itself. It is logged as an error; reconciliation (PLAN 4.1) has to find and book it.
 - **Rail fees** are not booked yet. They come with the rails' statements (PLAN 4.1).

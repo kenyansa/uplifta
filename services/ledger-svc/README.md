@@ -17,6 +17,7 @@ npm test -- --project ledger-svc     # needs Docker
 | `POST /postings`                 | books any balanced entry                                         |
 | `POST /funds/reserve`            | programme fund → reserved, for a batch or a retried transfer     |
 | `POST /funds/settle`             | reserved → rail float, for a confirmed transfer                  |
+| `POST /funds/settle-many`        | the same for up to 200 of one programme and rail, all or none    |
 | `POST /funds/release`            | reserved → programme fund, for a transfer that definitely failed |
 | `PUT /programmes/:id/accounts`   | opens a programme's two accounts, with its `country`             |
 | `POST /allocations`              | waiting gifts → programme fund, decided by finance               |
@@ -49,7 +50,7 @@ The `GET` endpoints and `POST /allocations` are also reachable through the gatew
 ## How it behaves
 
 - **Repeating is safe.** Each posting has a key: its source and kind, or the `reservation_id` or `attempt_id`. A new entry answers 201; the same one again answers 200 with the first entry; a different one under the same key answers 409 `posting_conflict`.
-- **An attempt ends once.** Settle and release share a key, so a transfer is paid or released, never both.
+- **An attempt ends once.** Settle and release share a key, so a transfer is paid or released, never both. That holds for `settle-many` too: each payment in it has its own entry and key, and one that was booked before is left as it is.
 - **Funds never go below zero.** Balances are locked while an entry is booked, always in the same order. A fund or float without enough answers 409 `insufficient_funds`.
 - **Conversions are checked.** The two amounts through `fx_clearing` must be worth the same at the named rate. A one-cent difference between a transfer's share of its batch and its own conversion goes to `fx_rounding`.
 - **Gifts** arrive as events on `donation.events` (`src/donations.ts`): the whole gift goes to `unallocated_donations`, the gateway's fee to `processing_fees`, and refunds and disputes take the gift out again. An event the books refuse goes to `dlq.ledger-svc` with an error in the log; while the database is down, events wait.
@@ -60,7 +61,7 @@ The `GET` endpoints and `POST /allocations` are also reachable through the gatew
 - **Refunds are held first** (`src/refunds.ts`, ADR-0007). `POST /refund-holds` takes a gift back from its programme at the rate it came, and moves it to `refund_clearing`, all in one transaction. When `donation.refunded` arrives it is booked; `donation.refund_failed` releases it. `allocation.reversed` says that the programme is short of it again.
 - **Payouts use the oldest gifts first.** That decides whether a gift is `not_started`, `pending` or `disbursed`. What has been used can only be paid back from `general_reserve`, which `recon-svc` fills with our own money.
 - **Disputes are stricter** (D22). A dispute of an allocated gift is refused and goes to `dlq.ledger-svc`, for a person. So is a refund made in PayPal's own dashboard after a payout used the gift. Other donors' money never pays for either.
-- **Other code in this service** books through `postEntry(client, …)`, inside its own transaction, and says who asked for it.
+- **Other code in this service** books through `postEntry(client, …)`, or `postEntries` for several at once, inside its own transaction, and says who asked for it.
 
 **Rail floats:** nothing books what finance pays in to a rail until PLAN 4.1. For the demo, `npm run seed:demo` puts the worth of 10,000 dollars on every rail, once, out of `general_reserve:USD` (`seed/floats.ts`; refused in production). When a float runs out, payments still arrive but wait to be booked.
 
