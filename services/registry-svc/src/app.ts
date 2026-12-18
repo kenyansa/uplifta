@@ -12,6 +12,7 @@ import { STATUSES } from "./lifecycle.ts";
 import {
   TEMPLATES,
   announce,
+  changeChecks,
   createCycle,
   createProgramme,
   cycleById,
@@ -23,6 +24,7 @@ import {
   type Programme,
   type Template,
 } from "./programmes.ts";
+import type { AccountNames, IdRegistry } from "./checks.ts";
 import type { Vault } from "./vault.ts";
 
 export interface Dependencies {
@@ -31,6 +33,9 @@ export interface Dependencies {
   pool: Pool;
   ledger: Ledger;
   vault: Vault;
+  idRegistry: IdRegistry;
+  accountNames: AccountNames;
+  sampled?: (percent: number) => boolean;
   authenticate: Authenticate;
 }
 
@@ -51,6 +56,8 @@ const programmeView = z.object({
   /** False for a moment, until the ledger has opened its accounts. */
   ready: z.boolean(),
   template,
+  back_check_percent: z.number().int(),
+  min_name_score: z.number().int(),
   announced_at: z.string().nullable(),
   version: z.number().int(),
   created_at: z.string(),
@@ -62,6 +69,8 @@ const show = (programme: Programme) => ({
   currency: programme.currency,
   ready: programme.ready,
   template: programme.template,
+  back_check_percent: programme.backCheckPercent,
+  min_name_score: programme.minNameScore,
   announced_at: programme.announcedAt?.toISOString() ?? null,
   version: programme.version,
   created_at: programme.createdAt.toISOString(),
@@ -102,7 +111,7 @@ const showPayee = (payee: Payee) => ({
 });
 
 export function buildApp(dependencies: Dependencies): App {
-  const { version, logger, pool, ledger, vault, authenticate } = dependencies;
+  const { version, logger, pool, ledger, authenticate } = dependencies;
   const app = createApp({
     service: "registry-svc",
     version,
@@ -194,6 +203,39 @@ export function buildApp(dependencies: Dependencies): App {
       requireScope(request, { country, programmeId: id });
       const actor = { type: "user", id: principalOf(request).id } as const;
       return show(await announce(pool, id, request.body.version, actor));
+    },
+  );
+
+  app.put(
+    "/programmes/:id/checks",
+    {
+      config: { access: MANAGE },
+      schema: {
+        params: byId,
+        body: z.strictObject({
+          back_check_percent: z.number().int().min(1).max(100),
+          min_name_score: z.number().int().min(70).max(100),
+          version: z.number().int().min(1),
+        }),
+        response: { 200: programmeView },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      const { body } = request;
+      const programme = await changeChecks(
+        pool,
+        id,
+        {
+          backCheckPercent: body.back_check_percent,
+          minNameScore: body.min_name_score,
+          version: body.version,
+        },
+        { type: "user", id: principalOf(request).id },
+      );
+      return show(programme);
     },
   );
 
@@ -344,6 +386,6 @@ export function buildApp(dependencies: Dependencies): App {
     },
   );
 
-  kybRoutes(app, { pool, vault });
+  kybRoutes(app, dependencies);
   return app;
 }

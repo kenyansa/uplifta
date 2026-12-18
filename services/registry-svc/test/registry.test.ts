@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { STAFF_ROLES, type Role } from "@uplifta/auth";
 import { createTestAuth, whoMayCall, type TestAuth } from "@uplifta/auth/testing";
-import { PAYOUT_CURRENCY, RAILS, uuidV7 } from "@uplifta/contracts";
+import { PAYOUT_CURRENCY, RAILS, uuidV7, type Rail } from "@uplifta/contracts";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import type { App } from "@uplifta/service";
@@ -13,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "v
 import { DEMO } from "../seed/people.ts";
 import { seedRegistry } from "../seed/seed.ts";
 import { buildApp } from "../src/app.ts";
+import { httpAccountNames, httpIdRegistry } from "../src/checks.ts";
 import { httpLedger } from "../src/ledger.ts";
 import { openAccounts } from "../src/programmes.ts";
 import { migrationSets } from "../src/server.ts";
@@ -44,7 +45,15 @@ const vault = {
         .slice(0, 32)}`;
     return Promise.resolve(values.map(({ kind }) => token(kind)));
   },
+  compare: () => Promise.resolve(100),
 };
+/** Whom the seed made known to the ID registers. */
+const register = { kept: new Set<string>() };
+const keepPerson = ({ nationalId }: { nationalId: string }) => {
+  register.kept.add(nationalId);
+  return Promise.resolve();
+};
+const nobody = { find: () => Promise.reject(new Error("not asked here")) };
 
 let auth: TestAuth;
 let pool: Pool;
@@ -60,6 +69,8 @@ beforeAll(async () => {
     pool,
     ledger,
     vault,
+    idRegistry: nobody,
+    accountNames: nobody,
     authenticate: auth.authenticatorOf("registry-svc"),
   });
 });
@@ -69,7 +80,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await pool.query(
-    `TRUNCATE payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+    `TRUNCATE back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
               programme_areas, programme_cycles, programmes, outbox`,
   );
   ledger.down = false;
@@ -279,7 +290,7 @@ it("says who may call what: staff look, one role makes, only payouts get payees"
 });
 
 it("says how to write to somebody, as a token, and to nobody else", async () => {
-  await seedRegistry({ pool, vault, ledger, logger });
+  await seedRegistry({ pool, vault, ledger, logger, keepPerson });
   const { rows } = await pool.query<{ id: string; language: string; token: string }>(
     `SELECT b.id, b.language, i.number_token AS token FROM beneficiaries b
        JOIN payout_instruments i ON i.beneficiary_id = b.id AND i.active LIMIT 1`,
@@ -304,7 +315,7 @@ it("says how to write to somebody, as a token, and to nobody else", async () => 
 });
 
 describe("the demo seed", () => {
-  const seed = () => seedRegistry({ pool, vault, ledger, logger });
+  const seed = () => seedRegistry({ pool, vault, ledger, logger, keepPerson });
   const [kenya, malawi] = DEMO;
   if (kenya === undefined || malawi === undefined) throw new Error("no demo");
   const approved = ({ people }: typeof kenya) =>
@@ -370,6 +381,7 @@ describe("the demo seed", () => {
     const before = await audited();
     const people = kenya.people.length + malawi.people.length;
     expect(before).toHaveLength(2 + 2 + 2 * people);
+    expect(register.kept.size).toBe(people);
     expect(await seed()).toBe(0);
     expect(vault.asked).toBe(asked);
     expect(await audited()).toEqual(before);
@@ -411,7 +423,7 @@ describe("the demo seed", () => {
 });
 
 it("says when a payout number replaced another, for the risk rules", async () => {
-  await seedRegistry({ pool, vault, ledger, logger });
+  await seedRegistry({ pool, vault, ledger, logger, keepPerson });
   const cycleId = DEMO[0]?.cycle.id ?? "";
   const ask = async () =>
     (await call("payout-svc", "GET", `/cycles/${cycleId}/payees`)).body.payees;
@@ -548,6 +560,43 @@ describe("the calls to the other services", () => {
       '{"country":"KE"}',
     ]);
     await expect(answering(409, "{}", open)).rejects.toThrow("HTTP 409");
+  });
+
+  it("ask a rail for the name on a number as every rail writes it", async () => {
+    const ask = async (rail: Rail, number: string, bankCode: string | null = null) =>
+      (
+        await answering(200, '{"account":"found","name":"Achieng"}', (baseUrl) =>
+          httpAccountNames({ baseUrl, token }).find({ rail, number, bankCode }),
+        )
+      ).heard?.body;
+    for (const typed of ["0199 000 001", "254199000001", "+254 199-000-001", "199000001"]) {
+      expect(await ask("airtel-ke", typed)).toBe('{"rail":"airtel-ke","phone":"+254199000001"}');
+    }
+    expect(await ask("orange-bw", "71234567")).toBe('{"rail":"orange-bw","phone":"+26771234567"}');
+    expect(await ask("bank-ke", "0100 ab-22", "01")).toBe(
+      '{"rail":"bank-ke","account":"0100AB22","bank_code":"01"}',
+    );
+    await expect(
+      answering(503, '{"code":"rail_unavailable"}', (baseUrl) =>
+        httpAccountNames({ baseUrl, token }).find({
+          rail: "airtel-ke",
+          number: "1",
+          bankCode: null,
+        }),
+      ),
+    ).rejects.toThrow("HTTP 503");
+  });
+
+  it("ask the register for an ID, and the vault for a score", async () => {
+    const find = (baseUrl: string) => httpIdRegistry({ baseUrl, token }).find("KE", "990000123");
+    const known = '{"person":{"full_name":"Achieng","date_of_birth":"1987-06-05"}}';
+    const { result, heard } = await answering(200, known, find);
+    expect(result).toEqual({ fullName: "Achieng", dateOfBirth: "1987-06-05" });
+    expect(heard?.request.url).toBe("/id-registries/KE/lookups");
+    expect((await answering(200, '{"person":null}', find)).result).toBeNull();
+    const compare = (baseUrl: string) => httpVault({ baseUrl, token }).compare("tok_x", "Achieng");
+    expect((await answering(200, '{"score":87}', compare)).result).toBe(87);
+    await expect(answering(200, '{"score":870}', compare)).rejects.toThrow();
   });
 
   it("take tokens only for what was sent, and keep it out of errors", async () => {

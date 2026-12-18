@@ -6,8 +6,9 @@ import { canonicalJson, recordAudit } from "@uplifta/audit-client";
 import { RAILS, type PayoutCountry, type Rail } from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { HttpProblem } from "@uplifta/service";
+import type { AccountNames } from "./checks.ts";
 import { beneficiaryById, requireVersion, setAside, type Beneficiary } from "./lifecycle.ts";
-import type { Actor } from "./programmes.ts";
+import { programmeById, type Actor } from "./programmes.ts";
 import type { Vault } from "./vault.ts";
 
 export interface Agent {
@@ -136,6 +137,8 @@ export interface Registration {
 export const signedText = (registration: Registration): string =>
   `uplifta:payout-number:v1\n${canonicalJson(registration)}`;
 
+export type NameCheck = "match" | "mismatch" | "no_account" | "not_supported" | "unavailable";
+
 export interface Instrument {
   id: string;
   beneficiaryId: string;
@@ -144,10 +147,14 @@ export interface Instrument {
   bankCode: string | null;
   agentId: string;
   active: boolean;
+  /** Whose it is, by the rail. Null: older than this check. */
+  nameCheck: NameCheck | null;
+  nameScore: number | null;
   createdAt: Date;
 }
 const INSTRUMENT = `id, beneficiary_id AS "beneficiaryId", rail, number_token AS "numberToken",
-  bank_code AS "bankCode", agent_id AS "agentId", active, created_at AS "createdAt"`;
+  bank_code AS "bankCode", agent_id AS "agentId", active, name_check AS "nameCheck",
+  name_score AS "nameScore", created_at AS "createdAt"`;
 
 export async function activeInstrument(
   db: Queryable,
@@ -160,7 +167,10 @@ export async function activeInstrument(
   return rows[0];
 }
 
-/** One answer for every way it can be wrong, so that nobody can try out agent ids. */
+/**
+ * One answer for every way it can be wrong, so that nobody can try out agent ids.
+ * Not 401: the gateway takes that for a fault between our own services.
+ */
 async function requireAgent(
   db: Queryable,
   registration: Registration,
@@ -175,9 +185,39 @@ async function requireAgent(
       keyFrom(agent.publicKey),
       Buffer.from(signature, "base64"),
     );
-  if (!good) throw new HttpProblem(401, "agent_refused");
+  if (!good) throw new HttpProblem(403, "agent_refused");
   return agent;
 }
+
+export interface Registering {
+  pool: Pool;
+  vault: Vault;
+  accountNames: AccountNames;
+}
+
+/** Asks the rail whose number it is, and the vault whether that is them (EGR-5). */
+async function checkName(
+  { pool, vault, accountNames }: Registering,
+  person: Beneficiary,
+  account: { rail: Rail; number: string; bankCode: string | null },
+): Promise<{ nameCheck: NameCheck; nameScore: number | null }> {
+  // Without an answer nobody is verified, and the agent can send it again.
+  const told = await accountNames.find(account).catch(() => undefined);
+  if (told === undefined) return { nameCheck: "unavailable", nameScore: null };
+  if (told.account !== "found") {
+    return {
+      nameCheck: told.account === "not_found" ? "no_account" : "not_supported",
+      nameScore: null,
+    };
+  }
+  const { minNameScore } = await programmeById(pool, person.programmeId);
+  const nameScore = await vault.compare(person.nameToken, told.name);
+  return { nameCheck: nameScore >= minNameScore ? "match" : "mismatch", nameScore };
+}
+const DOUBTS: Partial<Record<NameCheck, string>> = {
+  mismatch: "wallet_name_mismatch",
+  no_account: "no_such_account",
+};
 
 /**
  * Registers where somebody is paid. The first number is simply theirs. A new one
@@ -185,10 +225,11 @@ async function requireAgent(
  * risk-svc holds back payments to it for some days more.
  */
 export async function registerNumber(
-  { pool, vault }: { pool: Pool; vault: Vault },
+  stores: Registering,
   registration: Registration,
   signature: string,
 ): Promise<{ instrument: Instrument; beneficiary: Beneficiary; created: boolean }> {
+  const { pool, vault } = stores;
   const agent = await requireAgent(pool, registration, signature);
   const { registration_id: id, rail, number, bank_code: bankCode = null } = registration;
   const { rows } = await pool.query<{ id: string }>(
@@ -202,6 +243,25 @@ export async function registerNumber(
   const [numberToken] = await vault.tokenise(id, agent.country, [
     { kind: RAILS[rail].pays, value: number },
   ]);
+  const { nameCheck, nameScore } = await checkName(stores, await beneficiaryById(pool, found.id), {
+    rail,
+    number,
+    bankCode,
+  });
+  const doubt = DOUBTS[nameCheck];
+  const actor: Actor = { type: "system", id: `agent:${agent.id}` };
+  const hold = (client: Queryable, person: Beneficiary, name: string) =>
+    setAside(
+      client,
+      person,
+      "on_hold",
+      { name, subject: id },
+      {
+        actor,
+        action:
+          name === "number_changed" ? "beneficiary.number_changed" : "beneficiary.held_by_check",
+      },
+    );
   return withTransaction(pool, async (client) => {
     const person = await beneficiaryById(client, found.id, true);
     // Suspended a moment ago counts too.
@@ -209,7 +269,7 @@ export async function registerNumber(
       "SELECT FROM agents WHERE id = $1 AND status = 'approved' FOR SHARE",
       [agent.id],
     );
-    if (still.length === 0) throw new HttpProblem(401, "agent_refused");
+    if (still.length === 0) throw new HttpProblem(403, "agent_refused");
     const { rows: known } = await client.query<Instrument>(
       `SELECT ${INSTRUMENT} FROM payout_instruments WHERE id = $1`,
       [id],
@@ -222,7 +282,25 @@ export async function registerNumber(
         before.bankCode === bankCode &&
         before.agentId === agent.id;
       if (!same) throw new HttpProblem(409, "id_conflict");
-      return { instrument: before, beneficiary: person, created: false };
+      // The rail did not answer the first time.
+      if (!before.active || before.nameCheck !== "unavailable" || nameCheck === "unavailable") {
+        return { instrument: before, beneficiary: person, created: false };
+      }
+      await client.query(
+        `UPDATE payout_instruments SET name_check = $2, name_score = $3 WHERE id = $1`,
+        [id, nameCheck, nameScore],
+      );
+      const instrument = { ...before, nameCheck, nameScore };
+      await recordAudit(client, {
+        producer: "registry-svc",
+        actor,
+        action: "payout_instrument.name_checked",
+        target: { type: "payout_instrument", id },
+        before,
+        after: instrument,
+      });
+      const beneficiary = doubt === undefined ? person : await hold(client, person, doubt);
+      return { instrument, beneficiary, created: false };
     }
     if (["rejected", "withdrawn", "graduated"].includes(person.status)) {
       throw new HttpProblem(409, "wrong_status", `They are ${person.status}.`);
@@ -233,13 +311,13 @@ export async function registerNumber(
     }
     await client.query(
       `INSERT INTO payout_instruments
-         (id, beneficiary_id, country, rail, number_token, bank_code, agent_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [id, person.id, agent.country, rail, numberToken, bankCode, agent.id],
+         (id, beneficiary_id, country, rail, number_token, bank_code, agent_id, name_check,
+          name_score)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [id, person.id, agent.country, rail, numberToken, bankCode, agent.id, nameCheck, nameScore],
     );
     const instrument = await activeInstrument(client, person.id);
     if (instrument === undefined) throw new Error("a payout number disappeared");
-    const actor: Actor = { type: "system", id: `agent:${agent.id}` };
     await recordAudit(client, {
       producer: "registry-svc",
       actor,
@@ -249,18 +327,9 @@ export async function registerNumber(
       after: instrument,
     });
     const checked = (person.heldFrom ?? person.status) !== "enrolled";
-    const beneficiary = checked
-      ? await setAside(
-          client,
-          person,
-          "on_hold",
-          { name: "number_changed", subject: id },
-          {
-            actor,
-            action: "beneficiary.number_changed",
-          },
-        )
-      : person;
+    let beneficiary = person;
+    if (checked) beneficiary = await hold(client, beneficiary, "number_changed");
+    if (doubt !== undefined) beneficiary = await hold(client, beneficiary, doubt);
     return { instrument, beneficiary, created: true };
   });
 }

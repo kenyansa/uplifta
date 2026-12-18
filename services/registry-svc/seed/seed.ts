@@ -4,6 +4,7 @@
 // folder is not part of the service's build.
 import { generateKeyPairSync } from "node:crypto";
 import { recordAudit } from "@uplifta/audit-client";
+import type { PayoutCountry } from "@uplifta/contracts";
 import { withTransaction, type Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import type { Ledger } from "../src/ledger.ts";
@@ -18,11 +19,13 @@ export interface SeedDependencies {
   vault: Vault;
   ledger: Ledger;
   logger: Logger;
+  /** Makes somebody known to the mock ID registers, with their phone in their name. */
+  keepPerson: (person: Person, country: PayoutCountry) => Promise<void>;
 }
 
 /** Safe to run again: what is there already stays as it is. Returns how many people were added. */
 export async function seedRegistry(
-  { pool, vault, ledger, logger }: SeedDependencies,
+  { pool, vault, ledger, logger, keepPerson }: SeedDependencies,
   demo: readonly SeededProgramme[] = DEMO,
 ): Promise<number> {
   let added = 0;
@@ -33,6 +36,7 @@ export async function seedRegistry(
       await addAgent(pool, agent, programme.country);
     }
     for (const person of people) {
+      await keepPerson(person, programme.country);
       if (await addPerson(pool, vault, programme, person)) added++;
     }
   }

@@ -14,8 +14,8 @@ const PRODUCER = "registry-svc";
  * time to count everybody first, so nobody needs a closer look for that alone.
  */
 export const TEMPLATES = {
-  standard: { censusRequired: true },
-  emergency: { censusRequired: false },
+  standard: { censusRequired: true, backCheckPercent: 10, minNameScore: 85 },
+  emergency: { censusRequired: false, backCheckPercent: 5, minNameScore: 80 },
 } as const;
 export type Template = keyof typeof TEMPLATES;
 
@@ -30,6 +30,8 @@ export interface Programme {
   /** From when people know about it: whoever is counted later needs a closer look. */
   announcedAt: Date | null;
   version: number;
+  backCheckPercent: number;
+  minNameScore: number;
   createdAt: Date;
 }
 export interface Cycle {
@@ -44,7 +46,8 @@ export interface Cycle {
 }
 
 const PROGRAMME = `id, name, country, currency, accounts_opened_at IS NOT NULL AS ready,
-  template, announced_at AS "announcedAt", version, created_at AS "createdAt"`;
+  template, announced_at AS "announcedAt", version,
+  back_check_percent AS "backCheckPercent", min_name_score AS "minNameScore", created_at AS "createdAt"`;
 
 /** A name that is taken fails on its unique index, also for two at one moment. */
 export async function unlessTaken<T>(work: Promise<T>): Promise<T> {
@@ -89,9 +92,19 @@ export async function createProgramme(
     withTransaction(pool, async (client) => {
       const currency = PAYOUT_CURRENCY[country];
       const { rowCount } = await client.query(
-        `INSERT INTO programmes (id, name, country, currency, template) VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO programmes (id, name, country, currency, template,
+                                 back_check_percent, min_name_score)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (id) DO NOTHING`,
-        [id, name, country, currency, template],
+        [
+          id,
+          name,
+          country,
+          currency,
+          template,
+          TEMPLATES[template].backCheckPercent,
+          TEMPLATES[template].minNameScore,
+        ],
       );
       const programme = await programmeById(client, id);
       if (rowCount === 0) {
@@ -115,6 +128,35 @@ export async function createProgramme(
       return { programme, created: true };
     }),
   );
+}
+
+/** How closely its people are checked. For those verified from now on. */
+export async function changeChecks(
+  pool: Pool,
+  id: string,
+  checks: { backCheckPercent: number; minNameScore: number; version: number },
+  actor: Actor,
+): Promise<Programme> {
+  return withTransaction(pool, async (client) => {
+    const before = await programmeById(client, id);
+    const { rowCount } = await client.query(
+      `UPDATE programmes SET back_check_percent = $3, min_name_score = $4, version = version + 1
+        WHERE id = $1 AND version = $2`,
+      [id, checks.version, checks.backCheckPercent, checks.minNameScore],
+    );
+    if (rowCount !== 1) throw new HttpProblem(409, "version_conflict");
+    const after = await programmeById(client, id);
+    await recordAudit(client, {
+      producer: PRODUCER,
+      actor,
+      action: "programme.checks_changed",
+      target: { type: "programme", id },
+      targetVersion: after.version,
+      before,
+      after,
+    });
+    return after;
+  });
 }
 
 /** People hear of it now: the census that counts is the one made before this. */

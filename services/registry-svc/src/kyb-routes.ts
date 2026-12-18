@@ -2,7 +2,6 @@
 // decisions. No answer holds personal data, nor the tokens that stand for it.
 import type { Access, Role } from "@uplifta/auth";
 import { RAILS, payoutCountry, sha256Hex, uuidV7String, type Rail } from "@uplifta/contracts";
-import type { Pool } from "@uplifta/db";
 import { HttpProblem, principalOf, requireScope, type App } from "@uplifta/service";
 import { z } from "zod";
 import {
@@ -14,6 +13,7 @@ import {
   proposeAgent,
   registerNumber,
   type Agent,
+  type Registering,
 } from "./agents.ts";
 import { DECISIONS, decide, enroll, type Decision } from "./enrollment.ts";
 import {
@@ -25,7 +25,16 @@ import {
 } from "./lifecycle.ts";
 import { addArea, areas, countHousehold, isAreaCell, type Area } from "./places.ts";
 import { programmeById } from "./programmes.ts";
-import type { Vault } from "./vault.ts";
+import {
+  OUTCOMES,
+  backCheckById,
+  backChecks,
+  closeBackCheck,
+  verificationQueue,
+  verify,
+  type BackCheck,
+  type Verifying,
+} from "./verification.ts";
 
 const MANAGE: Access = { users: ["programme_manager"] };
 const FIELD: Access = { users: ["field_officer"] };
@@ -99,6 +108,7 @@ const personView = z.object({
   in_census: z.boolean(),
   enrolled_by: z.string().nullable(),
   enrolled_at: z.string().nullable(),
+  verified_by: z.string().nullable(),
   /** For the agent. It names them, and proves nothing. */
   registration_code: z.string().nullable(),
   version,
@@ -113,6 +123,7 @@ const showPerson = (person: Beneficiary) => ({
   in_census: person.householdId !== null,
   enrolled_by: person.enrolledBy,
   enrolled_at: person.enrolledAt?.toISOString() ?? null,
+  verified_by: person.verifiedBy,
   registration_code: person.registrationCode,
   version: person.version,
 });
@@ -134,10 +145,31 @@ const showAgent = (agent: Agent) => ({
   version: agent.version,
 });
 
+const VERIFY: Access = { users: ["verifier"] };
+const CALL: Access = { users: ["verifier", "risk_analyst"] };
+const backCheckView = z.object({
+  back_check_id: z.string(),
+  beneficiary_id: z.string(),
+  why: z.enum(["sample", "review"]),
+  status: z.enum(["open", "confirmed", "not_confirmed"]),
+  attempts: z.number().int(),
+  version,
+  created_at: z.string(),
+});
+const showBackCheck = (check: BackCheck) => ({
+  back_check_id: check.id,
+  beneficiary_id: check.beneficiaryId,
+  why: check.why,
+  status: check.status,
+  attempts: check.attempts,
+  version: check.version,
+  created_at: check.createdAt.toISOString(),
+});
+
 export const AGENT_SIGNATURE = "x-uplifta-agent-signature";
 const railName = z.enum(Object.keys(RAILS) as [Rail, ...Rail[]]);
 
-export function kybRoutes(app: App, stores: { pool: Pool; vault: Vault }): void {
+export function kybRoutes(app: App, stores: Registering & Verifying): void {
   const { pool } = stores;
 
   app.post(
@@ -315,6 +347,8 @@ export function kybRoutes(app: App, stores: { pool: Pool; vault: Vault }): void 
                 rail: z.string(),
                 agent_id: z.string(),
                 registered_at: z.string(),
+                name_check: z.string().nullable(),
+                name_score: z.number().int().nullable(),
               })
               .nullable(),
           }),
@@ -339,6 +373,8 @@ export function kybRoutes(app: App, stores: { pool: Pool; vault: Vault }): void 
                 rail: number.rail,
                 agent_id: number.agentId,
                 registered_at: number.createdAt.toISOString(),
+                name_check: number.nameCheck,
+                name_score: number.nameScore,
               },
       };
     },
@@ -361,6 +397,92 @@ export function kybRoutes(app: App, stores: { pool: Pool; vault: Vault }): void 
         throw new HttpProblem(403, "forbidden");
       requireScope(request, await beneficiaryById(pool, request.params.id));
       return showPerson(await decide(pool, request.params.id, request.body, caller.id));
+    },
+  );
+
+  app.get(
+    "/programmes/:id/verifications",
+    {
+      config: { access: VERIFY },
+      schema: {
+        params: byId,
+        querystring: z.strictObject({
+          after: uuidV7String.optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+        }),
+        response: {
+          200: z.object({ beneficiaries: z.array(personView), next: z.string().nullable() }),
+        },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      const { after, limit } = request.query;
+      const who = principalOf(request).id;
+      const page = await verificationQueue(pool, id, who, { after, limit });
+      return { beneficiaries: page.beneficiaries.map(showPerson), next: page.next };
+    },
+  );
+
+  app.post(
+    "/beneficiaries/:id/verify",
+    {
+      config: { access: VERIFY },
+      schema: {
+        params: byId,
+        /** The number on their ID card, as the verifier reads it. */
+        body: z.strictObject({ national_id: z.string().min(5).max(40), version }),
+        /** Verified, or on hold with the reasons. */
+        response: { 200: personView },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, await beneficiaryById(pool, id));
+      const { national_id: nationalId, version: seen } = request.body;
+      const by = principalOf(request).id;
+      return showPerson(await verify(stores, id, { nationalId, version: seen }, by));
+    },
+  );
+
+  // Not shown to whoever enrolled or verified them, so that nobody knows who is called.
+  app.get(
+    "/programmes/:id/back-checks",
+    {
+      config: { access: CALL },
+      schema: {
+        params: byId,
+        querystring: z.strictObject({
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+        }),
+        response: { 200: z.object({ back_checks: z.array(backCheckView) }) },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      const found = await backChecks(pool, id, principalOf(request).id, request.query.limit);
+      return { back_checks: found.map(showBackCheck) };
+    },
+  );
+
+  app.post(
+    "/back-checks/:id/results",
+    {
+      config: { access: CALL },
+      schema: {
+        params: byId,
+        body: z.strictObject({ outcome: z.enum(OUTCOMES), version, reason }),
+        response: { 200: backCheckView },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, await backCheckById(pool, id));
+      return showBackCheck(await closeBackCheck(pool, id, request.body, principalOf(request).id));
     },
   );
 

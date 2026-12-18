@@ -171,6 +171,8 @@ describe("the census and enrollment", () => {
       in_census: false,
     });
     expect(await reasonsOf(id)).toEqual(["not_in_census"]);
+    expect(await h.decide(h.verifier, id, "release")).toMatchObject({ code: "back_check_open" });
+    expect((await h.callBack(id)).http).toBe(200);
     expect(await h.decide(h.verifier, id, "release")).toMatchObject({ status: "enrolled" });
   });
 
@@ -289,7 +291,7 @@ describe("a payout number", () => {
         "registry-svc",
       );
       expect(await h.register(ours, h.registration(code), { token }), role).toMatchObject({
-        http: 401,
+        http: 403,
         code: "agent_refused",
       });
     }
@@ -299,7 +301,9 @@ describe("a payout number", () => {
     expect(changes).toEqual([
       "POST /agents",
       "POST /agents/:id/decisions",
+      "POST /back-checks/:id/results",
       "POST /beneficiaries/:id/decisions",
+      "POST /beneficiaries/:id/verify",
       "POST /payout-numbers",
       "POST /programmes",
       "POST /programmes/:id/announce",
@@ -307,6 +311,7 @@ describe("a payout number", () => {
       "POST /programmes/:id/cycles",
       "POST /programmes/:id/enrollments",
       "POST /programmes/:id/households",
+      "PUT /programmes/:id/checks",
     ]);
   });
 
@@ -314,7 +319,7 @@ describe("a payout number", () => {
     const { id, code } = await enrolled(await programmeAtHome());
     const key = await h.agent();
     const signed = h.registration(code);
-    const refused = { http: 401, code: "agent_refused" };
+    const refused = { http: 403, code: "agent_refused" };
     for (const change of [
       { number: "0199000009" },
       { rail: "mpesa-ke" as const },

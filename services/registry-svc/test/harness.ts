@@ -11,9 +11,11 @@ import { inject } from "vitest";
 import { signedText, type Registration } from "../src/agents.ts";
 import { buildApp } from "../src/app.ts";
 import { migrationSets } from "../src/server.ts";
+import type { AccountNames, IdRegistry } from "../src/checks.ts";
 import type { Vault } from "../src/vault.ts";
 
 /** In Siaya, and some 30 kilometres from there. */
+export const NAME = "Achieng Quillfeather";
 export const HOME = "-0.060700,34.288100";
 export const ELSEWHERE = "-0.300000,34.500000";
 /** The resolution 7 cell around HOME: about five square kilometres. */
@@ -23,6 +25,8 @@ export { latLngToCell } from "h3-js";
 function standInVault() {
   const requests = new Map<string, string>();
   const values = new Map<string, string>();
+  /** What comparing with this value gives, where a test says so. */
+  const scores = new Map<string, number>();
   const vault: Vault = {
     tokenise(requestId, _country, given) {
       const before = requests.get(requestId);
@@ -42,8 +46,10 @@ function standInVault() {
         }),
       );
     },
+    compare: (token, value) =>
+      Promise.resolve(scores.get(value) ?? (values.get(token) === value ? 100 : 40)),
   };
-  return { vault, values };
+  return { vault, values, scores };
 }
 
 export interface Who {
@@ -54,13 +60,18 @@ export interface Who {
 }
 export interface Answer {
   code?: string;
+  verified_by: string | null;
+  back_checks: { back_check_id: string; version: number; why: string; beneficiary_id: string }[];
+  attempts: number;
+  back_check_percent: number;
+  min_name_score: number;
   version: number;
   status: string;
   held_from: string | null;
   in_census: boolean;
   registration_code: string | null;
   review_reasons: { reason: string }[];
-  payout: { instrument_id: string; rail: string } | null;
+  payout: { instrument_id: string; rail: string; name_check: string | null } | null;
   beneficiaries: { beneficiary_id: string }[];
   next: string | null;
   agents: { agent_id: string }[];
@@ -75,7 +86,18 @@ export async function startHarness() {
   await migrate({ url, sets: migrationSets });
   const pool = createPool({ url, applicationName: "registry-test", max: 10 });
   const lines: string[] = [];
-  const { vault, values } = standInVault();
+  const { vault, values, scores } = standInVault();
+  /** What the others say; null is nobody, and undefined is no answer. */
+  const world = {
+    person: { fullName: NAME, dateOfBirth: "1987-06-05" } as
+      Awaited<ReturnType<IdRegistry["find"]>> | undefined,
+    account: { account: "found", name: NAME } as
+      Awaited<ReturnType<AccountNames["find"]>> | undefined,
+    inSample: false,
+    percents: [] as number[],
+  };
+  const told = <T>(answer: T | undefined): Promise<T> =>
+    answer === undefined ? Promise.reject(new Error("no answer")) : Promise.resolve(answer);
   const app = buildApp({
     version: "test",
     logger: createLogger({
@@ -84,6 +106,12 @@ export async function startHarness() {
     }),
     pool,
     vault,
+    idRegistry: { find: () => told(world.person) },
+    accountNames: { find: () => told(world.account) },
+    sampled: (percent) => {
+      world.percents.push(percent);
+      return world.inSample;
+    },
     ledger: { openProgramme: () => Promise.resolve() },
     authenticate: auth.authenticatorOf("registry-svc"),
   });
@@ -135,7 +163,7 @@ export async function startHarness() {
   const household = (fields: object = {}) => ({
     household_id: uuidV7(),
     beneficiary_id: uuidV7(),
-    full_name: "Achieng Quillfeather",
+    full_name: NAME,
     language: "sw",
     gps: HOME,
     members: 5,
@@ -145,7 +173,7 @@ export async function startHarness() {
   const enrollment = (beneficiaryId: string, fields: object = {}) => ({
     enrollment_id: uuidV7(),
     beneficiary_id: beneficiaryId,
-    full_name: "Achieng Quillfeather",
+    full_name: NAME,
     national_id: "990000123",
     date_of_birth: "1987-06-05",
     gps: HOME,
@@ -198,8 +226,28 @@ export async function startHarness() {
       reason: "Because the test says so",
     });
 
+  /** Somebody who had nothing to do with them calls them. */
+  async function callBack(
+    id: string,
+    outcome = "confirmed",
+    who: Who = { role: "verifier", id: "caller" },
+  ) {
+    const { rows } = await pool.query<{ id: string; version: number }>(
+      "SELECT id, version FROM back_checks WHERE beneficiary_id = $1 AND status = 'open'",
+      [id],
+    );
+    return call(who, "POST", `/back-checks/${rows[0]?.id ?? uuidV7()}/results`, {
+      outcome,
+      version: rows[0]?.version ?? 1,
+      reason: "Called them at home",
+    });
+  }
+
   return {
     app,
+    world,
+    scores,
+    callBack,
     auth,
     pool,
     lines,
@@ -220,11 +268,16 @@ export async function startHarness() {
     decide,
     async clear() {
       await pool.query(
-        `TRUNCATE payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+        `TRUNCATE back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
                   programme_areas, programme_cycles, programmes, outbox`,
       );
       lines.length = 0;
       values.clear();
+      scores.clear();
+      world.person = { fullName: NAME, dateOfBirth: "1987-06-05" };
+      world.account = { account: "found", name: NAME };
+      world.inSample = false;
+      world.percents.length = 0;
     },
     async close() {
       await app.close();

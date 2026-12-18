@@ -2,13 +2,16 @@
 import { randomInt } from "node:crypto";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import { HttpProblem } from "@uplifta/service";
+import { activeInstrument } from "./agents.ts";
 import {
+  HELD_BY_STAFF,
   announceChange,
   beneficiaryById,
   findBeneficiary,
   isAside,
   move,
   openReason,
+  requireCalled,
   requireOther,
   requireVersion,
   type Beneficiary,
@@ -17,6 +20,7 @@ import {
 import { areaAround, areas, cellOf, recordConsent, type Consent } from "./places.ts";
 import { TEMPLATES, programmeById, type Programme } from "./programmes.ts";
 import type { Vault } from "./vault.ts";
+import { requireNameCheck } from "./verification.ts";
 
 /** No 0, 1, O or I: it is read aloud and written down. */
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -150,13 +154,20 @@ export async function decide(
   return withTransaction(pool, async (client) => {
     const person = await beneficiaryById(client, id, true);
     requireVersion(person, version);
-    if (FORWARD.includes(decision)) requireOther(person, by);
+    if (FORWARD.includes(decision)) {
+      requireOther(person, by);
+      await requireCalled(client, id);
+      requireNameCheck(await activeInstrument(client, id));
+    }
+    if (decision === "approve" && person.verifiedBy === by) {
+      throw new HttpProblem(403, "separation_of_duties", "Whoever verified them cannot do this.");
+    }
     const why = {
       actor: { type: "user", id: by },
       action: `beneficiary.${decision}`,
       reason,
     } as const;
-    if (decision === "hold") await openReason(client, id, "held_by_staff");
+    if (decision === "hold") await openReason(client, id, HELD_BY_STAFF);
     if (decision !== "release") return move(client, person, { to: ENDS[decision], ...why });
     if (!isAside(person) || person.heldFrom === null) {
       throw new HttpProblem(409, "wrong_status", `They are ${person.status}: not possible now.`);

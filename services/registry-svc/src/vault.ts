@@ -12,6 +12,8 @@ export interface Vault {
     country: PayoutCountry,
     values: readonly { kind: PiiKind; value: string }[],
   ): Promise<string[]>;
+  /** How alike a value is to the one behind a token, from 0 to 100. Nothing is read. */
+  compare(token: string, value: string): Promise<number>;
 }
 
 const answer = z.object({ tokens: z.array(z.object({ kind: z.string(), token: z.string() })) });
@@ -23,32 +25,35 @@ export function httpVault(options: {
   timeoutMs?: number;
 }): Vault {
   const { baseUrl, token, timeoutMs = 10_000 } = options;
+  async function post(path: string, sent: object): Promise<unknown> {
+    const response = await fetch(baseUrl + path, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json" },
+      body: JSON.stringify(sent),
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const body: unknown = await response.json();
+    if (response.ok) return body;
+    // Its code, never its text: what we sent was personal.
+    const code = problem.safeParse(body).data?.code ?? "unknown";
+    const message = `vault-svc refused: ${code}`;
+    if (code === "invalid_value") throw new HttpProblem(400, code, message);
+    if (code === "request_id_reused") throw new HttpProblem(409, "id_conflict", message);
+    throw new Error(message);
+  }
   return {
     async tokenise(requestId, country, values) {
-      const response = await fetch(`${baseUrl}/tokens`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${await token()}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ request_id: requestId, country, values }),
-        redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      const body: unknown = await response.json();
-      if (!response.ok) {
-        // Its code, never its text: what we sent was personal.
-        const code = problem.safeParse(body).data?.code ?? "unknown";
-        const message = `vault-svc refused: ${code}`;
-        if (code === "invalid_value") throw new HttpProblem(400, code, message);
-        if (code === "request_id_reused") throw new HttpProblem(409, "id_conflict", message);
-        throw new Error(message);
-      }
+      const body = await post("/tokens", { request_id: requestId, country, values });
       const { tokens } = answer.parse(body);
       if (tokens.length !== values.length || tokens.some((t, n) => t.kind !== values[n]?.kind)) {
         throw new Error("vault-svc gave other tokens than asked for");
       }
       return tokens.map((each) => each.token);
+    },
+    async compare(stored, value) {
+      const body = await post(`/tokens/${stored}/compare`, { value });
+      return z.object({ score: z.number().int().min(0).max(100) }).parse(body).score;
     },
   };
 }

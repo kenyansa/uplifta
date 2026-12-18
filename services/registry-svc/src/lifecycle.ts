@@ -53,6 +53,7 @@ export interface Beneficiary {
   enrollmentId: string | null;
   enrolledBy: string | null;
   enrolledAt: Date | null;
+  verifiedBy: string | null;
   registrationCode: string | null;
   nameToken: string;
   nationalIdToken: string | null;
@@ -61,7 +62,7 @@ export interface Beneficiary {
 const BENEFICIARY = `SELECT b.id, b.programme_id AS "programmeId", b.country, b.status, b.language,
     b.version, b.held_from AS "heldFrom", b.household_id AS "householdId",
     h.recorded_by AS "recordedBy", b.enrollment_id AS "enrollmentId",
-    b.enrolled_by AS "enrolledBy", b.enrolled_at AS "enrolledAt",
+    b.enrolled_by AS "enrolledBy", b.enrolled_at AS "enrolledAt", b.verified_by AS "verifiedBy",
     b.registration_code AS "registrationCode", b.full_name_token AS "nameToken",
     b.national_id_token AS "nationalIdToken", b.date_of_birth_token AS "birthToken"
   FROM beneficiaries b LEFT JOIN households h ON h.id = b.household_id`;
@@ -95,12 +96,17 @@ export async function listBeneficiaries(
     status,
     after,
     limit,
-  }: { status: Status | undefined; after: string | undefined; limit: number },
+    toVerifyBy,
+  }: { status: Status | undefined; after: string | undefined; limit: number; toVerifyBy?: string },
 ): Promise<{ beneficiaries: Beneficiary[]; next: string | null }> {
   const { rows } = await db.query<Beneficiary>(
     `${BENEFICIARY} WHERE b.programme_id = $1 AND ($2::text IS NULL OR b.status = $2)
-        AND ($3::uuid IS NULL OR b.id > $3) ORDER BY b.id LIMIT $4`,
-    [programmeId, status ?? null, after ?? null, limit + 1],
+        AND ($3::uuid IS NULL OR b.id > $3)
+        AND ($5::text IS NULL OR (b.enrolled_by IS DISTINCT FROM $5
+          AND h.recorded_by IS DISTINCT FROM $5 AND EXISTS (
+            SELECT FROM payout_instruments i WHERE i.beneficiary_id = b.id AND i.active)))
+      ORDER BY b.id LIMIT $4`,
+    [programmeId, status ?? null, after ?? null, limit + 1, toVerifyBy ?? null],
   );
   const page = rows.slice(0, limit);
   return { beneficiaries: page, next: rows.length > limit ? (page.at(-1)?.id ?? null) : null };
@@ -208,7 +214,32 @@ export async function move(
   return after;
 }
 
-/** Opens a reason to look at somebody. Open already: nothing new. */
+/** Somebody independent has to call them. One call at a time. */
+export async function openBackCheck(
+  client: Queryable,
+  id: string,
+  why: "sample" | "review",
+): Promise<void> {
+  await client.query(
+    `INSERT INTO back_checks (id, beneficiary_id, why) VALUES ($1, $2, $3)
+     ON CONFLICT (beneficiary_id) WHERE status = 'open' DO NOTHING`,
+    [uuidV7(), id, why],
+  );
+}
+export async function requireCalled(db: Queryable, id: string): Promise<void> {
+  const { rows } = await db.query(
+    "SELECT FROM back_checks WHERE beneficiary_id = $1 AND status = 'open'",
+    [id],
+  );
+  if (rows.length > 0) {
+    throw new HttpProblem(409, "back_check_open", "Somebody independent has to call them first.");
+  }
+}
+
+/** Put on hold by a member of staff: they know why, so nobody needs to be called. */
+export const HELD_BY_STAFF = "held_by_staff";
+
+/** Opens a reason to look at somebody, and has them called. Open already: nothing new. */
 export async function openReason(
   client: Queryable,
   id: string,
@@ -220,6 +251,7 @@ export async function openReason(
      ON CONFLICT (beneficiary_id, reason, subject) WHERE closed_at IS NULL DO NOTHING`,
     [uuidV7(), id, reason, subject],
   );
+  if (reason !== HELD_BY_STAFF) await openBackCheck(client, id, "review");
 }
 
 /** Sets somebody aside until a person has looked. Aside already: one more reason. */

@@ -25,6 +25,23 @@ try {
       baseUrl: "http://127.0.0.1:4002",
       token: () => tokens.for("ledger-svc"),
     }),
+    keepPerson: async (person, country) => {
+      const response = await fetch("http://127.0.0.1:4011/people", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${await tokens.for("rail-simulator")}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          country,
+          national_id: person.nationalId,
+          full_name: person.fullName,
+          date_of_birth: person.dateOfBirth,
+          numbers: [{ number: person.phone }],
+        }),
+      });
+      if (!response.ok) throw new Error(`rail-simulator answered ${String(response.status)}`);
+    },
     logger: createLogger({ service: "seed-demo" }),
   });
   const { rows } = await pool.query<{ name: string; approved: number; ready: boolean }>(

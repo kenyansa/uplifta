@@ -5,6 +5,7 @@ import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
 import { authenticatorFor, runService, serviceConfig, serviceTokens } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
+import { httpAccountNames, httpIdRegistry } from "./checks.ts";
 import { httpLedger } from "./ledger.ts";
 import { openAccounts } from "./programmes.ts";
 import { httpVault } from "./vault.ts";
@@ -32,6 +33,14 @@ export async function start(telemetry: Telemetry): Promise<void> {
   const vault = httpVault({
     baseUrl: setting("VAULT_SVC_URL", "http://127.0.0.1:4006"),
     token: () => tokens.for("vault-svc"),
+  });
+  const idRegistry = httpIdRegistry({
+    baseUrl: setting("RAIL_SIMULATOR_URL", "http://127.0.0.1:4011"),
+    token: () => tokens.for("rail-simulator"),
+  });
+  const accountNames = httpAccountNames({
+    baseUrl: setting("PAYOUT_SVC_URL", "http://127.0.0.1:4004"),
+    token: () => tokens.for("payout-svc"),
   });
   await runService({
     ...config,
@@ -65,7 +74,16 @@ export async function start(telemetry: Telemetry): Promise<void> {
         stopping.abort();
         await opening;
       });
-      return buildApp({ version: config.version, logger, pool, ledger, vault, authenticate });
+      return buildApp({
+        version: config.version,
+        logger,
+        pool,
+        ledger,
+        vault,
+        idRegistry,
+        accountNames,
+        authenticate,
+      });
     },
   });
 }

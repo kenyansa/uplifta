@@ -20,6 +20,11 @@ npm run seed:demo                      # the demo's programmes, people and rail 
 | `POST /programmes/:id/enrollments`                            | `field_officer`                                       | enrolls somebody, and answers with their code for the agent                   |
 | `GET /programmes/:id/beneficiaries`, `GET /beneficiaries/:id` | field, verifying, programme, risk and audit staff     | states and reasons, no personal data                                          |
 | `POST /beneficiaries/:id/decisions`                           | by decision, see `DECIDERS`                           | hold, release, reject, withdraw, approve, graduate                            |
+| `PUT /programmes/:id/checks`                                  | `programme_manager`                                   | how many in a hundred are called back, and how alike names have to be         |
+| `GET /programmes/:id/verifications`                           | `verifier`                                            | whom they may verify now                                                      |
+| `POST /beneficiaries/:id/verify`                              | `verifier`                                            | verifies somebody, or sets them aside with the reasons                        |
+| `GET /programmes/:id/back-checks`                             | `verifier`, `risk_analyst`                            | whom they may call                                                            |
+| `POST /back-checks/:id/results`                               | `verifier`, `risk_analyst`                            | what came of a call                                                           |
 | `POST /agents`, `GET /agents`                                 | `admin`, `programme_manager`                          | proposes an independent agent                                                 |
 | `POST /agents/:id/decisions`                                  | `risk_analyst`, never whoever proposed it             | approves or suspends an agent                                                 |
 | `POST /payout-numbers`                                        | an approved agent, by signature                       | where somebody is paid                                                        |
@@ -39,11 +44,25 @@ All but the payees and contacts can be reached through the gateway, under `/api`
 - **Consent comes first** (KYB-2). Nothing about a person is taken without it. We keep a hash of the signature or recording; the file itself comes with sync (PLAN 3.7).
 - **Only an independent agent can register a payout number.** It signs each one with its own Ed25519 key, over `signedText` in `src/agents.ts`. We have only the public half, so nobody here can sign for it. Making an agent takes two people. A suspended agent does not come back with the same key.
 - **A new number for somebody already checked** puts them `on_hold`, and `risk-svc` holds back payments to it for seven days more.
-- **Whoever counted or enrolled somebody** cannot release or approve them.
+- **Whoever counted or enrolled somebody** cannot verify, release, approve or call them. Whoever verified them cannot approve or call them either.
+
+## Verification (KYB-4)
+
+1. **The payout number.** When an agent registers one, `payout-svc` asks the rail whose it is. Safaricom and Vodacom do not tell (`not_supported`). If the rail does not answer, nobody is verified until the agent has sent the same registration again.
+2. **The ID card.** The verifier types its number, which has to be the one the enroller typed. The national ID register (simulated) then gives a name and a birth date.
+3. **No name is read here.** `vault-svc` compares what the rail and the register say with what it holds, and answers with a score.
+4. **Any doubt** puts them `on_hold` with the reasons. If somebody releases them, that doubt is settled and does not come up again.
+5. **Back-checks.** A random share of those verified, and everybody who was set aside by a rule, is called by somebody independent. Until then they are neither released nor approved. An answer that does not fit flags them, and a second person has to call. A hold by staff needs no call.
+
+| Template    | Census needed | Called back | Names at least |
+| ----------- | ------------- | ----------- | -------------- |
+| `standard`  | yes           | 10%         | 85             |
+| `emergency` | no            | 5%          | 80             |
+
 - **Only the seed makes approved beneficiaries without all this.** It writes to the database directly, is not part of the service's build, and refuses to run in production.
 - **A cycle pays** those who are `approved` or `active` and have a payout number in use, at the moment it is asked. `payout-svc` keeps its own copy in the batch. Whoever is approved later can be in another batch of the same cycle.
 - **Amounts** are in whole units of the country's own money.
 - **Ids come from the caller**, so a repeat makes nothing twice: 201 the first time, then 200; another programme or cycle under the same id is a 409.
 - **The ledger may be down** when a programme is made. It is `ready: false` until its accounts are open, which is tried every few seconds.
 
-The code: `src/programmes.ts` programmes and cycles, `src/places.ts` areas and census, `src/enrollment.ts` enrollment and decisions, `src/agents.ts` agents and payout numbers, `src/beneficiaries.ts` whom a cycle pays, `src/vault.ts` and `src/ledger.ts` the calls to other services, `seed/` the demo's data.
+The code: `src/programmes.ts` programmes and cycles, `src/places.ts` areas and census, `src/enrollment.ts` enrollment and decisions, `src/agents.ts` agents and payout numbers, `src/verification.ts` verification and back-checks, `src/checks.ts` the ID register and the rails, `src/beneficiaries.ts` whom a cycle pays, `src/vault.ts` and `src/ledger.ts` the calls to other services, `seed/` the demo's data.
