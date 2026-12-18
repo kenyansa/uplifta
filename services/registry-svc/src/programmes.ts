@@ -4,6 +4,7 @@ import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { fromMinor, minorUnitScale, toMinorString, type Money } from "@uplifta/money";
 import { HttpProblem } from "@uplifta/service";
+import { TEMPLATE_RULES } from "./eligibility.ts";
 import type { Ledger } from "./ledger.ts";
 
 export type Actor = AuditEntry["actor"];
@@ -117,6 +118,11 @@ export async function createProgramme(
         }
         return { programme, created: false };
       }
+      await client.query(
+        `INSERT INTO eligibility_rule_sets (programme_id, version, rules, reason, created_by)
+         VALUES ($1, 1, $2, 'From the template', $3)`,
+        [id, JSON.stringify(TEMPLATE_RULES[template]), actor.id],
+      );
       await recordAudit(client, {
         producer: PRODUCER,
         actor,

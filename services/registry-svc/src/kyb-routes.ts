@@ -16,6 +16,14 @@ import {
   type Registering,
 } from "./agents.ts";
 import { duplicatesOf, requireLookedFor } from "./duplicates.ts";
+import {
+  changeRules,
+  decideEligibility,
+  decisionsAbout,
+  ruleSet,
+  ruleSets,
+  type RuleSet,
+} from "./eligibility.ts";
 import { DECISIONS, decide, enroll, type Decision } from "./enrollment.ts";
 import {
   STATUSES,
@@ -167,6 +175,23 @@ const showBackCheck = (check: BackCheck) => ({
   attempts: check.attempts,
   version: check.version,
   created_at: check.createdAt.toISOString(),
+});
+
+const ruleSetView = z.object({
+  programme_id: z.string(),
+  version,
+  rules: ruleSet,
+  reason: z.string(),
+  created_by: z.string(),
+  created_at: z.string(),
+});
+const showRules = (set: RuleSet) => ({
+  programme_id: set.programmeId,
+  version: set.version,
+  rules: set.rules,
+  reason: set.reason,
+  created_by: set.createdBy,
+  created_at: set.createdAt.toISOString(),
 });
 
 export const AGENT_SIGNATURE = "x-uplifta-agent-signature";
@@ -449,6 +474,118 @@ export function kybRoutes(app: App, stores: Registering & Verifying): void {
         throw new HttpProblem(403, "forbidden");
       requireScope(request, await beneficiaryById(pool, request.params.id));
       return showPerson(await decide(pool, request.params.id, request.body, caller.id));
+    },
+  );
+
+  app.get(
+    "/programmes/:id/rule-sets",
+    {
+      config: { access: READ },
+      schema: {
+        params: byId,
+        /** The one in use first. */
+        response: { 200: z.object({ rule_sets: z.array(ruleSetView) }) },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      return { rule_sets: (await ruleSets(pool, id)).map(showRules) };
+    },
+  );
+
+  app.post(
+    "/programmes/:id/rule-sets",
+    {
+      config: { access: MANAGE },
+      schema: {
+        params: byId,
+        /** `version` is the one in use, which these replace. */
+        body: z.strictObject({ version, rules: ruleSet, reason }),
+        response: { 201: ruleSetView },
+      },
+    },
+    async (request, reply) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      const made = await changeRules(pool, id, request.body, principalOf(request).id);
+      return reply.code(201).send(showRules(made));
+    },
+  );
+
+  // Decides about those who are verified, a page at a time.
+  app.post(
+    "/programmes/:id/eligibility",
+    {
+      config: { access: MANAGE },
+      schema: {
+        params: byId,
+        body: z.strictObject({
+          after: uuidV7String.optional(),
+          limit: z.number().int().min(1).max(200).default(100),
+        }),
+        response: {
+          200: z.object({
+            eligible: z.number().int(),
+            not_eligible: z.number().int(),
+            next: z.string().nullable(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { country } = await programmeById(pool, id);
+      requireScope(request, { country, programmeId: id });
+      const { after, limit } = request.body;
+      const done = await decideEligibility(pool, id, { after, limit }, principalOf(request).id);
+      return { eligible: done.eligible, not_eligible: done.notEligible, next: done.next };
+    },
+  );
+
+  app.get(
+    "/beneficiaries/:id/eligibility",
+    {
+      config: { access: READ },
+      schema: {
+        params: byId,
+        response: {
+          200: z.object({
+            /** The last first. */
+            decisions: z.array(
+              z.object({
+                rule_set_version: version,
+                eligible: z.boolean(),
+                rules: z.array(
+                  z.object({
+                    rule: z.string(),
+                    description: z.string(),
+                    outcome: z.enum(["passed", "failed", "accepted"]),
+                    found: z.union([z.boolean(), z.number()]).nullable(),
+                  }),
+                ),
+                decided_by: z.string(),
+                decided_at: z.string(),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      requireScope(request, await beneficiaryById(pool, id));
+      return {
+        decisions: (await decisionsAbout(pool, id)).map((each) => ({
+          rule_set_version: each.ruleSetVersion,
+          eligible: each.eligible,
+          rules: each.results,
+          decided_by: each.decidedBy,
+          decided_at: each.decidedAt.toISOString(),
+        })),
+      };
     },
   );
 

@@ -8,32 +8,35 @@ npm test -- --project registry-svc     # needs Docker
 npm run seed:demo                      # the demo's programmes, people and rail floats; needs `npm run dev`
 ```
 
-| Path                                                          | Who                                                   | What                                                                          |
-| ------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `POST /programmes`                                            | `programme_manager` of its country and all programmes | makes a programme and opens its ledger accounts                               |
-| `GET /programmes`, `/:id`                                     | staff, where they work; `payout-svc`                  | one or all, with how many beneficiaries in each state                         |
-| `POST /programmes/:id/cycles`                                 | `programme_manager`                                   | a round of payments: an amount each, and a day                                |
-| `GET /programmes/:id/cycles`                                  | staff; `payout-svc`                                   | its cycles                                                                    |
-| `POST /programmes/:id/areas`, `GET`                           | `programme_manager`; staff to read                    | a target area, as H3 cells of resolution 5 to 9                               |
-| `POST /programmes/:id/announce`                               | `programme_manager`                                   | people hear of it: whoever is counted later needs a closer look               |
-| `POST /programmes/:id/households`                             | `field_officer`                                       | the census: a household, and who would be paid for it                         |
-| `POST /programmes/:id/enrollments`                            | `field_officer`                                       | enrolls somebody, and answers with their code for the agent                   |
-| `GET /programmes/:id/beneficiaries`, `GET /beneficiaries/:id` | field, verifying, programme, risk and audit staff     | states and reasons, no personal data                                          |
-| `POST /beneficiaries/:id/decisions`                           | by decision, see `DECIDERS`                           | hold, release, reject, withdraw, approve, graduate                            |
-| `GET /beneficiaries/:id/duplicates`                           | verifying, programme, risk and audit staff            | who may be the same person, why, and how alike                                |
-| `PUT /programmes/:id/checks`                                  | `programme_manager`                                   | how many in a hundred are called back, and how alike names have to be         |
-| `GET /programmes/:id/verifications`                           | `verifier`                                            | whom they may verify now                                                      |
-| `POST /beneficiaries/:id/verify`                              | `verifier`                                            | verifies somebody, or sets them aside with the reasons                        |
-| `GET /programmes/:id/back-checks`                             | `verifier`, `risk_analyst`                            | whom they may call                                                            |
-| `POST /back-checks/:id/results`                               | `verifier`, `risk_analyst`                            | what came of a call                                                           |
-| `POST /agents`, `GET /agents`                                 | `admin`, `programme_manager`                          | proposes an independent agent                                                 |
-| `POST /agents/:id/decisions`                                  | `risk_analyst`, never whoever proposed it             | approves or suspends an agent                                                 |
-| `POST /payout-numbers`                                        | an approved agent, by signature                       | where somebody is paid                                                        |
-| `GET /cycles/:id`                                             | staff; `payout-svc`                                   | how many it would pay now, and how much in all                                |
-| `GET /cycles/:id/payees`                                      | `payout-svc`                                          | whom, on which rail, by token; in pages                                       |
-| `GET /cycles/:id/payees/:beneficiary_id`                      | `payout-svc`                                          | one of them, or null if they are not to be paid now; asked just before paying |
-| `GET /beneficiaries/:id/contact`                              | `notify-svc`                                          | their language, and their phone's token or null; for a message to them        |
-| `/health`, `/ready`, `/metrics`                               | anyone inside                                         |                                                                               |
+| Path                                                          | Who                                                                              | What                                                                          |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `POST /programmes`                                            | `programme_manager` of its country and all programmes                            | makes a programme and opens its ledger accounts                               |
+| `GET /programmes`, `/:id`                                     | staff, where they work; `payout-svc`                                             | one or all, with how many beneficiaries in each state                         |
+| `POST /programmes/:id/cycles`                                 | `programme_manager`                                                              | a round of payments: an amount each, and a day                                |
+| `GET /programmes/:id/cycles`                                  | staff; `payout-svc`                                                              | its cycles                                                                    |
+| `POST /programmes/:id/areas`, `GET`                           | `programme_manager`; staff to read                                               | a target area, as H3 cells of resolution 5 to 9                               |
+| `POST /programmes/:id/announce`                               | `programme_manager`                                                              | people hear of it: whoever is counted later needs a closer look               |
+| `POST /programmes/:id/households`                             | `field_officer`                                                                  | the census: a household, and who would be paid for it                         |
+| `POST /programmes/:id/enrollments`                            | `field_officer`                                                                  | enrolls somebody, and answers with their code for the agent                   |
+| `GET /programmes/:id/beneficiaries`, `GET /beneficiaries/:id` | field, verifying, programme, risk and audit staff                                | states and reasons, no personal data                                          |
+| `POST /beneficiaries/:id/decisions`                           | by decision, see `DECIDERS`                                                      | hold, release, reject, withdraw, approve, graduate                            |
+| `GET /beneficiaries/:id/duplicates`                           | verifying, programme, risk and audit staff                                       | who may be the same person, why, and how alike                                |
+| `GET /programmes/:id/rule-sets`, `POST`                       | field, verifying, programme, risk and audit staff; `programme_manager` to change | the eligibility rules, in versions                                            |
+| `POST /programmes/:id/eligibility`                            | `programme_manager`                                                              | decides about those who are verified, a page at a time                        |
+| `GET /beneficiaries/:id/eligibility`                          | field, verifying, programme, risk and audit staff                                | what was decided, with which rules, and why                                   |
+| `PUT /programmes/:id/checks`                                  | `programme_manager`                                                              | how many in a hundred are called back, and how alike names have to be         |
+| `GET /programmes/:id/verifications`                           | `verifier`                                                                       | whom they may verify now                                                      |
+| `POST /beneficiaries/:id/verify`                              | `verifier`                                                                       | verifies somebody, or sets them aside with the reasons                        |
+| `GET /programmes/:id/back-checks`                             | `verifier`, `risk_analyst`                                                       | whom they may call                                                            |
+| `POST /back-checks/:id/results`                               | `verifier`, `risk_analyst`                                                       | what came of a call                                                           |
+| `POST /agents`, `GET /agents`                                 | `admin`, `programme_manager`                                                     | proposes an independent agent                                                 |
+| `POST /agents/:id/decisions`                                  | `risk_analyst`, never whoever proposed it                                        | approves or suspends an agent                                                 |
+| `POST /payout-numbers`                                        | an approved agent, by signature                                                  | where somebody is paid                                                        |
+| `GET /cycles/:id`                                             | staff; `payout-svc`                                                              | how many it would pay now, and how much in all                                |
+| `GET /cycles/:id/payees`                                      | `payout-svc`                                                                     | whom, on which rail, by token; in pages                                       |
+| `GET /cycles/:id/payees/:beneficiary_id`                      | `payout-svc`                                                                     | one of them, or null if they are not to be paid now; asked just before paying |
+| `GET /beneficiaries/:id/contact`                              | `notify-svc`                                                                     | their language, and their phone's token or null; for a message to them        |
+| `/health`, `/ready`, `/metrics`                               | anyone inside                                                                    |                                                                               |
 
 All but the payees and contacts can be reached through the gateway, under `/api`.
 
@@ -78,10 +81,39 @@ After each enrollment and each new payout number, `src/duplicates.ts` has `vault
 - **No answer is not a no.** If `vault-svc` is down, the check is tried again every few seconds, and until it is done they are neither verified nor released (`duplicates_not_checked`).
 - **Whoever was already past verification** when this came, and the seed's people, were not looked at.
 
+## Eligibility (KYB-6)
+
+Rules are data (`src/eligibility.ts`). All of a programme's rules have to hold:
+
+```json
+[
+  { "id": "in_census", "description": "Counted in the census", "fact": "in_census", "is": true },
+  {
+    "id": "large_household",
+    "description": "Five or more live there",
+    "fact": "household_members",
+    "at_least": 5
+  }
+]
+```
+
+| Fact                          | Rule                  |
+| ----------------------------- | --------------------- |
+| `in_census`                   | `is`                  |
+| `counted_before_announcement` | `is`                  |
+| `in_target_area`              | `is`                  |
+| `household_members`           | `at_least`, `at_most` |
+
+- **A new programme** starts with its template's rules: `standard` with the first three, `emergency` with the target area alone, which means everybody if no area is drawn.
+- **New rules are a new version.** The database refuses to change or delete an old one, or a decision. Whoever is eligible already stays so.
+- **A decision** keeps the version, and of each rule whether it `passed` or `failed` and what was found. `accepted` is for a rule that does not hold, where a person had looked into that very doubt and released them (KYB-1).
+- **Whoever does not fit** stays `verified`, and is decided about again the next time.
+- **Being eligible is not being approved.** A programme manager still approves each person.
+
 - **Only the seed makes approved beneficiaries without all this.** It writes to the database directly, is not part of the service's build, and refuses to run in production.
 - **A cycle pays** those who are `approved` or `active` and have a payout number in use, at the moment it is asked. `payout-svc` keeps its own copy in the batch. Whoever is approved later can be in another batch of the same cycle.
 - **Amounts** are in whole units of the country's own money.
 - **Ids come from the caller**, so a repeat makes nothing twice: 201 the first time, then 200; another programme or cycle under the same id is a 409.
 - **The ledger may be down** when a programme is made. It is `ready: false` until its accounts are open, which is tried every few seconds.
 
-The code: `src/programmes.ts` programmes and cycles, `src/places.ts` areas and census, `src/enrollment.ts` enrollment and decisions, `src/agents.ts` agents and payout numbers, `src/verification.ts` verification and back-checks, `src/duplicates.ts` who is here already, `src/checks.ts` the ID register and the rails, `src/beneficiaries.ts` whom a cycle pays, `src/vault.ts` and `src/ledger.ts` the calls to other services, `seed/` the demo's data.
+The code: `src/programmes.ts` programmes and cycles, `src/places.ts` areas and census, `src/enrollment.ts` enrollment and decisions, `src/agents.ts` agents and payout numbers, `src/verification.ts` verification and back-checks, `src/duplicates.ts` who is here already, `src/eligibility.ts` the rules, `src/checks.ts` the ID register and the rails, `src/beneficiaries.ts` whom a cycle pays, `src/vault.ts` and `src/ledger.ts` the calls to other services, `seed/` the demo's data.

@@ -96,6 +96,14 @@ export interface Who {
 export interface Answer {
   code?: string;
   looked: boolean;
+  eligible: number;
+  not_eligible: number;
+  rule_sets: { version: number; rules: object[] }[];
+  decisions: {
+    rule_set_version: number;
+    eligible: boolean;
+    rules: { rule: string; outcome: string }[];
+  }[];
   duplicates: { beneficiary_id: string; why: string; score: number | null; status: string }[];
   verified_by: string | null;
   back_checks: { back_check_id: string; version: number; why: string; beneficiary_id: string }[];
@@ -312,7 +320,7 @@ export async function startHarness() {
     decide,
     async clear() {
       await pool.query(
-        `TRUNCATE duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+        `TRUNCATE eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
                   programme_areas, programme_cycles, programmes, outbox`,
       );
       lines.length = 0;

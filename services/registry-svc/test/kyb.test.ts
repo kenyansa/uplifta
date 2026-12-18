@@ -309,8 +309,10 @@ describe("a payout number", () => {
       "POST /programmes/:id/announce",
       "POST /programmes/:id/areas",
       "POST /programmes/:id/cycles",
+      "POST /programmes/:id/eligibility",
       "POST /programmes/:id/enrollments",
       "POST /programmes/:id/households",
+      "POST /programmes/:id/rule-sets",
       "PUT /programmes/:id/checks",
     ]);
   });

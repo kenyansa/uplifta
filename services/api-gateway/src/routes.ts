@@ -342,6 +342,30 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/beneficiaries/:id/duplicates",
   },
   {
+    method: "GET",
+    path: "/api/programmes/:id/rule-sets",
+    service: "registry-svc",
+    upstream: "/programmes/:id/rule-sets",
+  },
+  {
+    method: "POST",
+    path: "/api/programmes/:id/rule-sets",
+    service: "registry-svc",
+    upstream: "/programmes/:id/rule-sets",
+  },
+  {
+    method: "POST",
+    path: "/api/programmes/:id/eligibility",
+    service: "registry-svc",
+    upstream: "/programmes/:id/eligibility",
+  },
+  {
+    method: "GET",
+    path: "/api/beneficiaries/:id/eligibility",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id/eligibility",
+  },
+  {
     method: "PUT",
     path: "/api/programmes/:id/checks",
     service: "registry-svc",
