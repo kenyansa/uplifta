@@ -17,12 +17,14 @@ import {
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
 } from "./payout.ts";
+import { BeneficiaryChangedV1 } from "./registry.ts";
 import { RiskDecisionMadeV1 } from "./risk.ts";
 
 export {
   AllocationMadeV1,
   AllocationReversedV1,
   AuditRecordedV1,
+  BeneficiaryChangedV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,
   DonationPaymentDeclinedV1,
@@ -51,6 +53,7 @@ export const donationEvents = createRegistry([
 ]);
 export { giftRestriction } from "./donation.ts";
 export { ledgerLines } from "./ledger.ts";
+export { beneficiaryStatus } from "./registry.ts";
 export { payoutBatchStatus, payoutTransferStatus } from "./payout.ts";
 
 /** Every event Uplifta knows. Add a definition here when it is created. */
@@ -61,6 +64,7 @@ export const events = createRegistry([
   LedgerEntryPostedV1,
   AuditRecordedV1,
   RiskDecisionMadeV1,
+  BeneficiaryChangedV1,
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
