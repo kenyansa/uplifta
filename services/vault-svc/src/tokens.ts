@@ -13,6 +13,7 @@ import {
   type Kind,
 } from "./fields.ts";
 import type { Keys } from "./keys.ts";
+import { nameScore } from "./names.ts";
 
 export interface Vault {
   pool: Pool;
@@ -176,6 +177,40 @@ export async function detokenise(
   const value = open(row.sealed, key, bond(token, country));
   await audit("vault.detokenised");
   return { kind, value };
+}
+
+/**
+ * How alike a value is to the one behind a token, from 0 to 100. Only the score
+ * leaves: the registry has to know whether a card or a phone is this person's,
+ * and not what their name is (§5.5). Anything but a name is the same or not.
+ */
+export async function compare(
+  { pool, keys }: Vault,
+  caller: string,
+  token: string,
+  value: string,
+): Promise<number> {
+  const { rows } = await pool.query<Row>(
+    "SELECT kind, country, sealed, wrapped_key FROM tokens WHERE token = $1",
+    [token],
+  );
+  const [row] = rows;
+  if (row === undefined) throw new HttpProblem(404, "not_found");
+  const { kind, country } = row;
+  const written = clean(kind, value, country, "value");
+  const key = await keys.unwrap(row.wrapped_key);
+  const ours = open(row.sealed, key, bond(token, country));
+  const score = kind === "full_name" ? nameScore(ours, written) : ours === written ? 100 : 0;
+  await withTransaction(pool, (client) =>
+    recordAudit(client, {
+      ...about(token),
+      actor: { type: "service", id: caller },
+      action: "vault.compared",
+      before: null,
+      after: { score },
+    }),
+  );
+  return score;
 }
 
 /**

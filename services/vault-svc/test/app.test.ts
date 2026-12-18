@@ -402,3 +402,46 @@ describe("Vault's key", () => {
     expect(() => keysFrom({ VAULT_TOKEN_VAULT_SVC: "a" })).not.toThrow();
   });
 });
+
+describe("comparing", () => {
+  const compare = async (token: string, value: string, by?: string) =>
+    post(`/tokens/${token}/compare`, by ?? (await asRegistry()), { value });
+
+  it("says how alike two values are, and never what they are", async () => {
+    const name = await tokenOf("full_name");
+    const alike = await compare(name, "QUILLFEATHER Wanjiku");
+    expect([alike.status, alike.text]).toEqual([200, '{"score":100}']);
+    const other = await compare(name, "Grace Phiri");
+    expect((JSON.parse(other.text) as { score: number }).score).toBeLessThan(70);
+    const birth = await tokenOf("date_of_birth");
+    expect((await compare(birth, PERSON.date_of_birth)).text).toBe('{"score":100}');
+    expect((await compare(birth, "1987-06-06")).text).toBe('{"score":0}');
+    const id = await tokenOf("national_id");
+    expect((await compare(id, "2765 4321")).text).toBe('{"score":100}');
+    expect((await compare(id, "not an id")).status).toBe(400);
+    const { rows } = await pool.query<{ row: string }>("SELECT payload::text AS row FROM outbox");
+    const compared = rows.filter(({ row }) => row.includes("vault.compared"));
+    expect(compared).toHaveLength(5);
+    for (const secret of [PERSON.full_name, "QUILLFEATHER", "Grace"]) {
+      expect(lines.join("") + JSON.stringify(rows)).not.toContain(secret);
+    }
+  });
+
+  it("is for the registry alone", async () => {
+    const token = await tokenOf("full_name");
+    const found = await whoMayCall(
+      auth,
+      "vault-svc",
+      async (headers) =>
+        (
+          await app.inject({
+            method: "POST",
+            url: `/tokens/${token}/compare`,
+            headers,
+            payload: { value: "Grace Phiri" },
+          })
+        ).statusCode,
+    );
+    expect(found).toEqual({ users: [], services: ["registry-svc"], anonymous: false });
+  });
+});

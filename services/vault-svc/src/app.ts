@@ -5,7 +5,7 @@ import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service"
 import { z } from "zod";
 import { COUNTRIES, KINDS, LOOKUP_KINDS, READERS } from "./fields.ts";
 import { KeysUnavailable } from "./keys.ts";
-import { detokenise, lookUp, tokenise, type Vault } from "./tokens.ts";
+import { compare, detokenise, lookUp, tokenise, type Vault } from "./tokens.ts";
 
 export interface Dependencies extends Vault {
   version: string;
@@ -90,6 +90,23 @@ export function buildApp({ version, logger, pool, keys, authenticate }: Dependen
       },
     },
     async ({ body }) => ({ tokens: await withKeys(lookUp(vault, body)) }),
+  );
+
+  app.post(
+    "/tokens/:token/compare",
+    {
+      config: { access: WRITE },
+      schema: {
+        params: z.object({ token: z.string().regex(TOKEN, "expected a vault token") }),
+        body: z.strictObject({ value }),
+        response: { 200: z.object({ score: z.number().int().min(0).max(100) }) },
+      },
+    },
+    async (request) => ({
+      score: await withKeys(
+        compare(vault, principalOf(request).id, request.params.token, request.body.value),
+      ),
+    }),
   );
 
   app.post(
