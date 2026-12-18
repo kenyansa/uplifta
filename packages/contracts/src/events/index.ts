@@ -17,7 +17,11 @@ import {
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
 } from "./payout.ts";
-import { BeneficiaryChangedV1 } from "./registry.ts";
+import {
+  BeneficiaryChangedV1,
+  BeneficiaryEnrolledV1,
+  PayoutNumberRegisteredV1,
+} from "./registry.ts";
 import { RiskDecisionMadeV1 } from "./risk.ts";
 
 export {
@@ -25,6 +29,7 @@ export {
   AllocationReversedV1,
   AuditRecordedV1,
   BeneficiaryChangedV1,
+  BeneficiaryEnrolledV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,
   DonationPaymentDeclinedV1,
@@ -35,6 +40,7 @@ export {
   DonationSucceededV3,
   LedgerEntryPostedV1,
   PayoutBatchChangedV1,
+  PayoutNumberRegisteredV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
   RiskDecisionMadeV1,
@@ -65,6 +71,8 @@ export const events = createRegistry([
   AuditRecordedV1,
   RiskDecisionMadeV1,
   BeneficiaryChangedV1,
+  BeneficiaryEnrolledV1,
+  PayoutNumberRegisteredV1,
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,

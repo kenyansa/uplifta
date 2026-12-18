@@ -6,7 +6,7 @@ import { z } from "zod";
 import { COUNTRIES, KINDS, LOOKUP_KINDS, READERS } from "./fields.ts";
 import { perMinute } from "./guard.ts";
 import { KeysUnavailable } from "./keys.ts";
-import { findEqual, findSimilar } from "./similar.ts";
+import { findEqual, findSamePlace, findSimilar } from "./similar.ts";
 import { compare, detokenise, lookUp, tokenise, type Vault } from "./tokens.ts";
 
 export interface Dependencies extends Vault {
@@ -135,6 +135,28 @@ export function buildApp(dependencies: Dependencies): App {
     async (request) => {
       mayAsk();
       return { tokens: await findEqual(pool, principalOf(request).id, request.params.token) };
+    },
+  );
+
+  const placeToken = z.string().regex(/^tok_gps_[0-9a-f]{32}$/, "expected a place's token");
+  app.post(
+    "/places/same",
+    {
+      config: { access: WRITE },
+      schema: {
+        body: z.strictObject({
+          location_token: placeToken,
+          among: z.array(placeToken).max(500),
+        }),
+        response: { 200: z.object({ tokens: z.array(z.string()) }) },
+      },
+    },
+    async (request) => {
+      mayAsk();
+      const { location_token: token, among } = request.body;
+      return {
+        tokens: await withKeys(findSamePlace(vault, principalOf(request).id, token, among)),
+      };
     },
   );
 

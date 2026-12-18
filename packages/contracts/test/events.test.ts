@@ -142,6 +142,8 @@ describe("the event registry", () => {
       ["audit.recorded", 1, "audit.events"],
       ["risk.decision_made", 1, "risk.decisions"],
       ["registry.beneficiary_changed", 1, "registry.beneficiary.events"],
+      ["registry.beneficiary_enrolled", 1, "registry.beneficiary.events"],
+      ["registry.payout_number_registered", 1, "registry.beneficiary.events"],
       ["payout.batch_changed", 1, "payout.batch.events"],
       ["payout.transfer_changed", 1, "payout.transfer.events"],
       ["payout.transfer_changed", 2, "payout.transfer.events"],

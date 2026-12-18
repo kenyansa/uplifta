@@ -14,6 +14,7 @@ npm run infra:rotate-key            # a new version of the master key
 | `POST /tokens/lookup`            | `registry-svc`               | the tokens of an equal phone, account or ID number                     |
 | `POST /tokens/:token/compare`    | `registry-svc`               | how alike a value is to the stored one, from 0 to 100                  |
 | `POST /tokens/:token/equal`      | `registry-svc`               | the other tokens of the same phone, account or ID number               |
+| `POST /places/same`              | `registry-svc`               | which of these places are exactly the same point                       |
 | `POST /people/similar`           | `registry-svc`               | who may be the same person as somebody stored here, by token and score |
 | `POST /tokens/:token/detokenise` | per field, always a `reason` | the value                                                              |
 | `/health`, `/ready`, `/metrics`  | anyone inside                | `/ready` fails while Postgres or Vault cannot be used                  |

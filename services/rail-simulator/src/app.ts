@@ -6,7 +6,7 @@ import { createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import { createFront, type Provider } from "./front.ts";
 import { createSimulator, type Simulator } from "./payments.ts";
-import { findPerson, keepPerson } from "./people.ts";
+import { findPerson, keepPerson, simSwappedAt } from "./people.ts";
 import { airtel, type AirtelRail } from "./providers/airtel.ts";
 import { daraja } from "./providers/daraja.ts";
 import { mtn } from "./providers/mtn.ts";
@@ -129,7 +129,14 @@ export function buildApp(options: Dependencies): { app: App; simulator: Simulato
           date_of_birth: z.iso.date(),
           /** Phones and accounts (`BANK01 0100123456`) in their name, or in the one given. */
           numbers: z
-            .array(z.strictObject({ number: z.string().min(5).max(50), name: fullName.optional() }))
+            .array(
+              z.strictObject({
+                number: z.string().min(5).max(50),
+                name: fullName.optional(),
+                /** As if its carrier had given it another SIM card then. */
+                sim_swapped_at: z.iso.datetime().optional(),
+              }),
+            )
             .max(10)
             .default([]),
         }),
@@ -145,7 +152,11 @@ export function buildApp(options: Dependencies): { app: App; simulator: Simulato
           fullName: body.full_name,
           dateOfBirth: body.date_of_birth,
         },
-        body.numbers.map(({ number, name = body.full_name }) => ({ number, name })),
+        body.numbers.map(({ number, name = body.full_name, sim_swapped_at }) => ({
+          number,
+          name,
+          simSwappedAt: sim_swapped_at,
+        })),
       );
       return { kept: true as const };
     },
@@ -176,6 +187,21 @@ export function buildApp(options: Dependencies): { app: App; simulator: Simulato
             : { full_name: found.fullName, date_of_birth: found.dateOfBirth },
       };
     },
+  );
+
+  // The mock of what carriers sell as a SIM-swap check (§9.4).
+  app.post(
+    "/sim-swaps/lookups",
+    {
+      config: { access: { services: ["registry-svc"] } },
+      schema: {
+        body: z.strictObject({ phone: z.string().regex(/^\+\d{11,12}$/) }),
+        response: { 200: z.object({ swapped_at: z.string().nullable() }) },
+      },
+    },
+    async ({ body }) => ({
+      swapped_at: (await simSwappedAt(pool, body.phone))?.toISOString() ?? null,
+    }),
   );
 
   return { app, simulator };

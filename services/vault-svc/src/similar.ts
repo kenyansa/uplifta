@@ -196,6 +196,41 @@ export async function findEqual(pool: Pool, caller: string, token: string): Prom
   return others;
 }
 
+/** Which of these places are exactly the same point. Where that is, stays here. */
+export async function findSamePlace(
+  vault: Vault,
+  caller: string,
+  token: string,
+  among: readonly string[],
+): Promise<string[]> {
+  const { rows } = await vault.pool.query<{
+    token: string;
+    country: Country;
+    sealed: Buffer;
+    key: string;
+  }>(
+    `SELECT token, country, sealed, wrapped_key AS key FROM tokens
+      WHERE kind = 'gps' AND token = ANY($1::text[]) ORDER BY token`,
+    [[token, ...among]],
+  );
+  const keys = await vault.keys.unwrapAll(rows.map(({ key }) => key));
+  const places = new Map(
+    rows.map((row, n) => {
+      const key = keys[n];
+      if (key === undefined) throw new Error("Vault lost a key");
+      return [row.token, open(row.sealed, key, bond(row.token, row.country))];
+    }),
+  );
+  const wanted = places.get(token);
+  if (wanted === undefined) throw new HttpProblem(404, "not_found");
+  const same = among.filter((other) => other !== token && places.get(other) === wanted);
+  await audit(vault.pool, caller, token, "vault.places_compared", {
+    compared: places.size - 1,
+    same: same.length,
+  });
+  return same;
+}
+
 const audit = (pool: Pool, caller: string, token: string, action: string, after: object) =>
   withTransaction(pool, (client) =>
     recordAudit(client, {

@@ -204,7 +204,11 @@ describe("what it gives away", () => {
   });
 
   it("is for the registry alone", async () => {
-    for (const url of ["/people/similar", `/tokens/tok_phone_${"0".repeat(32)}/equal`]) {
+    for (const url of [
+      "/places/same",
+      "/people/similar",
+      `/tokens/tok_phone_${"0".repeat(32)}/equal`,
+    ]) {
       const found = await whoMayCall(
         auth,
         "vault-svc",
@@ -214,6 +218,37 @@ describe("what it gives away", () => {
       expect(found, url).toEqual({ users: [], services: ["registry-svc"], anonymous: false });
     }
   });
+});
+
+it("says which places are the same point, and not where that is", async () => {
+  const at = async (value: string) =>
+    (
+      await post<{ tokens: { token: string }[] }>("/tokens", {
+        request_id: uuidV7(),
+        country: "KE",
+        values: [{ kind: "gps", value }],
+      })
+    ).body.tokens[0]?.token ?? "";
+  const [one, same, near] = [
+    await at("-0.060700,34.288100"),
+    await at("-0.0607, 34.2881"),
+    await at("-0.060701,34.288100"),
+  ];
+  const { body, text } = await post<{ tokens: string[] }>("/places/same", {
+    location_token: one,
+    among: [one, same, near],
+  });
+  expect(body).toEqual({ tokens: [same] });
+  const { rows: events } = await pool.query<{ row: string }>(
+    "SELECT payload::text AS row FROM outbox",
+  );
+  const said = [text, ...lines, ...events.map(({ row }) => row)].join("\n");
+  expect(said).toContain("vault.places_compared");
+  expect(said).not.toMatch(/34\.288|0\.0607/);
+  const name_token = await store();
+  expect((await post("/places/same", { location_token: name_token, among: [] })).status).toBe(400);
+  const unknown = `tok_gps_${"0".repeat(32)}`;
+  expect((await post("/places/same", { location_token: unknown, among: [one] })).status).toBe(404);
 });
 
 it("finds the other tokens of a number, but never of a name", async () => {

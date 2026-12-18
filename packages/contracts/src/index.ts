@@ -36,6 +36,8 @@ export {
   AllocationReversedV1,
   AuditRecordedV1,
   BeneficiaryChangedV1,
+  BeneficiaryEnrolledV1,
+  PayoutNumberRegisteredV1,
   DonationDisputeClosedV1,
   DonationDisputedV1,
   DonationPaymentDeclinedV1,
