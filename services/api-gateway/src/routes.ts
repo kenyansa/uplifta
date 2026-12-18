@@ -336,6 +336,42 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/beneficiaries/:id/decisions",
   },
   {
+    method: "PUT",
+    path: "/api/programmes/:id/checks",
+    service: "registry-svc",
+    upstream: "/programmes/:id/checks",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id/verifications",
+    service: "registry-svc",
+    upstream: "/programmes/:id/verifications",
+  },
+  {
+    method: "POST",
+    path: "/api/beneficiaries/:id/verify",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id/verify",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id/back-checks",
+    service: "registry-svc",
+    upstream: "/programmes/:id/back-checks",
+  },
+  {
+    method: "POST",
+    path: "/api/back-checks/:id/results",
+    service: "registry-svc",
+    upstream: "/back-checks/:id/results",
+  },
+  {
+    method: "POST",
+    path: "/api/rail-simulator/people",
+    service: "rail-simulator",
+    upstream: "/people",
+  },
+  {
     method: "POST",
     path: "/api/agents",
     service: "registry-svc",
