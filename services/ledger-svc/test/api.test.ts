@@ -347,6 +347,120 @@ describe("reserve, settle, release (LED-5)", () => {
     expect(await balance(payoutReserved(id))).toBe(7697n);
   });
 
+  const settleMany = (programmeId: string, payments: [string, bigint][]) =>
+    send("POST", "/funds/settle-many", {
+      programme_id: programmeId,
+      rail: "mpesa-ke",
+      fx_rate_id: USD_KES,
+      payments: payments.map(([attempt, cents]) => ({
+        attempt_id: attempt,
+        reserved: wire(cents, "USD"),
+        paid: wire(300_000n, "KES"),
+      })),
+    });
+
+  it("settles many together as it would have one by one, and again without effect", async () => {
+    const id = await programme(10_000n);
+    await reserve(id, 10_000n);
+    const [a, b, c] = [uuidV7(), uuidV7(), uuidV7()];
+    const [float, rounding] = [
+      await balance("rail_float:mpesa-ke:KES", "KES"),
+      await balance("fx_rounding"),
+    ];
+    const alone = await settle(id, 2303n, 300_000n, a);
+    // One of them is booked already, one has a cent of rounding.
+    const payments: [string, bigint][] = [
+      [c, 2304n],
+      [a, 2303n],
+      [b, 2303n],
+    ];
+    const first = await settleMany(id, payments);
+    expect(first.statusCode).toBe(201);
+    const { entries } = first.json<{ entries: { attempt_id: string; entry_id: string }[] }>();
+    expect(entries.map((entry) => entry.attempt_id)).toEqual([c, a, b]);
+    expect(entries[1]?.entry_id).toBe(alone.json<{ entry_id: string }>().entry_id);
+    const again = await settleMany(id, payments);
+    expect([again.statusCode, again.json()]).toEqual([200, { entries }]);
+    expect((await settle(id, 2303n, 300_000n, b)).json()).toMatchObject({
+      entry_id: entries[2]?.entry_id,
+    });
+    expect(await balance(payoutReserved(id))).toBe(10_000n - 2303n - 2303n - 2304n);
+    expect(await balance("rail_float:mpesa-ke:KES", "KES")).toBe(float - 900_000n);
+    expect(await balance("fx_rounding")).toBe(rounding + 1n);
+
+    // An event and an audit record for each, as for any entry.
+    const { rows } = await ledger.pool.query<{ event_type: string; count: number }>(
+      `SELECT event_type, count(*)::integer AS count FROM outbox
+        WHERE message_key = ANY ($1) GROUP BY event_type ORDER BY event_type`,
+      [entries.map((entry) => entry.entry_id)],
+    );
+    expect(rows).toEqual([
+      { event_type: "audit.recorded", count: 3 },
+      { event_type: "ledger.entry.posted", count: 3 },
+    ]);
+  });
+
+  it("books none of them if one is refused", async () => {
+    const id = await programme(10_000n);
+    await reserve(id, 5000n);
+    const released = uuidV7();
+    expect((await release(id, 100n, released)).statusCode).toBe(201);
+    const refusals: [string, [string, bigint][]][] = [
+      [
+        "reserved_amount_mismatch",
+        [
+          [uuidV7(), 2303n],
+          [uuidV7(), 2305n],
+        ],
+      ],
+      [
+        "posting_conflict",
+        [
+          [uuidV7(), 2303n],
+          [released, 2303n],
+        ],
+      ],
+      [
+        "insufficient_funds",
+        [
+          [uuidV7(), 2303n],
+          [uuidV7(), 2303n],
+          [uuidV7(), 2303n],
+        ],
+      ],
+    ];
+    for (const [code, payments] of refusals) {
+      expect((await settleMany(id, payments)).json(), code).toMatchObject({ code });
+    }
+    const twice = uuidV7();
+    expect(
+      (
+        await settleMany(id, [
+          [twice, 2303n],
+          [twice, 2303n],
+        ])
+      ).statusCode,
+    ).toBe(400);
+    expect((await settleMany(id, [])).statusCode).toBe(400);
+    expect(await balance(payoutReserved(id))).toBe(4900n);
+  });
+
+  it("the same payments in groups and alone, all at once, are booked once each", async () => {
+    const id = await programme(100_000n);
+    await reserve(id, 100_000n);
+    const all = Array.from({ length: 20 }, (): [string, bigint] => [uuidV7(), 2303n]);
+    const responses = await Promise.all([
+      settleMany(id, all),
+      settleMany(id, all.toReversed()),
+      settleMany(id, all.slice(5, 15)),
+      ...all.map(([attempt, cents]) => settle(id, cents, 300_000n, attempt)),
+    ]);
+    expect(responses.every(({ statusCode }) => statusCode === 200 || statusCode === 201)).toBe(
+      true,
+    );
+    expect(await balance(payoutReserved(id))).toBe(100_000n - 20n * 2303n);
+  });
+
   it("refuses a rail that has no float in that currency", async () => {
     const id = await programme(10_000n);
     await reserve(id, 10_000n);

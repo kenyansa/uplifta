@@ -17,7 +17,7 @@ import { getAccount, getStatement, listAccounts } from "./accounts.ts";
 import { allocate, openProgramme } from "./allocations.ts";
 import { programmeAccounts } from "./chart.ts";
 import { LedgerError } from "./errors.ts";
-import { release, reserve, settle } from "./funds.ts";
+import { release, reserve, settle, settleMany } from "./funds.ts";
 import { waitingGifts } from "./gifts.ts";
 import { latestRate, rateById, type RateSnapshot } from "./fx.ts";
 import { entryById, post, type Entry, type Posted } from "./posting.ts";
@@ -28,7 +28,14 @@ const snakeCase = z.string().regex(/^[a-z][a-z_]*$/);
 const positive = moneyWire.refine(isPositive, "must be more than zero");
 const side = z.enum(["debit", "credit"]);
 const rateId = z.string().min(1).max(100);
+const railCode = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 const moment = z.iso.datetime({ offset: true });
+
+/** How many payments one request may settle. */
+const SETTLE_AT_ONCE = 200;
+const settledMany = z.object({
+  entries: z.array(z.object({ attempt_id: z.string(), entry_id: z.string() })),
+});
 
 const posting = z.strictObject({
   source_type: snakeCase,
@@ -276,7 +283,7 @@ export function registerRoutes(app: App, pool: Pool): void {
           attempt_id: uuidV7String,
           programme_id: uuidV7String,
           reserved: positive,
-          rail: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/),
+          rail: railCode,
           paid: positive,
           fx_rate_id: rateId,
         }),
@@ -300,6 +307,50 @@ export function registerRoutes(app: App, pool: Pool): void {
         ),
       );
       return reply.code(status).send(result);
+    },
+  );
+
+  // Many at once, all or none: refused, the caller asks about each by itself.
+  app.post(
+    "/funds/settle-many",
+    {
+      config: { access: MOVE_PAYOUT_FUNDS },
+      schema: {
+        body: z.strictObject({
+          programme_id: uuidV7String,
+          rail: railCode,
+          fx_rate_id: rateId,
+          payments: z
+            .array(z.strictObject({ attempt_id: uuidV7String, reserved: positive, paid: positive }))
+            .min(1)
+            .max(SETTLE_AT_ONCE)
+            .refine(
+              (all) => new Set(all.map((p) => p.attempt_id)).size === all.length,
+              "an attempt is in it twice",
+            ),
+        }),
+        response: { 200: settledMany, 201: settledMany },
+      },
+    },
+    async (request, reply) => {
+      const { body } = request;
+      const all = await settleMany(
+        pool,
+        {
+          programmeId: body.programme_id,
+          rail: body.rail,
+          fxRateId: body.fx_rate_id,
+          payments: body.payments.map((payment) => ({
+            attemptId: payment.attempt_id,
+            reserved: payment.reserved,
+            paid: payment.paid,
+          })),
+        },
+        principalOf(request),
+      );
+      return reply.code(all.some(({ created }) => created) ? 201 : 200).send({
+        entries: all.map(({ entry: e }) => ({ attempt_id: e.sourceId, entry_id: e.id })),
+      });
     },
   );
 

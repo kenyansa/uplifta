@@ -17,6 +17,7 @@ const RULES: Record<string, { users: Role[]; services: ServiceName[] }> = {
   "POST /funds/reserve": { users: [], services: ["payout-svc"] },
   "POST /funds/release": { users: [], services: ["payout-svc"] },
   "POST /funds/settle": { users: [], services: ["payout-svc"] },
+  "POST /funds/settle-many": { users: [], services: ["payout-svc"] },
   "PUT /programmes/:programme_id/accounts": { users: [], services: ["registry-svc"] },
   "POST /allocations": { users: ["finance_maker", "finance_approver"], services: [] },
   "GET /allocations/waiting": { users: FINANCE, services: [] },

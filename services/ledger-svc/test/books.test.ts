@@ -9,7 +9,7 @@ import { LEDGER } from "../src/audit.ts";
 import { checkBalances } from "../src/balance-check.ts";
 import { openAccounts, payoutReserved, programmeAccounts, programmeFund } from "../src/chart.ts";
 import { LedgerError } from "../src/errors.ts";
-import { release, reserve, settle } from "../src/funds.ts";
+import { release, reserve, settle, settleMany } from "../src/funds.ts";
 import { latestRate } from "../src/fx.ts";
 import { post } from "../src/posting.ts";
 import { credit, debit, posting, startLedger, type TestLedger } from "./helpers.ts";
@@ -35,6 +35,14 @@ const command = fc.oneof(
     id,
     off: fc.bigInt({ min: -2n, max: 2n }),
   }),
+  fc.record({
+    kind: fc.constant("settle many" as const),
+    payments: fc.uniqueArray(fc.record({ shillings: cents, id }), {
+      selector: (payment) => payment.id,
+      minLength: 1,
+      maxLength: 4,
+    }),
+  }),
 );
 
 it("any sequence of operations, one by one or at once, keeps the books balanced", async () => {
@@ -54,6 +62,16 @@ it("any sequence of operations, one by one or at once, keeps the books balanced"
         const ids = Array.from({ length: 6 }, () => uuidV7());
 
         const run = async (c: (typeof commands)[number]) => {
+          if (c.kind === "settle many") {
+            const payments = c.payments.map((payment) => {
+              const paid = multiply(money(payment.shillings, "KES"), 100n);
+              const reserved = convert(paid, inverseRate(toKes)).converted;
+              return { attemptId: ids[payment.id] ?? "", reserved, paid };
+            });
+            const common = { programmeId, rail: "mpesa-ke", fxRateId: toKes.id };
+            const all = await settleMany(pool, { ...common, payments }, LEDGER);
+            return { created: all.some(({ created }) => created) };
+          }
           const sourceId = ids[c.id] ?? "";
           const key = { sourceId, postingKind: c.kind };
           switch (c.kind) {
@@ -172,6 +190,7 @@ it("any sequence of operations, one by one or at once, keeps the books balanced"
     "reserve booked",
     "release booked",
     "settle booked",
+    "settle many booked",
     "insufficient_funds",
     "posting_conflict",
     "reserved_amount_mismatch",
