@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createServer, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,12 +27,55 @@ const SEPARATE_OWNER = new Set(["ledger-svc", "audit-svc"]);
 
 const variable = (name: string) => name.replaceAll("-", "_").toUpperCase();
 
+/**
+ * Ends services when this process is gone, however it went: a signal, SIGKILL
+ * included, gives us no chance to do it ourselves. It notices because the pipe
+ * to it closes, and it has a process group of its own, so that what ends us
+ * with Ctrl-C does not end it.
+ */
+const WATCH = `
+  const pids = new Set();
+  require("node:readline").createInterface({ input: process.stdin })
+    .on("line", (line) => {
+      const pid = Number(line.slice(1));
+      if (line[0] === "+") pids.add(pid); else pids.delete(pid);
+    })
+    .on("close", () => {
+      for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch {}
+    });`;
+
+export interface Watch {
+  started(pid: number): void;
+  ended(pid: number): void;
+  close(): void;
+}
+
+export function startWatch(): Watch {
+  const watcher = spawn(process.execPath, ["-e", WATCH], {
+    env: {},
+    stdio: ["pipe", "ignore", "ignore"],
+    detached: true,
+  });
+  const { stdin } = watcher;
+  // Nothing to be done if it is gone, and no reason to fail a test.
+  stdin.on("error", () => undefined);
+  watcher.on("error", () => undefined);
+  watcher.unref();
+  // Nor may it keep us running.
+  if (stdin instanceof Socket) stdin.unref();
+  return {
+    started: (pid) => stdin.write(`+${String(pid)}\n`),
+    ended: (pid) => stdin.write(`-${String(pid)}\n`),
+    close: () => stdin.end(),
+  };
+}
+
 /** How much of a log an error shows. */
 const TAIL = 5000;
 const LISTENING = '"url":"http:';
 
 /** One service: the same port, database and log, however often it is started. */
-function service(name: string, env: Record<string, string>, logFile: string) {
+function service(name: string, env: Record<string, string>, logFile: string, watch: Watch) {
   const main = new URL(`../../../services/${name}/src/main.ts`, import.meta.url);
   let running: { exited: Promise<unknown>; kill: () => void } | undefined;
   const exits: string[] = [];
@@ -48,9 +91,12 @@ function service(name: string, env: Record<string, string>, logFile: string) {
       stdio: ["ignore", out, out],
     });
     closeSync(out);
+    const { pid } = child;
+    if (pid !== undefined) watch.started(pid);
     let expected = false;
     const exited = once(child, "exit").then(([code, signal]) => {
       running = undefined;
+      if (pid !== undefined) watch.ended(pid);
       if (!expected) exits.push(`${name} stopped by itself (${String(code ?? signal)})`);
     });
     running = {
@@ -141,6 +187,7 @@ export async function startServices<Name extends string>(
   const addresses = Object.fromEntries(all.map((name) => [`${variable(name)}_URL`, urlOf(name)]));
   const own = env(urlOf);
   const folder = mkdtempSync(join(tmpdir(), "uplifta-services-"));
+  const watch = startWatch();
   const started = new Map(
     names.map((name) => [
       name,
@@ -157,6 +204,7 @@ export async function startServices<Name extends string>(
           ...own[name],
         },
         join(folder, `${name}.log`),
+        watch,
       ),
     ]),
   );
@@ -168,6 +216,7 @@ export async function startServices<Name extends string>(
   const stop = () => {
     process.off("exit", stop);
     for (const { kill } of started.values()) void kill();
+    watch.close();
     rmSync(folder, { recursive: true, force: true });
   };
   // A test run that is cut off leaves nobody behind.
