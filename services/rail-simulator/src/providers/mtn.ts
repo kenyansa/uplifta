@@ -14,7 +14,7 @@ import {
   wholeAmount,
   type Provider,
 } from "../front.ts";
-import { nameBehind, type Payment } from "../payments.ts";
+import type { Payment } from "../payments.ts";
 
 const RAIL = "mtn-ug";
 const ROOT = "/mtn/disbursement";
@@ -133,8 +133,9 @@ export const mtn: Provider = {
     app.get(`${ROOT}/v1_0/accountholder/msisdn/:msisdn/basicuserinfo`, holder, async (request) => {
       await slow(RAIL);
       const { wrong_names } = await simulator.settings(RAIL);
-      const name = nameBehind(request.params.msisdn, simulator.happens(wrong_names));
-      const [given_name, family_name] = name.split(" ");
+      const name = await simulator.nameOf(request.params.msisdn, simulator.happens(wrong_names));
+      const [given_name, ...others] = name.split(" ");
+      const family_name = others.join(" ");
       return { sub: "0", given_name, family_name };
     });
   },

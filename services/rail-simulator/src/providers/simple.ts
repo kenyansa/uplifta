@@ -14,7 +14,7 @@ import {
   reference,
   type Provider,
 } from "../front.ts";
-import { nameBehind, type Payment } from "../payments.ts";
+import type { Payment } from "../payments.ts";
 
 const RAILS_HERE = ["mpamba-mw", "orange-bw", "bank-ke", "bank-bw"] as const;
 type SimpleRail = (typeof RAILS_HERE)[number];
@@ -124,7 +124,7 @@ export const simple: Provider = {
           return reply.code(404).send({ error: "account_not_found" });
         }
         const number = numberOf(rail, request.body);
-        return { name: nameBehind(number, simulator.happens(settings.wrong_names)) };
+        return { name: await simulator.nameOf(number, simulator.happens(settings.wrong_names)) };
       },
     );
   },

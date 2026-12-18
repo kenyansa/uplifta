@@ -13,7 +13,7 @@ import {
   wholeAmount,
   type Provider,
 } from "../front.ts";
-import { nameBehind, type Payment } from "../payments.ts";
+import type { Payment } from "../payments.ts";
 
 const RAILS_HERE = ["airtel-ke", "airtel-ug", "airtel-tz", "airtel-mw"] as const;
 export type AirtelRail = (typeof RAILS_HERE)[number];
@@ -151,8 +151,12 @@ export const airtel = (callbackOf: (rail: AirtelRail) => string): Provider => ({
         await slow(rail);
         const settings = await simulator.settings(rail);
         if (simulator.happens(settings.unknown_accounts)) return status(CODES.no_such_user, false);
-        const name = nameBehind(request.params.msisdn, simulator.happens(settings.wrong_names));
-        const [first_name, last_name] = name.split(" ");
+        const name = await simulator.nameOf(
+          request.params.msisdn,
+          simulator.happens(settings.wrong_names),
+        );
+        const [first_name, ...others] = name.split(" ");
+        const last_name = others.join(" ");
         return { data: { first_name, last_name }, ...status(CODES.paid) };
       },
     );

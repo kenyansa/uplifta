@@ -59,6 +59,20 @@ export function nameBehind(number: string, somebodyElse = false): string {
   return `${pick(FIRST, (hash[0] ?? 0) + (somebodyElse ? 1 : 0))} ${pick(LAST, hash[1] ?? 0)}`;
 }
 
+/** A phone number as every provider writes it: without 0 or its country's code. */
+const local = (number: string) =>
+  /[A-Z]/.test(number)
+    ? number
+    : number
+        .replace(/\D/g, "")
+        .replace(/^(?:254|255|256|265|267)(?=\d{8,9}$)/, "")
+        .replace(/^0/, "");
+/** What a number is kept as, where somebody was given one: never the number itself. */
+export const numberHash = (number: string): string =>
+  createHash("sha256")
+    .update(`number:${local(number)}`)
+    .digest("hex");
+
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789";
 const newReceipt = () =>
   Array.from(randomBytes(12), (byte) => LETTERS.charAt(byte % LETTERS.length)).join("");
@@ -96,6 +110,18 @@ export function createSimulator(options: SimulatorOptions) {
       [rail, reference],
     );
     return rows[0] && fromRow(rows[0]);
+  }
+
+  /** Whose number it is: one of the made-up people (people.ts), or a made-up name. */
+  async function nameOf(number: string, somebodyElse = false): Promise<string> {
+    if (!somebodyElse) {
+      const { rows } = await pool.query<{ name: string }>(
+        "SELECT name FROM account_names WHERE number_hash = $1",
+        [numberHash(number)],
+      );
+      if (rows[0] !== undefined) return rows[0].name;
+    }
+    return nameBehind(number, somebodyElse);
   }
 
   async function send(callback: Callback): Promise<void> {
@@ -147,6 +173,7 @@ export function createSimulator(options: SimulatorOptions) {
     settings: (rail: Rail) => settingsOf(pool, rail),
     find: (rail: Rail, reference: string) => find(pool, rail, reference),
 
+    nameOf,
     /** Takes a payment, unless it has one with that reference. */
     async pay(order: NewPayment): Promise<Taken> {
       const { rail, reference, amount, number, callbackUrl: url, atOnce, reportsProgress } = order;
@@ -159,6 +186,7 @@ export function createSimulator(options: SimulatorOptions) {
 
       const early = url !== undefined && happens(settings.early_callbacks);
       const settleMs = early || atOnce === true ? 0 : settings.settle_ms;
+      const name = await nameOf(number, happens(settings.wrong_names));
       const taken = await withTransaction(pool, async (client) => {
         const { rows } = await client.query<Row>(
           `INSERT INTO payments (rail, reference, receipt, amount_minor, currency, account_name,
@@ -172,7 +200,7 @@ export function createSimulator(options: SimulatorOptions) {
             newReceipt(),
             amount.amount,
             amount.currency,
-            nameBehind(number, happens(settings.wrong_names)),
+            name,
             outcome(settings),
             settleMs,
           ],

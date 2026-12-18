@@ -1,11 +1,12 @@
 import type { Authenticate } from "@uplifta/auth";
-import { RAILS, type PayoutCountry, type Rail } from "@uplifta/contracts";
+import { RAILS, payoutCountry, type PayoutCountry, type Rail } from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import { createFront, type Provider } from "./front.ts";
 import { createSimulator, type Simulator } from "./payments.ts";
+import { findPerson, keepPerson } from "./people.ts";
 import { airtel, type AirtelRail } from "./providers/airtel.ts";
 import { daraja } from "./providers/daraja.ts";
 import { mtn } from "./providers/mtn.ts";
@@ -110,6 +111,70 @@ export function buildApp(options: Dependencies): { app: App; simulator: Simulato
       const { rail: of, day } = request.params;
       const payments = await simulator.paidBetween(of, ...localDay(day, of));
       return reply.type("text/csv; charset=utf-8").send(providerOf(of).statement(payments, of));
+    },
+  );
+
+  const nationalId = z.string().min(5).max(40);
+  const fullName = z.string().trim().min(2).max(200);
+  // The seed adds the demo's people as registry-svc; an admin can add more.
+  app.post(
+    "/people",
+    {
+      config: { access: { users: ["admin"], services: ["registry-svc"] } },
+      schema: {
+        body: z.strictObject({
+          country: payoutCountry,
+          national_id: nationalId,
+          full_name: fullName,
+          date_of_birth: z.iso.date(),
+          /** Phones and accounts (`BANK01 0100123456`) in their name, or in the one given. */
+          numbers: z
+            .array(z.strictObject({ number: z.string().min(5).max(50), name: fullName.optional() }))
+            .max(10)
+            .default([]),
+        }),
+        response: { 200: z.object({ kept: z.literal(true) }) },
+      },
+    },
+    async ({ body }) => {
+      await keepPerson(
+        pool,
+        {
+          country: body.country,
+          nationalId: body.national_id,
+          fullName: body.full_name,
+          dateOfBirth: body.date_of_birth,
+        },
+        body.numbers.map(({ number, name = body.full_name }) => ({ number, name })),
+      );
+      return { kept: true as const };
+    },
+  );
+
+  // A POST, because addresses end up in logs and a body does not.
+  app.post(
+    "/id-registries/:country/lookups",
+    {
+      config: { access: { services: ["registry-svc"] } },
+      schema: {
+        params: z.object({ country: payoutCountry }),
+        body: z.strictObject({ national_id: nationalId }),
+        response: {
+          200: z.object({
+            /** Null: nobody has that number. */
+            person: z.object({ full_name: z.string(), date_of_birth: z.string() }).nullable(),
+          }),
+        },
+      },
+    },
+    async ({ params, body }) => {
+      const found = await findPerson(pool, params.country, body.national_id);
+      return {
+        person:
+          found === undefined
+            ? null
+            : { full_name: found.fullName, date_of_birth: found.dateOfBirth },
+      };
     },
   );
 
