@@ -41,6 +41,7 @@
     "ui-kit": "npm run ui-kit -w @uplifta/ui",
     "seed:demo": "node --env-file=.env --conditions=@uplifta/source services/registry-svc/seed/main.ts && node --env-file=.env --conditions=@uplifta/source services/ledger-svc/seed/main.ts",
     "token": "node --env-file=.env scripts/token.ts",
+    "demo": "node --env-file=.env --conditions=@uplifta/source scripts/demo.ts",
     "infra:up": "node --conditions=@uplifta/source scripts/infra.ts up",
     "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",
     "infra:reset": "node --conditions=@uplifta/source scripts/infra.ts reset",
