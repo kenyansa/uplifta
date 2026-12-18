@@ -203,6 +203,12 @@ describe("the census and enrollment", () => {
     const path = `/programmes/${programme}/households`;
     const twice = await Promise.all([1, 2].map(() => h.call(h.officer, "POST", path, house)));
     expect(twice.map(({ http }) => http).sort()).toEqual([200, 201]);
+    // Which of its unique columns clashes first is a matter of luck, so more than once.
+    for (let n = 0; n < 40; n++) {
+      const one = h.household();
+      const both = await Promise.all([1, 2, 3].map(() => h.call(h.officer, "POST", path, one)));
+      expect(both.map(({ http }) => http).sort()).toEqual([200, 200, 201]);
+    }
     const body = h.enrollment(house.beneficiary_id);
     const enrollments = `/programmes/${programme}/enrollments`;
     const answers = await Promise.all(

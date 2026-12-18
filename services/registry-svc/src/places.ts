@@ -161,7 +161,7 @@ export async function countHousehold(
     const { rowCount } = await client.query(
       `INSERT INTO households (id, programme_id, country, location_token, cell, area_id, members,
                                after_announcement, recorded_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
       [
         id,
         programmeId,
