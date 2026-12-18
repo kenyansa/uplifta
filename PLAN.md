@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 3.1 (0.10 still waits for Airtel)
+**Next step:** 3.3 (0.10 still waits for Airtel)
 
 ---
 
@@ -232,15 +232,17 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 
 **Done when:** a beneficiary enrolled offline syncs, is deduplicated, verified and paid.
 
-### ☐ 3.1 Registry, full
+### ☑ 3.1 Registry, full
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** census (target areas as H3 cells, households); beneficiary lifecycle state machine (§9.1); consent records; payout instrument registered via an **independent agent** (agent ID required; no staff entry path); optimistic locking; programme templates for emergency mode.
 - **Prove:** tests: a non-censused enrollment is flagged for review; staff can't set a payout number; illegal state transitions are refused.
+- **Notes:** How it works: `services/registry-svc/README.md`. An **independent agent** signs each payout number with its own key, of which we have only the public half; one person proposes an agent and a risk analyst approves it. The spec asks for an agent's ID only, so this is a first choice. Whoever was not counted, was counted after the announcement or lives outside the area is flagged, never refused. A new number for somebody already checked puts them on hold. All 14 planted bugs are caught. For 3.4: nothing moves anybody from `verified` to `eligible` yet, so only the seed's people can be paid. Nothing moves them from `approved` to `active` after their first payment either; that is in no step yet. For 3.7: consent keeps a hash of the signature or recording, and the file itself still has to be uploaded.
 
-### ☐ 3.2 Verification (Uplifta Verify)
+### ☑ 3.2 Verification (Uplifta Verify)
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
 - **Build:** mock national ID registries per country in the simulator; verification queue; enroller ≠ verifier; wallet name match (fuzzy) where the rail supports lookup; back-check tasks: random sample + all flagged.
 - **Prove:** an enroller can't verify their own record; a name mismatch below threshold holds the beneficiary; sample rate is configurable per programme.
+- **Notes:** Proven live through the gateway, with real sign-ins: one person was verified, another was held because their phone was in a relative's name (score 83), called by a risk analyst, released and verified. Nothing about them was in the logs or the databases, and the audit chain was unbroken. **The registry reads no names:** `vault-svc` compares them and gives back a score, and the verifier types the ID number again from the card. Names have to be 85 alike (80 in an emergency), and 10% are called back (5%): first choices, set per programme. Whoever a rule set aside is called before anybody releases them. Safaricom and Vodacom do not say whose number it is, and the name on a sandbox's test number is nobody's, so those pass without this check. Of 15 planted bugs, two were caught only after correcting a test. The live check also found that a refused agent was told "service unavailable". For 3.3: `nameScore` in `vault-svc` can score names there. For 3.8: staff cannot reveal a phone number through the gateway yet, so a caller has no way to look it up.
 
 ### ☐ 3.3 Deduplication
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`
@@ -385,3 +387,5 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-17 | 2.10 | `admin-web`: sign-in, a menu by role, Programmes, Pay and Trace. Two people pay a batch and follow it live, tested in a real browser; sign-in checked with the real Keycloak. |
 | 2026-12-18 | 2.11 | The chaos suite: services and brokers die in the middle of batches, and nobody is paid twice or forgotten. Payments are booked together. The batch of 100,000 moved to 5.2; 3,000 were paid here. |
 | 2026-12-18 | Milestone | First demo, from a gift of £50 to 30 paid beneficiaries, recorded by `npm run demo`. Phase 2 is done; all tests pass. |
+| 2026-12-18 | 3.1 | Census, consent, enrollment and the lifecycle. Payout numbers come only from independent agents, who sign them; no member of staff can. |
+| 2026-12-18 | 3.2 | Verification against a simulated ID register and the rail's own name, by somebody other than the enroller; independent calls to a random share and to everybody in doubt. |
