@@ -370,6 +370,8 @@ describe("a fraud case", () => {
     expect(await decide(id, "investigate")).toMatchObject({ status: "investigating", fraud: null });
     expect((await decide(id, "confirm")).code).toBe("people_required");
     expect((await decide(id, "confirm", [uuidV7()])).code).toBe("not_in_programme");
+    const elsewhere = await enrolled({ programme: uuidV7() });
+    expect((await decide(id, "confirm", [first, elsewhere])).code).toBe("not_in_programme");
     expect(await loss()).toMatchObject([{ rate: 0 }]);
     expect(await decide(id, "confirm", [first, second])).toMatchObject({
       status: "confirmed",
