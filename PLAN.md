@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 2.11 (0.10 still waits for Airtel)
+**Next step:** Milestone: first demo (0.10 still waits for Airtel)
 
 ---
 
@@ -216,10 +216,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** Playwright: maker creates, checker approves, transfers progress live; a maker can't see the approve button for their own batch, and the API refuses it anyway.
 - **Notes:** 13 journeys in a real browser against the real services; only Keycloak is a stand-in there. A batch of 30 is prepared, approved by two people and paid while the maker's page, never reloaded, follows it. Also proven: review by two people, kill switches, a changed audit row found by the chain check, a double click and a lost answer making one batch, axe on every page visited, and 375 pixels. Five planted bugs are caught, one after adding to a test. **Checked by hand-run script against the real Keycloak:** sign-in with a one-time code, reload, renewal after five minutes and sign-out, as the auditor; payments were not run through it. How it works: `apps/admin-web/README.md`. Added for it: `GET /audit/events`, `GET /accounts` and `GET /entries/:id` in the ledger, and `progress` on a batch. Found on the way: **Connect's browser tests had not started since 2.9**, because their topic list lacked `payout.transfer.events`; they pass again (14), and both stacks now create every topic. Choices the spec leaves open: progress comes by asking again every 1.5 seconds, not by a push; modules not built yet are in the menu, marked "Later"; staff and beneficiaries appear by the end of their id, because tokens hold no names. Not there yet: allocating gifts and refunds have no page in Admin, only the API. A payment that Airtel refuses without a reason waits two minutes before it is asked again (2.6), so it shows as failed meanwhile. For 2.11: `startServices` in `packages/test-utils` runs services as processes that can be killed.
 
-### ☐ 2.11 Chaos suite
+### ☑ 2.11 Chaos suite
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/13-targets.md`
 - **Build:** `npm run test:chaos`: runs batches against the simulator with every chaos setting on, and kills services (payout, ledger, relay, RabbitMQ consumer) mid-batch.
-- **Prove:** after every scenario: **zero double payments**, ledger balanced, every transfer in a final state or `MANUAL_REVIEW`, audit chain verifies. A 100,000-transfer batch completes within rail limits (§8.1 EGR-7).
+- **Prove:** after every scenario: **zero double payments**, ledger balanced, every transfer in a final state or `MANUAL_REVIEW`, audit chain verifies. A batch of 3,000 completes within rail limits. _Changed on 2026-12-18, agreed with the owner: it was the 100,000 of §8.1 EGR-7, which moved to 5.2._
+- **Notes:** The suite passes, 17 of 17 in 13.5 minutes: six batches of 200, every rail misbehaving in every way, and services, Kafka and RabbitMQ killed or frozen in the middle. Who was paid is counted in the rails' own books. Two bugs planted on purpose, people paid twice and lost audit events, were caught. The batch of 3,000 (`CHAOS_TRANSFERS=3000 npm run test:chaos:large`) was paid and booked once each in 4.6 minutes, no rail beyond its pace, and the audit chain was whole. **A batch of 100,000 has not been shown to complete:** the furthest attempt was priced and approved, and then stopped with about 3,700 paid, because booking was too slow. Found and corrected on the way: a lost status question was asked again only after 30 minutes, now 10; a batch of 100,000 could not be priced within a statement's time limit, so it is now priced 5,000 at a time, and the database checks a payment's steps only when its status changes; booking went one payment at a time, 2.3 a second on a busy machine, so the ledger now books up to 100 of a batch and rail together (`POST /funds/settle-many`), and keeps up with sending. **Still slow, for 5.2:** sending came to 10.8 payments a second over three rails on the 4-core development machine (§13 wants 50 for each rail), and the audit trail takes in about 50 events a second, with nine events for each payment.
 
 ### ☐ Milestone: first demo
 - **Prove:** `docs/demo-script.md` v0 runs end to end: donate £50 → allocate → batch → two approvals → paid via Daraja sandbox + simulator → one timeout resolved safely → Trace verifies. Record a short screen capture.
@@ -315,7 +316,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 ### ☐ 5.2 AWS `demo` profile
 - **Read:** `docs/spec/14-deployment.md`
 - **Build:** Terraform for §14.2 demo profile: S3 + CloudFront for the three apps, one EC2 instance running the Compose stack behind Caddy, SSM parameters, one KMS key, S3 Object Lock bucket for audit anchors, AWS Budgets alerts at $5 and $10, auto-stop Lambda after 4 hours, "demo is asleep" page; `npm run aws:up` / `aws:down`.
-- **Prove:** `aws:up` brings the demo online from stopped; `aws:down` stops it; the budget alerts exist; no NAT gateway, load balancer or unattached Elastic IP in the account.
+- **Prove:** `aws:up` brings the demo online from stopped; `aws:down` stops it; the budget alerts exist; no NAT gateway, load balancer or unattached Elastic IP in the account. A batch of 100,000 completes within rail limits (§8.1 EGR-7, moved here from 2.11): `npm run test:chaos:large` on a bigger instance, started for it and stopped after. Estimate its time from a smaller batch first, because the auto-stop ends it after 4 hours.
 - **[YOU]:** AWS account and credentials; approve the first `terraform apply`.
 
 ### ☐ 5.3 AWS `production-shape` profile
@@ -381,3 +382,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-17 | 2.8 | MTN payouts through its real sandbox, with every test outcome. Each attempt keeps the account that sent it, because no other may be asked about it. |
 | 2026-12-17 | 2.9 | Outcomes are booked once in the ledger and batches end; beneficiaries get an SMS in Swahili or English, through Africa's Talking's real sandbox. |
 | 2026-12-17 | 2.10 | `admin-web`: sign-in, a menu by role, Programmes, Pay and Trace. Two people pay a batch and follow it live, tested in a real browser; sign-in checked with the real Keycloak. |
+| 2026-12-18 | 2.11 | The chaos suite: services and brokers die in the middle of batches, and nobody is paid twice or forgotten. Payments are booked together. The batch of 100,000 moved to 5.2; 3,000 were paid here. |
