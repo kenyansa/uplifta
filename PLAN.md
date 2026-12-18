@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 3.5 (0.10 still waits for Airtel)
+**Next step:** 3.7 (0.10 still waits for Airtel)
 
 ---
 
@@ -256,15 +256,17 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** changing the rule set creates a new version and doesn't change past decisions; explanations show in the API.
 - **Notes:** How it works: `services/registry-svc/README.md`. A programme manager runs the decisions, a page at a time; nothing runs them by itself. A rule that does not hold is `accepted` if a person had looked into that very doubt and released them: a first choice, so that not being counted means a closer look and not a refusal (KYB-1). Proven live up to `approved`. The precomputed poverty score of §19 is not a fact yet: nothing supplies one. Nothing moves `approved` to `active` after the first payment yet.
 
-### ☐ 3.5 Fraud and insider-risk signals
+### ☑ 3.5 Fraud and insider-risk signals
 - **Read:** `docs/spec/09-beneficiaries.md`
 - **Build:** `risk-svc` beneficiary and officer rules (§9.4); fraud case workflow (open, investigate, confirm, close); fraud-loss-rate metric.
 - **Prove:** the planted insider pattern in test data (one officer, identical GPS points, shared agent) raises a case; confirmed fraud updates the metric.
+- **Notes:** How it works: `services/risk-svc/README.md`. Proven live through the gateway: one officer enrolled six people, five at exactly one point, all with one agent. The case named those five, and the one 11 cm away stayed out. Nothing about them was in the logs or in any database but the simulator's. `registry-svc` sends ids and findings only; whether two places are one point is answered inside `vault-svc` (`POST /places/same`), as names are (D29). **First choices, to be confirmed:** that endpoint, the weights, and the thresholds of 60 for a case and 50 for holding a payee, which a risk analyst can change for each programme. A live case stops pay only to those its signals point to. Of 14 planted bugs one was caught only after adding to a test. **Limits:** photos used twice wait for uploads, and odd hours for the devices' own times (both 3.7); a SIM swap is asked about when a number is registered, not again before paying; there is no page for cases before 3.8.
 
-### ☐ 3.6 Uplifta Field app (offline)
+### ☑ 3.6 Uplifta Field app (offline)
 - **Read:** `docs/spec/09-beneficiaries.md`, `docs/spec/11-brand.md`
 - **Build:** `field-app` PWA: install, service worker, IndexedDB with WebCrypto encryption unlocked by PIN, wipe after failed attempts; assignments download; census and enrollment forms; consent capture; photo capture (compressed); sync status always visible; brand styling; English + Swahili.
 - **Prove:** with the network off, an officer completes census and enrollment for several households; data survives an app restart; initial JS is under 300 KB gzipped; works in a low-end Android emulator profile.
+- **Notes:** How it works: `apps/field-app/README.md`. Proven in a real browser, with the site itself taken away: three households counted, three people enrolled, one of them half before and half after the browser was closed. None of their data was readable anywhere on the disk. The JS is 127 KB gzipped. The low-end phone is Chrome's imitation (Galaxy S5, processor six times slower: 1.2 seconds to open), **not a real Android emulator or phone**. Sign-in was also checked with the real Keycloak. All ten planted bugs are caught. **First choices, to be confirmed:** a PIN of 6 to 12 digits, a wipe after ten wrong ones, a lock after five minutes, and photos that are never required. **Limits:** a saved record cannot be corrected on the phone yet; somebody who copies the phone's storage can try all six-digit PINs elsewhere; **the Swahili needs a native speaker's review [YOU]**, above all the consent statement. For 3.7: records are kept in the form the registry takes, with the phone's own time.
 
 ### ☐ 3.7 Two-way sync
 - **Read:** `docs/spec/09-beneficiaries.md`
@@ -393,3 +395,5 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-18 | 3.2 | Verification against a simulated ID register and the rail's own name, by somebody other than the enroller; independent calls to a random share and to everybody in doubt. |
 | 2026-12-18 | 3.3 | Duplicates are found by ID, by number, around them and across the country, with names compared only inside the vault. A person decides. |
 | 2026-12-18 | 3.4 | Eligibility rules as data, in versions that cannot be changed. Each decision says which rules held, and with which version. |
+| 2026-12-18 | 3.5 | Fraud signals about officers and payees open cases, which people investigate and decide. What was paid to confirmed fraud is measured against the half-percent target. |
+| 2026-12-18 | 3.6 | `field-app`: census, enrollment, consent and photos without a network, encrypted on the phone behind a PIN, in English and Swahili. |
