@@ -132,6 +132,8 @@ Then: nobody is paid twice, counted in the rails' own books; everybody is paid o
 
 One rail, 1000 payments, with the simulator, Postgres and RabbitMQ all on the 4-core development machine: about 30 a second, all confirmed, none twice. The target is 50 (§13). All four cores were busy, and a second copy made it no faster, so it has to be measured again on a bigger machine.
 
-Booking is slower: 18 a second in the same place (1000 payments of one batch, one rail). All of them change the same two balances, so they wait for each other. Nobody is paid later for it, but a batch of 1000 is `completed` about a minute after its last payment.
+A batch of 3000 over three rails, with every service on that machine: 10.8 a second from the first payment to the last. Booking keeps up with sending, because payments are booked together; one at a time it managed 18 a second at best, and 2.3 on a busy machine. The audit trail follows more slowly, at about 50 events a second with nine for each payment.
+
+No batch of 100,000 has been paid to the end yet. That is left for a bigger machine (PLAN 5.2).
 
 The code: `src/batches.ts` what people do, `src/steps.ts` what happens to a batch by itself, `src/dispatch.ts` dispatcher and worker, `src/transfers.ts` the saga and news from rails, `src/commands.ts` RabbitMQ, `src/pace.ts` Redis, `src/stops.ts` kill switches, `src/reviews.ts` payments that need a person, `src/booking.ts` the ledger's part, `src/peers.ts` the calls to other services.
