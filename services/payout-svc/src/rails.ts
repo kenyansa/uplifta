@@ -62,7 +62,9 @@ export function railsFrom(env: Env): ReadonlyMap<Rail, PayoutRail> {
       }
       return found;
     };
+    // A sandbox pays its own test numbers, so the names it knows are not our people's.
     const rail = connect({ get, need });
+    delete rail.lookupAccountName;
     rails.set(rail.rail, rail);
   }
   return rails;

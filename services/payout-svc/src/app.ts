@@ -426,6 +426,54 @@ export function buildApp(dependencies: Dependencies): App {
     },
   );
 
+  // For the registry, which has the number from an agent and no way to a rail.
+  // A POST, because addresses end up in logs and a body does not.
+  app.post(
+    "/account-names",
+    {
+      config: { access: { services: ["registry-svc"] } },
+      schema: {
+        body: z.union([
+          z.strictObject({ rail: railName, phone: z.string().regex(/^\+\d{11,12}$/) }),
+          z.strictObject({
+            rail: railName,
+            account: z.string().regex(/^[0-9A-Z]{5,34}$/),
+            bank_code: z.string().regex(/^[A-Z0-9]{2,11}$/),
+          }),
+        ]),
+        response: {
+          200: z.object({
+            /** `not_supported`: this rail does not tell whose account it is. */
+            account: z.enum(["found", "not_found", "not_supported"]),
+            name: z.string().nullable(),
+          }),
+        },
+      },
+    },
+    async ({ body, log }, reply) => {
+      const to =
+        "phone" in body
+          ? { phone: body.phone }
+          : { account: body.account, bankCode: body.bank_code };
+      if ("phone" in body !== (RAILS[body.rail].pays === "phone")) {
+        throw new HttpProblem(400, "wrong_payee");
+      }
+      void reply.header("cache-control", "no-store");
+      const rail = rails.get(body.rail);
+      if (rail?.lookupAccountName === undefined) {
+        return { account: "not_supported" as const, name: null };
+      }
+      try {
+        const name = await rail.lookupAccountName(to);
+        return { account: name === undefined ? "not_found" : "found", name: name ?? null } as const;
+      } catch (error) {
+        if (!(error instanceof RailUnclear)) throw error;
+        log.warn({ err: error, rail: body.rail }, "could not look up a name");
+        throw new HttpProblem(503, "rail_unavailable");
+      }
+    },
+  );
+
   app.post(
     "/batches/:id/approve",
     {

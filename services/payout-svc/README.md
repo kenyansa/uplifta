@@ -22,6 +22,7 @@ npm run test:chaos                   # when everything breaks (below); needs Doc
 | `GET /stops`                             | those below, `auditor`                                                   | the kill switches that are on                                                            |
 | `POST /stops`                            | finance, `programme_manager`, `risk_analyst`, `admin`, where they work   | stops new payments of a programme, country or rail                                       |
 | `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                                                          |
+| `POST /account-names`                    | `registry-svc`                                                           | whose phone or account a number is, where the rail can tell                              |
 | `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                                                      |
 | `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                                                          |
 
