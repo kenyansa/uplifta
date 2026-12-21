@@ -33,6 +33,6 @@ export const GrievanceChangedV1 = defineEvent({
       holding: z.boolean(),
     })
     .refine((p) => p.kind !== "staff_misconduct" || p.beneficiary_id === null, {
-      message: "an allegation against staff names no beneficiary in events",
+      error: "an allegation against staff names no beneficiary in events",
     }),
 });
