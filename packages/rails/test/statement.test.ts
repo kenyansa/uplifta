@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { PAYOUT_CURRENCY, RAILS } from "@uplifta/contracts";
 import { money } from "@uplifta/money";
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { simulatedRails } from "../src/simulator.ts";
 import { parseCsv, parseStatement } from "../src/statement.ts";
 import { StatementError } from "../src/types.ts";
 
@@ -77,5 +80,46 @@ describe("a statement", () => {
   it("an error names the line, not what is in it", () => {
     const file = "Id,Ref,Amount,Time\nA,Jane Doe,oops,2026-12-17T00:00:00Z\n";
     expect(() => read(file)).toThrow("line 2 of the mpesa-ke statement: not an amount");
+  });
+});
+
+describe("a statement written for a rail (D39)", () => {
+  const rails = simulatedRails({
+    baseUrl: "http://127.0.0.1:1",
+    secret: "s".repeat(32),
+    callbackBaseUrl: "http://127.0.0.1:1",
+  });
+  const second = 1000;
+  // Its clocks show whole seconds, between 2020 and 2040.
+  const at = fc
+    .integer({ min: Date.UTC(2020, 0, 1) / second, max: Date.UTC(2040, 0, 1) / second })
+    .map((seconds) => new Date(seconds * second));
+
+  it.each([...rails.values()].map((rail) => [rail.rail, rail]))(
+    "of %s is read back as it was written",
+    (name, rail) => {
+      const currency = PAYOUT_CURRENCY[RAILS[name].country];
+      const line = fc.record({
+        // Commas and quotes too: CSV has to keep them.
+        railId: fc.string({ minLength: 1, maxLength: 20 }).filter((id) => id.trim() === id),
+        reference: fc.uuid(),
+        amount: fc.bigInt({ min: 1n, max: 10n ** 12n }).map((minor) => money(minor, currency)),
+        at,
+      });
+      fc.assert(
+        fc.property(fc.array(line, { maxLength: 30 }), (lines) => {
+          expect(rail.parseStatement(rail.writeStatement(lines))).toEqual(lines);
+        }),
+      );
+    },
+  );
+
+  it("of a day starts at midnight by the rail's clocks", () => {
+    const mpesa = rails.get("mpesa-ke");
+    expect(mpesa?.statementDay("2027-01-15")).toEqual([
+      new Date("2027-01-14T21:00:00Z"),
+      new Date("2027-01-15T21:00:00Z"),
+    ]);
+    expect(() => mpesa?.statementDay("15 January")).toThrow(StatementError);
   });
 });

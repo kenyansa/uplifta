@@ -1,5 +1,5 @@
 import type { Rail } from "@uplifta/contracts";
-import { isPositive, parse, type CurrencyCode } from "@uplifta/money";
+import { isPositive, parse, toDecimalString, type CurrencyCode } from "@uplifta/money";
 import { StatementError, type StatementLine } from "./types.ts";
 
 /** The names of a statement's columns. */
@@ -85,4 +85,37 @@ export function parseStatement(
     if (!isPositive(amount)) throw wrong("not an amount paid out");
     return { railId, reference, amount, at };
   });
+}
+
+const HOUR_MS = 3_600_000;
+
+/** When a day of a rail's statements starts and ends, by its clocks. */
+export function statementDay(day: string, columns: StatementColumns): [from: Date, to: Date] {
+  const midnight = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : NaN;
+  if (Number.isNaN(midnight)) throw new StatementError(`not a day: ${day}`);
+  const start = midnight - (columns.utcOffsetHours ?? 0) * HOUR_MS;
+  return [new Date(start), new Date(start + 24 * HOUR_MS)];
+}
+
+/**
+ * A statement as the rail writes it, in its own columns and by its clocks:
+ * for a sandbox that gives none, made from what it told us (D39).
+ */
+export function writeStatement(lines: readonly StatementLine[], columns: StatementColumns): string {
+  const cell = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  const offset = columns.utcOffsetHours;
+  const time = (at: Date) =>
+    offset === undefined
+      ? at.toISOString()
+      : new Date(at.getTime() + offset * HOUR_MS).toISOString().slice(0, 19).replace("T", " ");
+  const rows = [
+    [columns.railId, columns.at, columns.amount, columns.reference],
+    ...lines.map((line) => [
+      line.railId,
+      time(line.at),
+      toDecimalString(line.amount),
+      line.reference,
+    ]),
+  ];
+  return rows.map((row) => `${row.map(cell).join(",")}\r\n`).join("");
 }

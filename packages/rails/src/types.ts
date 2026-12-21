@@ -110,6 +110,10 @@ export interface PayoutRail {
   lookupAccountName?(to: Destination): Promise<string | undefined>;
   /** Reads a whole statement, or throws StatementError: never a part of one. */
   parseStatement(file: string): StatementLine[];
+  /** A statement of these lines as the rail writes it, for a sandbox that gives none (D39). */
+  writeStatement(lines: readonly StatementLine[]): string;
+  /** When a day of its statements starts and ends, by its clocks: `2027-01-15`. */
+  statementDay(day: string): [from: Date, to: Date];
   limits(): RailLimits;
 }
 

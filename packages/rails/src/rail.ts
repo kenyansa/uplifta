@@ -4,7 +4,12 @@ import { PAYOUT_CURRENCY, RAILS, type PayoutCountry, type Rail } from "@uplifta/
 import { compare, type CurrencyCode } from "@uplifta/money";
 import type { CallbackBook, CallbackKind } from "./callbacks.ts";
 import { fromJson, wholeUnits, type RailHttp, type Session } from "./http.ts";
-import { parseStatement, type StatementColumns } from "./statement.ts";
+import {
+  parseStatement,
+  statementDay,
+  writeStatement,
+  type StatementColumns,
+} from "./statement.ts";
 import {
   CallbackRefused,
   RailUnclear,
@@ -162,5 +167,7 @@ export function createRail(adapter: Adapter): PayoutRail {
         }),
 
     parseStatement: (file) => parseStatement(file, rail, currency, adapter.statement),
+    writeStatement: (lines) => writeStatement(lines, adapter.statement),
+    statementDay: (day) => statementDay(day, adapter.statement),
   };
 }
