@@ -431,6 +431,67 @@ export const ROUTES: readonly ProxyRoute[] = [
     service: "registry-svc",
     upstream: "/back-checks/:id/results",
   },
+  // Uplifta Field's sync (§9.3). Each record is signed by its phone as well.
+  {
+    method: "POST",
+    path: "/api/devices",
+    service: "registry-svc",
+    upstream: "/devices",
+  },
+  {
+    method: "GET",
+    path: "/api/devices",
+    service: "registry-svc",
+    upstream: "/devices",
+  },
+  {
+    method: "POST",
+    path: "/api/devices/:id/revoke",
+    service: "registry-svc",
+    upstream: "/devices/:id/revoke",
+  },
+  {
+    method: "POST",
+    path: "/api/sync/records",
+    service: "registry-svc",
+    upstream: "/sync/records",
+  },
+  {
+    method: "GET",
+    path: "/api/sync/changes",
+    service: "registry-svc",
+    upstream: "/sync/changes",
+  },
+  {
+    method: "GET",
+    path: "/api/sync/records/:revision_id",
+    service: "registry-svc",
+    upstream: "/sync/records/:revision_id",
+  },
+  {
+    method: "POST",
+    path: "/api/sync/files",
+    service: "registry-svc",
+    upstream: "/sync/files",
+  },
+  {
+    method: "PUT",
+    path: "/api/sync/files/:id/parts/:n",
+    service: "registry-svc",
+    upstream: "/sync/files/:id/parts/:n",
+  },
+  {
+    method: "GET",
+    path: "/api/programmes/:id/held",
+    service: "registry-svc",
+    upstream: "/programmes/:id/held",
+  },
+  {
+    method: "POST",
+    path: "/api/held/:id/decisions",
+    service: "registry-svc",
+    upstream: "/held/:id/decisions",
+  },
   {
     method: "POST",
     path: "/api/rail-simulator/people",
