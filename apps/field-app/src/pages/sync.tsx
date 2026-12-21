@@ -16,8 +16,8 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 }
 
 export function Sync() {
-  const { online, problem, downloading, download } = useField();
-  const { assignments, records } = useOpen();
+  const { online, problem, syncing, sync } = useField();
+  const { outbox, tracks, device } = useOpen();
   const text = useText();
   const language = useLanguage();
   const installable = useSyncExternalStore(onInstallable, canInstall);
@@ -27,18 +27,22 @@ export function Sync() {
       setReady(true);
     });
   }, []);
-  const households = records.filter(({ kind }) => kind === "household").length;
+  const waiting = outbox.filter((out) => out.refused === undefined);
+  const kindOf = (recordId: string) => tracks.find((t) => t.recordId === recordId)?.kind;
+  const households = waiting.filter((out) => kindOf(out.recordId) === "household").length;
+  const held = tracks.filter((t) => t.held !== null).length;
+  const refused = outbox.length - waiting.length;
   return (
     <Page title={text.syncStatus}>
       <Card>
         <dl className="flex flex-col divide-y divide-forest/15">
           <Fact name={text.waitingToBeSent}>
-            {text.households(households)}, {text.enrollments(records.length - households)}
+            {text.households(households)}, {text.enrollments(waiting.length - households)}
           </Fact>
-          <Fact name={text.lastDownload}>
-            {assignments === null
+          <Fact name={text.lastSync}>
+            {device === null || device.lastSync === null
               ? text.never
-              : new Date(assignments.downloadedAt).toLocaleString(language, {
+              : new Date(device.lastSync).toLocaleString(language, {
                   dateStyle: "medium",
                   timeStyle: "short",
                 })}
@@ -53,9 +57,14 @@ export function Sync() {
         </dl>
       </Card>
       {problem !== null && <Note tone="danger">{text[problem]}</Note>}
-      <Note tone="attention">{text.notSentYet}</Note>
-      <Button disabled={!online} pending={downloading} onClick={() => void download()}>
-        {text.download}
+      {refused > 0 && <Note tone="danger">{text.refusedCount(refused)}</Note>}
+      {held > 0 && <Note tone="attention">{text.held(held)}</Note>}
+      <Button
+        disabled={!online || device?.revoked === true}
+        pending={syncing}
+        onClick={() => void sync()}
+      >
+        {text.syncNow}
       </Button>
       {installable && (
         <Button variant="secondary" onClick={() => void install()}>

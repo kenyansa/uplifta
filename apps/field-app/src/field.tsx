@@ -8,13 +8,25 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { downloadAssignments } from "./download.ts";
+import { newId } from "./ids.ts";
 import type { Assignments, FieldRecord } from "./records.ts";
-import { recordKey } from "./records.ts";
 import { countRecords, isSetUp, setUp, unlock, wipe, type Safe } from "./safe.ts";
 import { comeBack, signIn, type SignedIn } from "./sign-in.ts";
+import { queue, syncNow, type Api, type DeviceState, type Outgoing, type Track } from "./sync.ts";
 
-export type Problem = "signInFailed" | "downloadFailed" | "anotherOfficer" | "notOfficer" | null;
+export type Problem =
+  | "signInFailed"
+  | "syncFailed"
+  | "deviceRevoked"
+  | "updateTheApp"
+  | "anotherOfficer"
+  | "notOfficer"
+  | null;
+/** What a stop in sync says to the officer. */
+const PROBLEMS: Partial<Record<string, Problem>> = {
+  device_revoked: "deviceRevoked",
+  update_the_app: "updateTheApp",
+};
 /** Left alone for this long, the app locks itself. */
 const IDLE_MS = 5 * 60_000;
 
@@ -22,6 +34,11 @@ interface Open {
   safe: Safe;
   assignments: Assignments | null;
   records: readonly FieldRecord[];
+  /** What the registry said of each record. */
+  tracks: readonly Track[];
+  /** What waits to be sent, refused ones included. */
+  outbox: readonly Outgoing[];
+  device: DeviceState | null;
 }
 interface Field {
   phase: "loading" | "new" | "locked" | "open";
@@ -30,7 +47,7 @@ interface Field {
   waiting: number;
   online: boolean;
   problem: Problem;
-  downloading: boolean;
+  syncing: boolean;
   open: Open | null;
   signIn: () => Promise<void>;
   choosePin: (pin: string) => Promise<void>;
@@ -38,8 +55,8 @@ interface Field {
   enterPin: (pin: string) => Promise<number | null>;
   lock: () => void;
   erase: () => Promise<void>;
-  download: () => Promise<void>;
-  /** Keeps a record for good, and drops the draft it was made from. */
+  sync: () => Promise<void>;
+  /** Keeps a record, or a correction of it, and drops the draft it was made from. */
   keep: (record: FieldRecord, draftKey: string) => Promise<void>;
 }
 
@@ -68,20 +85,44 @@ const started = Promise.all([
 started.catch(() => undefined);
 
 async function contentsOf(safe: Safe): Promise<Open> {
-  const [assignments, records] = await Promise.all([safe.get("assignments"), safe.all("record:")]);
+  const [assignments, records, tracks, outbox, device] = await Promise.all([
+    safe.get("assignments"),
+    safe.all("record:"),
+    safe.all("track:"),
+    safe.all("out:"),
+    safe.get("device"),
+  ]);
   return {
     safe,
     assignments: (assignments ?? null) as Assignments | null,
     records: records as FieldRecord[],
+    tracks: tracks as Track[],
+    outbox: outbox as Outgoing[],
+    device: (device ?? null) as DeviceState | null,
   };
 }
+
+/** The gateway, as this officer. Every change gets a key of its own: the registry knows repeats. */
+const apiFor =
+  (officer: SignedIn): Api =>
+  async (method, path, body) => {
+    const headers: Record<string, string> = { authorization: `Bearer ${officer.token}` };
+    const init: RequestInit = { method, headers };
+    if (body !== undefined) {
+      headers["content-type"] = "application/json";
+      headers["idempotency-key"] = newId();
+      init.body = JSON.stringify(body);
+    }
+    const response = await fetch(`/api${path}`, init);
+    return { status: response.status, body: (await response.json().catch(() => null)) as unknown };
+  };
 
 export function FieldProvider({ children }: { children: ReactNode }) {
   const [known, setKnown] = useState<{ exists: boolean; waiting: number } | null>(null);
   const [officer, setOfficer] = useState<SignedIn | undefined>();
   const [open, setOpen] = useState<Open | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
-  const [downloading, setDownloading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
 
   useEffect(() => {
@@ -103,7 +144,7 @@ export function FieldProvider({ children }: { children: ReactNode }) {
 
   const lock = useCallback(() => {
     setOpen((was) => {
-      if (was !== null) setKnown({ exists: true, waiting: was.records.length });
+      if (was !== null) setKnown({ exists: true, waiting: was.outbox.length });
       return null;
     });
   }, []);
@@ -142,16 +183,16 @@ export function FieldProvider({ children }: { children: ReactNode }) {
       setProblem("anotherOfficer");
       return;
     }
-    setDownloading(true);
+    setSyncing(true);
     try {
-      const assignments = await downloadAssignments(as);
-      await into.safe.put("assignments", assignments);
-      setOpen((now) => (now === null ? null : { ...now, assignments }));
-      setProblem(null);
+      const { problem: stop } = await syncNow(into.safe, apiFor(as), as);
+      setProblem(stop === null ? null : (PROBLEMS[stop] ?? "syncFailed"));
     } catch {
-      setProblem("downloadFailed");
+      setProblem("syncFailed");
     } finally {
-      setDownloading(false);
+      const contents = await contentsOf(into.safe);
+      setOpen((now) => (now === null ? null : contents));
+      setSyncing(false);
     }
   }, []);
 
@@ -164,10 +205,10 @@ export function FieldProvider({ children }: { children: ReactNode }) {
     return {
       phase: known === null ? "loading" : open !== null ? "open" : known.exists ? "locked" : "new",
       signedIn: officer !== undefined,
-      waiting: open?.records.length ?? known?.waiting ?? 0,
+      waiting: open?.outbox.length ?? known?.waiting ?? 0,
       online,
       problem,
-      downloading,
+      syncing,
       open,
       signIn,
       choosePin: async (pin) => enter(await setUp(pin)),
@@ -191,18 +232,19 @@ export function FieldProvider({ children }: { children: ReactNode }) {
         setProblem(null);
         setKnown({ exists: false, waiting: 0 });
       },
-      download: async () => {
+      sync: async () => {
         if (open === null) return;
         if (officer === undefined || officer.expiresAt - Date.now() < 20_000) await signIn();
         else await fetchInto(open, officer);
       },
       keep: async (record, draftKey) => {
         if (open === null) throw new Error("the phone is locked");
-        await open.safe.put(recordKey(record), record, [draftKey]);
-        setOpen((now) => (now === null ? null : { ...now, records: [...now.records, record] }));
+        await queue(open.safe, record, [draftKey]);
+        const contents = await contentsOf(open.safe);
+        setOpen((now) => (now === null ? null : contents));
       },
     };
-  }, [known, officer, open, online, problem, downloading, lock, fetchInto]);
+  }, [known, officer, open, online, problem, syncing, lock, fetchInto]);
 
   return <FieldContext value={value}>{children}</FieldContext>;
 }

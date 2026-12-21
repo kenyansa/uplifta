@@ -86,6 +86,19 @@ export class Safe {
       found.map(async (sealed) => JSON.parse(decoder.decode(await this.#open(sealed))) as unknown),
     );
   }
+  /** Keeps them all, and drops what they replace, or does none of it. */
+  async putAll(
+    entries: readonly (readonly [string, object])[],
+    instead: readonly string[] = [],
+  ): Promise<void> {
+    const sealed = await Promise.all(
+      entries.map(([key, value]) => this.#seal(key, encoder.encode(JSON.stringify(value)))),
+    );
+    await db.transaction("rw", db.sealed, async () => {
+      await db.sealed.bulkDelete([...instead]);
+      await db.sealed.bulkPut(sealed);
+    });
+  }
   async putBytes(key: string, bytes: ArrayBuffer): Promise<void> {
     await db.sealed.put(await this.#seal(key, bytes));
   }
@@ -99,9 +112,9 @@ export class Safe {
 }
 
 export const isSetUp = async (): Promise<boolean> => (await db.device.count()) > 0;
-/** How many records wait to be sent. Can be told while the phone is locked. */
+/** How many changes wait to be sent. Can be told while the phone is locked: keys only. */
 export const countRecords = (): Promise<number> =>
-  db.sealed.where("key").startsWith("record:").count();
+  db.sealed.where("key").startsWith("out:").count();
 
 /** A new, empty store under this PIN. */
 export async function setUp(pin: string): Promise<Safe> {

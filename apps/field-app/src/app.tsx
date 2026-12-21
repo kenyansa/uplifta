@@ -36,6 +36,7 @@ function Content() {
           <Route path="/count/:programme" element={<Register kind="household" />} />
           <Route path="/enroll/:programme" element={<Register kind="enrollment" />} />
           <Route path="/enroll/:programme/:beneficiary" element={<Register kind="enrollment" />} />
+          <Route path="/correct/:record" element={<Register key="correct" />} />
           <Route path="/sync" element={<Sync />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -17,6 +17,7 @@ import type {
   KeptFile,
 } from "../records.ts";
 import type { Safe } from "../safe.ts";
+import { recordIdOf } from "../sync.ts";
 import { SPOKEN, STATEMENT, useText } from "../text.ts";
 
 type Kind = FieldRecord["kind"];
@@ -30,11 +31,37 @@ async function keepFile(safe: Safe, blob: Blob): Promise<KeptFile> {
   return { id, type: blob.type, bytes: bytes.byteLength, sha256: await sha256(bytes) };
 }
 
-export function Register({ kind }: { kind: Kind }) {
-  const { programme: programmeId = "", beneficiary } = useParams();
+/** A record as it was saved, to be corrected. Its id stays: it is the same record. */
+const draftOf = (record: FieldRecord): Draft => ({
+  id: recordIdOf(record),
+  beneficiaryId: record.body.beneficiary_id,
+  language: record.body.language,
+  consent: record.body.consent ?? null,
+  evidence: record.evidence,
+  fullName: record.body.full_name,
+  members: record.kind === "household" ? String(record.body.members) : "",
+  nationalId: record.kind === "enrollment" ? record.body.national_id : "",
+  dateOfBirth: record.kind === "enrollment" ? record.body.date_of_birth : "",
+  place: { gps: record.body.gps, accuracy: record.gps_accuracy },
+  photo: record.photo,
+});
+
+/** A new record of this kind, or, without one, a correction of the record in the address. */
+export function Register({ kind: newKind }: { kind?: Kind }) {
+  const params = useParams();
   const { safe, assignments, records } = useOpen();
   const text = useText();
-  const key = `draft:${kind}:${programmeId}:${beneficiary ?? ""}`;
+  const existing =
+    params["record"] === undefined
+      ? undefined
+      : records.find((record) => recordIdOf(record) === params["record"]);
+  const kind = existing?.kind ?? newKind ?? "household";
+  const programmeId = existing?.programme_id ?? params["programme"] ?? "";
+  const beneficiary = existing?.body.beneficiary_id ?? params["beneficiary"];
+  const key =
+    existing === undefined
+      ? `draft:${kind}:${programmeId}:${beneficiary ?? ""}`
+      : `draft:correct:${recordIdOf(existing)}`;
   const [loaded, setLoaded] = useState<{ key: string; draft: Draft } | null>(null);
 
   const programme = assignments?.programmes.find(({ id }) => id === programmeId);
@@ -47,28 +74,42 @@ export function Register({ kind }: { kind: Kind }) {
     if (country === undefined) return;
     let current = true;
     void safe.get(key).then((found) => {
-      const fresh: Draft = {
-        id: newId(),
-        beneficiaryId: household?.body.beneficiary_id ?? newId(),
-        language: household?.body.language ?? SPOKEN[country][0],
-        consent: null,
-        evidence: null,
-        fullName: household?.body.full_name ?? "",
-        members: "",
-        nationalId: "",
-        dateOfBirth: "",
-        place: null,
-        photo: null,
-      };
+      const fresh: Draft =
+        existing !== undefined
+          ? draftOf(existing)
+          : {
+              id: newId(),
+              beneficiaryId: household?.body.beneficiary_id ?? newId(),
+              language: household?.body.language ?? SPOKEN[country][0],
+              consent: null,
+              evidence: null,
+              fullName: household?.body.full_name ?? "",
+              members: "",
+              nationalId: "",
+              dateOfBirth: "",
+              place: null,
+              photo: null,
+            };
       if (current) setLoaded({ key, draft: (found as Draft | undefined) ?? fresh });
     });
     return () => {
       current = false;
     };
-  }, [safe, key, country, household]);
+  }, [safe, key, country, household, existing]);
 
-  const title = kind === "household" ? text.countHousehold : text.enrollTitle;
-  if (programme === undefined || (beneficiary !== undefined && household === undefined)) {
+  const title =
+    existing !== undefined
+      ? text.correctTitle
+      : kind === "household"
+        ? text.countHousehold
+        : text.enrollTitle;
+  const missing =
+    existing === undefined ? params["beneficiary"] !== undefined && household === undefined : false;
+  if (
+    programme === undefined ||
+    missing ||
+    (params["record"] !== undefined && existing === undefined)
+  ) {
     return (
       <Page title={title}>
         <Note tone="danger">{text.unknownProgramme}</Note>
@@ -83,9 +124,10 @@ export function Register({ kind }: { kind: Kind }) {
           key={loaded.draft.id}
           kind={kind}
           programme={programme}
-          counted={household !== undefined}
+          counted={household !== undefined || existing !== undefined}
           draftKey={key}
           first={loaded.draft}
+          keep={[existing?.photo?.id, existing?.evidence?.id].filter((id) => id !== undefined)}
         />
       )}
     </Page>
@@ -99,8 +141,11 @@ function Form(props: {
   counted: boolean;
   draftKey: string;
   first: Draft;
+  /** Files of the record being corrected: what was sent with it is not taken back. */
+  keep: readonly string[];
 }) {
   const { kind, programme, counted, draftKey } = props;
+  const kept = new Set(props.keep);
   const { keep } = useField();
   const { safe } = useOpen();
   const text = useText();
@@ -134,7 +179,9 @@ function Form(props: {
     );
   };
   const filesOf = (of: Draft) =>
-    [of.evidence, of.photo].filter((file) => file !== null).map(({ id }) => `file:${id}`);
+    [of.evidence, of.photo]
+      .filter((file) => file !== null && !kept.has(file.id))
+      .map((file) => `file:${file?.id ?? ""}`);
 
   /** Nothing of it stays on the phone. */
   const discard = async () => {
@@ -176,7 +223,9 @@ function Form(props: {
       const small = await shrink(photo);
       const before = latest.current.photo;
       change({ photo: await keepFile(safe, small) });
-      if (before !== null) await inTurn(() => safe.remove([`file:${before.id}`]));
+      if (before !== null && !kept.has(before.id)) {
+        await inTurn(() => safe.remove([`file:${before.id}`]));
+      }
     } catch {
       setFailed("photo");
     }

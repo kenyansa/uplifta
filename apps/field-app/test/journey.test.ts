@@ -38,6 +38,7 @@ afterEach(async () => {
   if (profile !== "") rmSync(profile, { recursive: true, force: true });
   profile = "";
   await stack.bringBack();
+  await stack.retirePhones();
   expect(complaints.splice(0)).toEqual([]);
 });
 
@@ -194,6 +195,8 @@ const stored = (page: Page): Promise<{ keys: string[]; text: string }> =>
     return { keys: keys.sort(), text };
   });
 const kinds = (keys: string[]) => keys.map((key) => key.split(":")[0]);
+/** What is there with no family's data: the PIN's row, the phone's sync state and its key. */
+const KEPT_ANYWAY = ["assignments", "device", "device", "device-key"];
 
 /** Whether the words are anywhere on the disk, in either way Chrome writes text. */
 function onDisk(words: readonly string[]): string[] {
@@ -336,7 +339,7 @@ describe("consent", () => {
     await page.getByText("Do you agree?", { exact: false }).last().waitFor();
     await button(page, "They do not agree").click();
     await page.getByText("Nothing recorded yet.").waitFor();
-    expect(kinds((await stored(page)).keys)).toEqual(["assignments", "device"]);
+    expect(kinds((await stored(page)).keys)).toEqual(KEPT_ANYWAY);
 
     // Nor does a form that somebody starts over.
     await page.getByRole("link", { name: "Count a household" }).click();
@@ -344,7 +347,7 @@ describe("consent", () => {
     await page.getByLabel("Full name").fill("Wanjiru");
     await button(page, "Start over").click();
     await page.getByText("Nothing recorded yet.").waitFor();
-    expect(kinds((await stored(page)).keys)).toEqual(["assignments", "device"]);
+    expect(kinds((await stored(page)).keys)).toEqual(KEPT_ANYWAY);
   });
 });
 
@@ -430,6 +433,34 @@ describe("the PIN", () => {
   });
 });
 
+describe("sync", () => {
+  it("sends what was taken down, and a correction of it, and says so", async () => {
+    const page = await setUp();
+    await home(page);
+    await count(page, "Auma Okoth", 4);
+    await page.getByText("1 waiting").first().waitFor();
+    await page.getByText("Waiting", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Sync status" }).click();
+    await button(page, "Sync now").click();
+    await page.getByText("0 waiting").first().waitFor();
+    await home(page);
+    await page.getByText("Sent", { exact: true }).waitFor();
+    await checkAccess(page, "sent");
+
+    await page.getByRole("link", { name: "Correct: Auma Okoth, household" }).click();
+    await page.getByRole("heading", { name: "Correct a record" }).waitFor();
+    expect(await page.getByLabel("Full name").inputValue()).toBe("Auma Okoth");
+    await page.getByLabel("How many people live here?").fill("6");
+    await button(page, "Save on this phone").click();
+    await page.getByText("6 people").waitFor();
+    await page.getByText("1 waiting").first().waitFor();
+    await page.getByRole("link", { name: "Sync status" }).click();
+    await button(page, "Sync now").click();
+    await page.getByText("0 waiting").first().waitFor();
+    await checkAccess(page, "synced");
+  });
+});
+
 describe("the assignments", () => {
   it("are only the officer's, and no other officer's sign-in changes them", async () => {
     let page = await setUp();
@@ -439,7 +470,7 @@ describe("the assignments", () => {
     page = await openApp("en-GB", "/sync");
     await enterPin(page);
     stack.signIn.endSessions();
-    await button(page, "Download assignments").click();
+    await button(page, "Sync now").click();
     await page.getByRole("link", { name: "other", exact: true }).click();
     await enterPin(page);
     await page.getByText("This phone belongs to another officer.").first().waitFor();
