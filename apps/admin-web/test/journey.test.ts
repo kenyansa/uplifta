@@ -5,11 +5,15 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type axeCore from "axe-core";
 import { createPool } from "@uplifta/db";
-import { gridDisk, latLngToCell } from "h3-js";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { cellToLatLng, gridDisk, latLngToCell } from "h3-js";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { DEMO } from "../../../services/registry-svc/seed/people.ts";
+import { STATEMENT } from "../../field-app/src/text.ts";
+import { signedText } from "../../../services/registry-svc/src/agents.ts";
 import { newId } from "../src/ids.ts";
+import { phoneOf } from "./phone.ts";
 import { USERS, startStack, type Stack, type UserName } from "./stack.ts";
 
 type Axe = typeof axeCore;
@@ -686,4 +690,182 @@ it("runs no script that is not ours, and cannot be framed", async () => {
   });
   expect(ran).toBe(false);
   expected("Content Security Policy");
+});
+
+// Phase 3 is done when a beneficiary enrolled offline syncs, is deduplicated,
+// verified and paid (PLAN.md). Each step is by somebody else, as the rules say.
+describe("a beneficiary enrolled offline", () => {
+  it("syncs, is looked for among the others, verified, found eligible, approved and paid", async () => {
+    const programme = DEMO[0]?.programme.id ?? "";
+    const centre = latLngToCell(0.0617, 34.2422, 7);
+    const [lat, lng] = cellToLatLng(centre);
+    const area = await ask("manager", "POST", `/programmes/${programme}/areas`, {
+      area_id: newId(),
+      name: "Siaya market",
+      cells: gridDisk(centre, 1),
+    });
+    expect([200, 201]).toContain(area.status);
+    const person = {
+      country: "KE",
+      fullName: "Akoth Nyar Alego",
+      nationalId: "23456789",
+      dateOfBirth: "1984-03-09",
+      phone: "0199008123",
+    };
+    await stack.knowPerson(person);
+
+    // An agent of their own, proposed by one person and let in by a risk analyst (D28).
+    const keys = generateKeyPairSync("ed25519");
+    const agent = "agent-ke-alego-1";
+    const proposed = await ask("manager", "POST", "/agents", {
+      agent_id: agent,
+      country: "KE",
+      public_key: keys.publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+    });
+    expect(proposed.status).toBe(201);
+    const approved = await ask("risk", "POST", `/agents/${agent}/decisions`, {
+      decision: "approve",
+      version: proposed.body["version"],
+      reason: "Met them at their shop in Siaya",
+    });
+    expect(approved.body).toMatchObject({ status: "approved" });
+
+    // Counted and enrolled on a phone with no network, then synced.
+    const phone = phoneOf(stack.site, USERS.officer.id, () =>
+      stack.signIn.auth.userToken(USERS.officer),
+    );
+    const beneficiary = newId();
+    const gps = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+    const common = { programme_id: programme, evidence: null, photo: null, gps_accuracy: 8 };
+    await phone.keep({
+      ...common,
+      kind: "household",
+      recorded_at: new Date(Date.now() - 3_600_000).toISOString(),
+      body: {
+        household_id: newId(),
+        beneficiary_id: beneficiary,
+        full_name: person.fullName,
+        language: "sw",
+        gps,
+        members: 5,
+        consent: {
+          language: "sw",
+          method: "signature",
+          statement: STATEMENT,
+          evidence_sha256: "cd".repeat(32),
+          given_at: new Date(Date.now() - 3_700_000).toISOString(),
+        },
+      },
+    });
+    await phone.keep({
+      ...common,
+      kind: "enrollment",
+      recorded_at: new Date(Date.now() - 3_500_000).toISOString(),
+      body: {
+        enrollment_id: newId(),
+        beneficiary_id: beneficiary,
+        full_name: person.fullName,
+        national_id: person.nationalId,
+        date_of_birth: person.dateOfBirth,
+        gps,
+        language: "sw",
+      },
+    });
+    const synced = await phone.sync();
+    expect(synced).toMatchObject({ sent: 2, held: 0, refused: 0, problem: null });
+
+    // The agent registers where they are paid, by the code on their card.
+    const record = async () =>
+      (await ask("verifier", "GET", `/beneficiaries/${beneficiary}`)).body as {
+        status: string;
+        registration_code: string | null;
+        version: number;
+      };
+    const enrolled = await record();
+    expect(enrolled).toMatchObject({ status: "enrolled" });
+    const registration = {
+      registration_id: newId(),
+      agent_id: agent,
+      registration_code: enrolled.registration_code ?? "",
+      rail: "mpesa-ke" as const,
+      number: person.phone,
+    };
+    const signature = sign(null, Buffer.from(signedText(registration)), keys.privateKey);
+    const registered = await fetch(`${stack.site}/api/payout-numbers`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-uplifta-agent-signature": signature.toString("base64"),
+      },
+      body: JSON.stringify(registration),
+    });
+    expect(registered.status).toBe(201);
+    await expect
+      .poll(
+        async () =>
+          (await ask("verifier", "GET", `/beneficiaries/${beneficiary}/duplicates`)).body["looked"],
+        { timeout: 30_000, interval: 500 },
+      )
+      .toBe(true);
+
+    // A verifier, who did not enrol them, checks the card in Admin.
+    const verifier = await enter("verifier", `/registry/people/${beneficiary}`);
+    await verifier.getByText("Nobody looks like them.").waitFor();
+    await verifier.getByLabel("Number on the ID card").fill(person.nationalId);
+    await verifier.getByRole("button", { name: "Verify", exact: true }).click();
+    await verifier.getByText("Verified: now verified.").waitFor();
+
+    // If they were drawn for a call, somebody who neither enrolled nor verified them calls.
+    const calls = await ask("risk", "GET", `/programmes/${programme}/back-checks`);
+    const call = (calls.body["back_checks"] as { beneficiary_id: string }[]).find(
+      (check) => check.beneficiary_id === beneficiary,
+    );
+    if (call !== undefined) {
+      const risk = await enter("risk", `/verify?programme=${programme}`);
+      const row = risk.getByRole("row").filter({ hasText: shortId(beneficiary) });
+      await row.getByLabel("What was said").fill("They confirmed their household and phone");
+      await row.getByRole("button", { name: "Record" }).click();
+      await risk.getByText("Recorded.").waitFor();
+    }
+
+    const decided = await ask("manager", "POST", `/programmes/${programme}/eligibility`, {});
+    expect(decided.body["eligible"]).toBeGreaterThanOrEqual(1);
+    expect(await record()).toMatchObject({ status: "eligible" });
+
+    // A programme manager approves them; they had no hand in it so far.
+    const manager = await enter("manager", `/registry/people/${beneficiary}`);
+    await manager.getByRole("button", { name: "Approve" }).click();
+    await manager.getByLabel("Why are they approved?").fill("Verified, called and eligible");
+    await manager.getByRole("button", { name: "Approve" }).click();
+    await manager.getByText("Done. Their record is up to date.").waitFor();
+    expect(await record()).toMatchObject({ status: "approved" });
+
+    // Paid in the next cycle, by one person preparing and two others approving.
+    const cycle = await ask("manager", "POST", `/programmes/${programme}/cycles`, {
+      cycle_id: newId(),
+      name: "February 2027",
+      amount: { amount_minor: "300000", currency: "KES" },
+      pay_on: "2027-02-15",
+    });
+    expect(cycle.status).toBe(201);
+    const maker = await enter(
+      "maker",
+      `/pay/batches/new?programme=${programme}&cycle=${String(cycle.body["cycle_id"])}`,
+    );
+    await maker.getByText("KES 93,000.00").waitFor();
+    await maker.getByRole("button", { name: "Prepare batch" }).click();
+    await maker.getByText("Waiting for approval", { exact: true }).waitFor({ timeout: 30_000 });
+    const batch = maker.url().split("/").at(-1) ?? "";
+    for (const [n, user] of (["approver", "second"] as const).entries()) {
+      const approver = await enter(user, `/pay/batches/${batch}`);
+      await approveButton(approver).click();
+      await approver.getByText(`${String(n + 1)} of 2`, { exact: true }).waitFor();
+    }
+    await maker.getByText("31 of 31 paid").waitFor({ timeout: 90_000 });
+    const { body } = await ask("maker", "GET", `/payout-batches/${batch}/transfers?limit=50`);
+    const theirs = (body["transfers"] as { beneficiary_id: string; status: string }[]).find(
+      (transfer) => transfer.beneficiary_id === beneficiary,
+    );
+    expect(theirs?.status).toMatch(/^(confirmed|booked)$/);
+  });
 });

@@ -84,6 +84,7 @@ export interface Stack {
   site: string;
   signIn: SignInServer;
   services: Services<ServiceName>;
+  knowPerson(person: KnownPerson): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -165,6 +166,7 @@ export async function startStack(at: {
     site,
     signIn,
     services,
+    knowPerson: (person) => knowPerson(services, signIn.auth, person),
     close: async () => {
       await server.close();
       services.stop();
@@ -172,6 +174,36 @@ export async function startStack(at: {
       await Promise.all([rabbit.stop(), vault.stop(), rm(anchors, { recursive: true })]);
     },
   };
+}
+
+export interface KnownPerson {
+  country: string;
+  nationalId: string;
+  fullName: string;
+  dateOfBirth: string;
+  phone: string;
+}
+/** Makes somebody known to the simulator's ID register, with their phone in their name. */
+async function knowPerson(
+  services: Services<ServiceName>,
+  auth: SignInServer["auth"],
+  person: KnownPerson,
+): Promise<void> {
+  const response = await fetch(`${services.urlOf("rail-simulator")}/people`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${await auth.serviceToken("registry-svc", "rail-simulator")}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      country: person.country,
+      national_id: person.nationalId,
+      full_name: person.fullName,
+      date_of_birth: person.dateOfBirth,
+      numbers: [{ number: person.phone }],
+    }),
+  });
+  if (!response.ok) throw new Error(`rail-simulator answered ${String(response.status)}`);
 }
 
 /** The demo's people, the rails' floats, and 2,000 dollars for each programme. */
@@ -192,23 +224,7 @@ async function seed(services: Services<ServiceName>, auth: SignInServer["auth"])
       ledger: httpLedger(asRegistry("ledger-svc")),
       logger: createLogger({ service: "seed", level: "silent" }),
       // The simulator's ID register knows them, as it does in the demo.
-      keepPerson: async (person, country) => {
-        const response = await fetch(`${services.urlOf("rail-simulator")}/people`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${await auth.serviceToken("registry-svc", "rail-simulator")}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            country,
-            national_id: person.nationalId,
-            full_name: person.fullName,
-            date_of_birth: person.dateOfBirth,
-            numbers: [{ number: person.phone }],
-          }),
-        });
-        if (!response.ok) throw new Error(`rail-simulator answered ${String(response.status)}`);
-      },
+      keepPerson: (person, country) => knowPerson(services, auth, { ...person, country }),
     });
     await seedFloats(ledger);
     for (const { programme } of DEMO) {
