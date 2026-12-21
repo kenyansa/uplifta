@@ -71,7 +71,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D36 | 2026-12-21 | **Reconciliation keeps its own copy of both our sides, from events** (ADR-0012): a new version of `payout.transfer_changed` carries every attempt of a payment, with our reference and the rail's id; recon-svc also takes `ledger.entry.posted`. |
 | D37 | 2026-12-21 | **A reconciliation adjustment is maker-checker**: a `finance_maker` proposes it with a reason, another person, a `finance_approver`, approves; posted between the rail's float and `general_reserve`. |
 | D38 | 2026-12-21 | **Reconciliation cases are taken from a finance queue**; who takes one owns it. Duplicate on rail and amount mismatch are due in 1 working day, the other kinds in 3. |
-| D39 | 2026-12-21 | **Statements of sandbox rails are built by payout-svc from the rails' own callbacks**, kept as they came, in each rail's statement format. |
+| D39 | 2026-12-21 | **Statements of sandbox rails are built by payout-svc from what the rails told it** (callbacks and answers), in each rail's statement format: reference, rail's id, amount and time, never the names a rail may send. |
 
 ---
 
