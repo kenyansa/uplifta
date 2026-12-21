@@ -15,7 +15,12 @@ import { SignInPage } from "./pages/sign-in.tsx";
 import { StatementPage } from "./pages/statement.tsx";
 import { StopsPage } from "./pages/stops.tsx";
 import { TrailPage } from "./pages/trail.tsx";
+import { CasePage } from "./pages/case.tsx";
+import { ComparePage } from "./pages/compare.tsx";
+import { PersonPage } from "./pages/person.tsx";
+import { RegistryPage } from "./pages/registry.tsx";
 import { TransferPage } from "./pages/transfer.tsx";
+import { VerifyPage } from "./pages/verify.tsx";
 import { LINK, Loading, Page } from "./parts.tsx";
 import { useSession } from "./session.tsx";
 import { ROLE_NAMES, text } from "./text.ts";
@@ -167,6 +172,11 @@ const NotFound = () => (
 const PAGES: readonly (readonly [string, PageLink["id"], ReactNode])[] = [
   ["programmes", "programmes", <ProgrammesPage key="" />],
   ["programmes/:id", "programmes", <ProgrammePage key="" />],
+  ["registry", "registry", <RegistryPage key="" />],
+  ["registry/people/:id", "registry", <PersonPage key="" />],
+  ["verify", "verify", <VerifyPage key="" />],
+  ["registry/duplicates/:id/:other", "registry", <ComparePage key="" />],
+  ["verify/cases/:id", "verify", <CasePage key="" />],
   ["pay/batches", "batches", <BatchesPage key="" />],
   ["pay/batches/new", "batches", <NewBatchPage key="" />],
   ["pay/batches/:id", "batches", <BatchPage key="" />],

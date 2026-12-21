@@ -7,6 +7,7 @@ import type axeCore from "axe-core";
 import { createPool } from "@uplifta/db";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
+import { DEMO } from "../../../services/registry-svc/seed/people.ts";
 import { USERS, startStack, type Stack, type UserName } from "./stack.ts";
 
 type Axe = typeof axeCore;
@@ -377,6 +378,130 @@ describe("an auditor", () => {
   });
 });
 
+/** What somebody did, as the audit trail has it once it has heard. */
+async function trailOf(user: UserName, until: (actions: string[]) => boolean): Promise<string[]> {
+  let actions: string[] = [];
+  await expect
+    .poll(
+      async () => {
+        const { body } = await ask(
+          "auditor",
+          "GET",
+          `/audit/events?actor_id=${USERS[user].id}&limit=200`,
+        );
+        actions = (body["events"] as { action: string }[]).map(({ action }) => action);
+        return until(actions);
+      },
+      { timeout: 30_000, interval: 500 },
+    )
+    .toBe(true);
+  return actions;
+}
+
+/** A list, or what is shown when it is empty instead. */
+const list = (page: Page, caption: string, empty: string) =>
+  page
+    .getByRole("table", { name: caption })
+    .or(page.getByText(empty, { exact: true }))
+    .waitFor();
+
+describe("know your beneficiary", () => {
+  // Siaya's 32nd person is enrolled and waits for a second person (seed/people.ts).
+  const ID = "990000032";
+  const NAME = "Ochieng Okoth";
+  const reveal = async (page: Page, field: string, reason: string) => {
+    await page.getByRole("button", { name: `Reveal: ${field}` }).click();
+    await page.getByLabel("Why do you need to see it?").fill(reason);
+    await page.getByRole("button", { name: "Reveal", exact: true }).click();
+  };
+
+  it("is found by ID, revealed with a reason, verified by another, and all of it audited", async () => {
+    const page = await enter("verifier", "/registry");
+    await page.getByRole("table", { name: "People in this programme" }).waitFor();
+    await checkAccess(page, "registry");
+    await page.getByLabel("Number", { exact: true }).selectOption("national_id");
+    await page.getByLabel("The number").fill(ID);
+    await page.getByRole("button", { name: "Find" }).click();
+    const found = page.getByRole("table", { name: "Found" });
+    await found.getByRole("row").nth(1).waitFor();
+    // The number is not kept in the form once it has been asked.
+    expect(await page.getByLabel("The number").inputValue()).toBe("");
+    await found.getByRole("link").click();
+    await page.getByRole("heading", { name: /^Beneficiary / }).waitFor();
+    await list(page, "History", "Nothing has happened since the record was made.");
+    await checkAccess(page, "person");
+
+    // Hidden until asked for, then on this page only.
+    expect(await page.getByText(NAME).count()).toBe(0);
+    await reveal(page, "Name", "Checking the name against the card");
+    await page.getByText(NAME, { exact: true }).waitFor();
+    await reveal(page, "National ID", "Checking the card number");
+    await page.getByText(ID, { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Hide: Name" }).click();
+    expect(await page.getByText(NAME).count()).toBe(0);
+
+    await page.getByLabel("Number on the ID card").fill(ID);
+    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    await page.getByText(/^Verified: now /).waitFor();
+    await page.getByRole("table", { name: "History" }).getByText("Verified").first().waitFor();
+    await page.reload();
+    await page.getByRole("heading", { name: /^Beneficiary / }).waitFor();
+    expect(await page.getByText(NAME).count()).toBe(0);
+    expect(await page.getByText(ID, { exact: true }).count()).toBe(0);
+
+    // Every reveal is in the trail, and the search, without the number.
+    const actions = await trailOf(
+      "verifier",
+      (seen) =>
+        seen.filter((action) => action === "vault.detokenised").length === 2 &&
+        seen.includes("beneficiary.searched") &&
+        seen.includes("beneficiary.verified"),
+    );
+    expect(actions.filter((action) => action === "vault.detokenised")).toHaveLength(2);
+    const { body } = await ask(
+      "auditor",
+      "GET",
+      `/audit/events?actor_id=${USERS.verifier.id}&limit=200`,
+    );
+    expect(JSON.stringify(body)).not.toContain(ID);
+    expect(JSON.stringify(body)).not.toContain(NAME);
+  });
+
+  it("shows each role only what it may reveal, and nothing to those who may not", async () => {
+    const person = DEMO[0]?.people[31]?.id ?? "";
+    const officer = await enter("officer", `/registry/people/${person}`);
+    await officer.getByRole("heading", { name: "Personal details" }).waitFor();
+    await officer.getByRole("button", { name: "Reveal: Name" }).waitFor();
+    expect(await officer.getByRole("button", { name: "Reveal: National ID" }).count()).toBe(0);
+    expect(await officer.getByRole("heading", { name: "Photos and consent" }).count()).toBe(0);
+
+    const manager = await enter("manager", `/registry/people/${person}`);
+    await list(manager, "History", "Nothing has happened since the record was made.");
+    expect(await manager.getByRole("heading", { name: "Personal details" }).count()).toBe(0);
+    // Past the app, the vault says no too.
+    const tokens = await ask("verifier", "GET", `/beneficiaries/${person}/tokens`);
+    const name = tokens.body["full_name"] as string;
+    const refused = await ask("manager", "POST", `/vault/tokens/${name}/detokenise`, {
+      reason: "Just looking",
+    });
+    expect(refused).toMatchObject({ status: 403, body: { code: "forbidden" } });
+  });
+
+  it("is worked on in Verify: the queue, the calls, the held records and the cases", async () => {
+    const verifier = await enter("verifier", "/verify");
+    await list(verifier, "Waiting for you to verify", "Nobody is waiting for you");
+    await list(verifier, "Call them back", "Nobody to call");
+    await list(verifier, "Records the phones could not apply", "No records are waiting");
+    await checkAccess(verifier, "verify");
+
+    const risk = await enter("risk", "/verify");
+    await list(risk, "Fraud cases", "No open cases");
+    await list(risk, "Call them back", "Nobody to call");
+    expect(await risk.getByText("Nobody is waiting for you").count()).toBe(0);
+    await checkAccess(risk, "verify-risk");
+  });
+});
+
 describe("each role", () => {
   const menu = async (page: Page) =>
     (await page.getByRole("navigation", { name: "Modules" }).getByRole("link").allInnerTexts()).map(
@@ -504,7 +629,8 @@ it("fits a phone 375 pixels wide", async () => {
     ["/pay/stops", "stops"],
     ["/trace/audit", "trail"],
     ["/trace/ledger", "ledger"],
-    ["/registry", "later"],
+    ["/registry", "registry"],
+    ["/verify", "verify"],
     ["/nowhere", "not-found"],
   ] as const) {
     await page.goto(stack.site + path);

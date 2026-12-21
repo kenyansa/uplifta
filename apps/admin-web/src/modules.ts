@@ -7,6 +7,14 @@ export const READ_PAYOUTS = [...FINANCE, "programme_manager", "risk_analyst", "a
 /** Stopping is the safe side, so many may (payout-svc). */
 export const STOP_PAYOUTS = [...FINANCE, "programme_manager", "risk_analyst", "admin"];
 const STAFF = [...READ_PAYOUTS, "field_officer", "verifier", "admin"];
+/** Who may read people's records, a programme's areas and its rules (registry-svc). */
+export const READ_REGISTRY = [
+  "field_officer",
+  "verifier",
+  "programme_manager",
+  "risk_analyst",
+  "auditor",
+];
 
 export interface PageLink {
   id:
@@ -38,8 +46,7 @@ export const MODULES: readonly Module[] = [
       {
         id: "registry",
         path: "/registry",
-        roles: ["programme_manager", "field_officer", "verifier", "risk_analyst", "auditor"],
-        later: true,
+        roles: READ_REGISTRY,
       },
     ],
   },
@@ -50,7 +57,6 @@ export const MODULES: readonly Module[] = [
         id: "verify",
         path: "/verify",
         roles: ["verifier", "risk_analyst", "auditor"],
-        later: true,
       },
     ],
   },

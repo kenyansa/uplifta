@@ -16,6 +16,7 @@ export interface Programme {
   name: string;
   country: Country;
   currency: string;
+  template: "standard" | "emergency";
   ready: boolean;
   created_at: string;
 }
@@ -203,7 +204,151 @@ export interface Entry {
   lines: { account: string; side: Side; amount: WireMoney }[];
 }
 
-async function send(token: string, path: string, change?: { body: object; key: string }) {
+// The Registry and Verify modules (PLAN 3.8). No personal data in any of
+// these: values come from the vault, one at a time, on a reveal (ADR-0011).
+export type PersonStatus =
+  | "censused"
+  | "enrolled"
+  | "verified"
+  | "eligible"
+  | "approved"
+  | "active"
+  | "graduated"
+  | "rejected"
+  | "on_hold"
+  | "flagged"
+  | "withdrawn";
+export interface Person {
+  beneficiary_id: string;
+  programme_id: string;
+  country: Country;
+  status: PersonStatus;
+  held_from: PersonStatus | null;
+  language: string;
+  in_census: boolean;
+  enrolled_by: string | null;
+  enrolled_at: string | null;
+  verified_by: string | null;
+  registration_code: string | null;
+  version: number;
+}
+export interface PersonDetail extends Person {
+  review_reasons: { reason: string; opened_at: string }[];
+  payout: {
+    instrument_id: string;
+    rail: string;
+    agent_id: string;
+    registered_at: string;
+    name_check: string | null;
+    name_score: number | null;
+  } | null;
+}
+export interface HistoryLine {
+  version: number;
+  action: string;
+  actor: { type: "user" | "service" | "system"; id: string };
+  status: PersonStatus;
+  previous_status: PersonStatus | null;
+  review_reasons: string[];
+  reason: string | null;
+  at: string;
+}
+export interface Tokens {
+  full_name: string | null;
+  national_id: string | null;
+  date_of_birth: string | null;
+  enrolled_place: string | null;
+  household_place: string | null;
+  payout_number: string | null;
+  photos: string[];
+  consent_evidence: string | null;
+}
+export type Field = Exclude<keyof Tokens, "photos" | "consent_evidence">;
+export interface Duplicate {
+  beneficiary_id: string;
+  programme_id: string;
+  status: PersonStatus;
+  why: "same_national_id" | "same_number" | "similar";
+  score: number | null;
+  found_at: string;
+}
+export type Decision =
+  "hold" | "release" | "reject" | "withdraw" | "approve" | "graduate" | "return";
+export interface BackCheck {
+  back_check_id: string;
+  beneficiary_id: string;
+  why: "sample" | "review";
+  status: "open" | "confirmed" | "not_confirmed";
+  attempts: number;
+  version: number;
+  created_at: string;
+}
+export type CallOutcome = "confirmed" | "not_confirmed" | "unreachable";
+export interface HeldRecord {
+  revision_id: string;
+  record_id: string;
+  kind: "household" | "enrollment";
+  programme_id: string;
+  beneficiary_id: string;
+  device_id: string;
+  officer_id: string;
+  base_revision: number;
+  current_revision: number;
+  hold_reason: "conflict" | "late_correction" | "quarantined" | "refused";
+  problem: string | null;
+  recorded_at: string;
+  received_at: string;
+}
+export interface Area {
+  area_id: string;
+  programme_id: string;
+  name: string;
+  cells: string[];
+}
+export type Rule =
+  | {
+      id: string;
+      description: string;
+      fact: "in_census" | "counted_before_announcement" | "in_target_area";
+      is: boolean;
+    }
+  | {
+      id: string;
+      description: string;
+      fact: "household_members";
+      at_least?: number;
+      at_most?: number;
+    };
+export interface RuleSet {
+  programme_id: string;
+  version: number;
+  rules: Rule[];
+  reason: string;
+  created_by: string;
+  created_at: string;
+}
+export type CaseStatus = "open" | "investigating" | "confirmed" | "closed";
+export type CaseDecision = "investigate" | "confirm" | "clear" | "close";
+export interface FraudCase {
+  case_id: string;
+  programme_id: string;
+  country: Country;
+  subject: { type: "officer" | "beneficiary"; id: string };
+  status: CaseStatus;
+  fraud: boolean | null;
+  score: number;
+  signals: { signal: string; score: number; people: number }[];
+  people: { beneficiary_id: string; fraud: boolean }[];
+  analyst: string | null;
+  opened_at: string;
+  closed_at: string | null;
+  version: number;
+}
+
+/** A change carries its Idempotency-Key; a `secret` read has none (ADR-0011). */
+type Sent = { body: object; key: string } | { body: object; secret: true };
+
+async function send(token: string, path: string, change?: Sent) {
   try {
     return await fetch(`/api${path}`, {
       method: change === undefined ? "GET" : "POST",
@@ -211,7 +356,9 @@ async function send(token: string, path: string, change?: { body: object; key: s
         authorization: `Bearer ${token}`,
         ...(change === undefined
           ? {}
-          : { "content-type": "application/json", "idempotency-key": change.key }),
+          : "key" in change
+            ? { "content-type": "application/json", "idempotency-key": change.key }
+            : { "content-type": "application/json" }),
       },
       ...(change === undefined ? {} : { body: JSON.stringify(change.body) }),
     });
@@ -220,7 +367,7 @@ async function send(token: string, path: string, change?: { body: object; key: s
   }
 }
 
-async function call<T>(path: string, change?: { body: object; key: string }): Promise<T> {
+async function call<T>(path: string, change?: Sent): Promise<T> {
   const token = await accessToken();
   let response = await send(token, path, change);
   // Refused before anything was done, so it can be sent again with a new token.
@@ -307,4 +454,83 @@ export const api = {
       at(`/ledger/accounts/${part(code)}/statement`, { currency, cursor, limit: 50 }),
     ),
   entry: (id: string) => call<Entry>(`/ledger/entries/${part(id)}`),
+
+  people: (programme: string, status: PersonStatus | null, after: string | null) =>
+    call<{ beneficiaries: Person[]; next: string | null }>(
+      at(`/programmes/${part(programme)}/beneficiaries`, { status, after, limit: 50 }),
+    ),
+  person: (id: string) => call<PersonDetail>(`/beneficiaries/${part(id)}`),
+  history: async (id: string) =>
+    (await call<{ history: HistoryLine[] }>(`/beneficiaries/${part(id)}/history`)).history,
+  tokens: (id: string) => call<Tokens>(`/beneficiaries/${part(id)}/tokens`),
+  duplicates: (id: string) =>
+    call<{ looked: boolean; duplicates: Duplicate[] }>(`/beneficiaries/${part(id)}/duplicates`),
+  search: async (country: Country, kind: "national_id" | "phone", value: string) =>
+    (
+      await call<{ beneficiaries: Person[] }>("/beneficiaries/search", {
+        secret: true,
+        body: { country, kind, value },
+      })
+    ).beneficiaries,
+  /** The value, straight from the vault, and on its audit trail with the reason. */
+  reveal: (token: string, reason: string) =>
+    call<{ kind: string; value: string }>(`/vault/tokens/${part(token)}/detokenise`, {
+      secret: true,
+      body: { reason },
+    }),
+  readFile: (token: string, reason: string) =>
+    call<{ kind: string; content_type: string; data: string }>(`/vault/files/${part(token)}/read`, {
+      secret: true,
+      body: { reason },
+    }),
+  decideAbout: (
+    id: string,
+    said: { decision: Decision; version: number; reason: string },
+    key: string,
+  ) => call<Person>(`/beneficiaries/${part(id)}/decisions`, { key, body: said }),
+  verifyPerson: (id: string, said: { national_id: string; version: number }, key: string) =>
+    call<Person>(`/beneficiaries/${part(id)}/verify`, { key, body: said }),
+  verifications: (programme: string, after: string | null) =>
+    call<{ beneficiaries: Person[]; next: string | null }>(
+      at(`/programmes/${part(programme)}/verifications`, { after, limit: 50 }),
+    ),
+  backChecks: async (programme: string) =>
+    (await call<{ back_checks: BackCheck[] }>(`/programmes/${part(programme)}/back-checks`))
+      .back_checks,
+  callResult: (
+    id: string,
+    said: { outcome: CallOutcome; version: number; reason: string },
+    key: string,
+  ) => call<BackCheck>(`/back-checks/${part(id)}/results`, { key, body: said }),
+  held: async (programme: string) =>
+    (await call<{ held: HeldRecord[] }>(`/programmes/${part(programme)}/held`)).held,
+  decideHeld: (id: string, said: { decision: "apply" | "discard"; reason: string }, key: string) =>
+    call<{ outcome: string }>(`/held/${part(id)}/decisions`, { key, body: said }),
+  cases: async (status: CaseStatus | null) =>
+    (await call<{ cases: FraudCase[] }>(at("/risk/cases", { status, limit: 100 }))).cases,
+  fraudCase: (id: string) => call<FraudCase>(`/risk/cases/${part(id)}`),
+  decideCase: (
+    id: string,
+    said: { decision: CaseDecision; version: number; reason: string; beneficiary_ids: string[] },
+    key: string,
+  ) => call<FraudCase>(`/risk/cases/${part(id)}/decisions`, { key, body: said }),
+
+  areas: async (programme: string) =>
+    (await call<{ areas: Area[] }>(`/programmes/${part(programme)}/areas`)).areas,
+  addArea: (programme: string, area: { name: string; cells: string[] }, key: string) =>
+    call<Area>(`/programmes/${part(programme)}/areas`, {
+      key,
+      body: { area_id: key, ...area },
+    }),
+  ruleSets: async (programme: string) =>
+    (await call<{ rule_sets: RuleSet[] }>(`/programmes/${part(programme)}/rule-sets`)).rule_sets,
+  changeRules: (
+    programme: string,
+    said: { version: number; rules: Rule[]; reason: string },
+    key: string,
+  ) => call<RuleSet>(`/programmes/${part(programme)}/rule-sets`, { key, body: said }),
+  createProgramme: (
+    said: { name: string; country: Country; template: "standard" | "emergency" },
+    key: string,
+  ) => call<Programme>("/programmes", { key, body: { programme_id: key, ...said } }),
 };

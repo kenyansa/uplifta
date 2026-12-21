@@ -220,13 +220,15 @@ export const ReasonInput = (props: {
 /** A button that asks why before it does anything: the reason goes into the audit trail. */
 export function AskWhy(props: {
   label: string;
+  /** What it is about, for a screen reader, where the label alone does not say: in a list of them. */
+  about?: string;
   question: string;
   variant?: ButtonProps["variant"];
   size?: ButtonProps["size"];
   pending: boolean;
   onAnswer: (reason: string) => void;
 }) {
-  const { label, question, variant = "outline", size = "md", pending, onAnswer } = props;
+  const { label, about, question, variant = "outline", size = "md", pending, onAnswer } = props;
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   if (!open) {
@@ -234,6 +236,7 @@ export function AskWhy(props: {
       <Button
         variant={variant}
         size={size}
+        {...(about === undefined ? {} : { "aria-label": `${label}: ${about}` })}
         onClick={() => {
           setOpen(true);
         }}

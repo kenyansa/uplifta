@@ -6,7 +6,9 @@ export function contentSecurityPolicy(issuer: string): string {
     "default-src": ["'none'"],
     "script-src": ["'self'"],
     "style-src": ["'self'"],
-    "img-src": ["'self'"],
+    // blob: for a photo or recording the vault gave this page, to a person who gave a reason.
+    "img-src": ["'self'", "blob:"],
+    "media-src": ["blob:"],
     "font-src": ["'self'"],
     "connect-src": ["'self'", new URL(issuer).origin],
     "base-uri": ["'none'"],

@@ -63,6 +63,18 @@ export const USERS = {
     countries: ["KE"],
     programmes: ["*"],
   },
+  verifier: {
+    id: "1c000000-0000-4000-8000-00000000001c",
+    roles: ["verifier"],
+    countries: ["KE"],
+    programmes: ["*"],
+  },
+  risk: {
+    id: "1d000000-0000-4000-8000-00000000001d",
+    roles: ["risk_analyst"],
+    countries: ["KE"],
+    programmes: ["*"],
+  },
   auditor: { id: "1a000000-0000-4000-8000-00000000001a", roles: ["auditor"], ...everywhere },
   admin: { id: "1b000000-0000-4000-8000-00000000001b", roles: ["admin"], ...everywhere },
 } as const;
@@ -179,8 +191,24 @@ async function seed(services: Services<ServiceName>, auth: SignInServer["auth"])
       vault: httpVault(asRegistry("vault-svc")),
       ledger: httpLedger(asRegistry("ledger-svc")),
       logger: createLogger({ service: "seed", level: "silent" }),
-      // Nobody is verified in these journeys, so no ID register is asked.
-      keepPerson: () => Promise.resolve(),
+      // The simulator's ID register knows them, as it does in the demo.
+      keepPerson: async (person, country) => {
+        const response = await fetch(`${services.urlOf("rail-simulator")}/people`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${await auth.serviceToken("registry-svc", "rail-simulator")}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            country,
+            national_id: person.nationalId,
+            full_name: person.fullName,
+            date_of_birth: person.dateOfBirth,
+            numbers: [{ number: person.phone }],
+          }),
+        });
+        if (!response.ok) throw new Error(`rail-simulator answered ${String(response.status)}`);
+      },
     });
     await seedFloats(ledger);
     for (const { programme } of DEMO) {
