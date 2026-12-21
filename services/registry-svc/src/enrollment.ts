@@ -7,6 +7,7 @@ import { activeInstrument } from "./agents.ts";
 import { checkPerson, requireLookedFor, tryNow } from "./duplicates.ts";
 import {
   HELD_BY_STAFF,
+  NEEDS_CORRECTION,
   announceChange,
   beneficiaryById,
   findBeneficiary,
@@ -16,6 +17,7 @@ import {
   requireCalled,
   requireOther,
   requireVersion,
+  setAside,
   type Beneficiary,
   type Status,
 } from "./lifecycle.ts";
@@ -40,10 +42,12 @@ export interface NewEnrollment {
   language: string;
   /** For somebody nobody counted. Who was counted has agreed already. */
   consent: Consent | undefined;
+  /** When it was done, by the phone's clock set right. Undefined: not from a phone. */
+  recordedAt?: Date | undefined;
 }
 
 /** Why a person has to look at this enrollment before anything else happens (KYB-1). */
-async function doubts(
+export async function doubts(
   db: Queryable,
   programme: Programme,
   household: string | null,
@@ -112,7 +116,8 @@ export async function enroll(
           SET status = $2, held_from = $3, version = version + $4, language = $5,
               full_name_token = $6, national_id_token = $7, date_of_birth_token = $8,
               enrolled_location_token = $9, enrolled_cell = $10, enrollment_id = $11,
-              enrolled_by = $12, enrolled_at = now(), registration_code = $13
+              enrolled_by = $12, enrolled_at = now(), registration_code = $13,
+              enrollment_recorded_at = $14
         WHERE id = $1 AND status = 'censused'`,
       [
         beneficiaryId,
@@ -125,6 +130,7 @@ export async function enroll(
         id,
         officer,
         newCode(),
+        enrollment.recordedAt ?? null,
       ],
     );
     const beneficiary = await beneficiaryById(client, beneficiaryId);
@@ -138,10 +144,19 @@ export async function enroll(
   return { ...done, beneficiary: await beneficiaryById(pool, beneficiaryId) };
 }
 
-export const DECISIONS = ["hold", "release", "reject", "withdraw", "approve", "graduate"] as const;
+export const DECISIONS = [
+  "hold",
+  "release",
+  "reject",
+  "withdraw",
+  "approve",
+  "graduate",
+  "return",
+] as const;
 export type Decision = (typeof DECISIONS)[number];
 const ENDS: Record<Exclude<Decision, "release">, Status> = {
   hold: "on_hold",
+  return: "on_hold",
   reject: "rejected",
   withdraw: "withdrawn",
   approve: "approved",
@@ -174,6 +189,13 @@ export async function decide(
       reason,
     } as const;
     if (decision === "hold") await openReason(client, id, HELD_BY_STAFF);
+    if (decision === "return") {
+      // Before verification only: after it, what was checked must stay what it was.
+      if (person.verifiedBy !== null) {
+        throw new HttpProblem(409, "not_correctable", "They were verified: hold them instead.");
+      }
+      return setAside(client, person, "on_hold", { name: NEEDS_CORRECTION }, why);
+    }
     if (decision !== "release") return move(client, person, { to: ENDS[decision], ...why });
     if (!isAside(person) || person.heldFrom === null) {
       throw new HttpProblem(409, "wrong_status", `They are ${person.status}: not possible now.`);

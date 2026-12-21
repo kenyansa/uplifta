@@ -18,6 +18,7 @@ import { httpLedger } from "../src/ledger.ts";
 import { openAccounts } from "../src/programmes.ts";
 import { migrationSets } from "../src/server.ts";
 import { httpVault } from "../src/vault.ts";
+import { standInFiles } from "./harness.ts";
 
 const lines: string[] = [];
 const logger = createLogger({
@@ -35,6 +36,7 @@ const ledger = {
   },
 };
 const vault = {
+  ...standInFiles().methods,
   asked: 0,
   tokenise(requestId: string, _country: string, values: readonly { kind: string }[]) {
     this.asked++;
@@ -85,7 +87,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await pool.query(
     `TRUNCATE eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
-              programme_areas, programme_cycles, programmes, outbox`,
+              programme_areas, programme_cycles, programmes, outbox, sync_feed, beneficiary_photos,
+              record_files, field_files, record_revisions, field_records, devices`,
   );
   ledger.down = false;
   ledger.opened.clear();

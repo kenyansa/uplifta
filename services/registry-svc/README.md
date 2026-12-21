@@ -32,6 +32,14 @@ npm run seed:demo                      # the demo's programmes, people and rail 
 | `POST /agents`, `GET /agents`                                 | `admin`, `programme_manager`                                                     | proposes an independent agent                                                 |
 | `POST /agents/:id/decisions`                                  | `risk_analyst`, never whoever proposed it                                        | approves or suspends an agent                                                 |
 | `POST /payout-numbers`                                        | an approved agent, by signature                                                  | where somebody is paid                                                        |
+| `POST /devices`, `GET /devices`                               | `field_officer`; programme, risk and admin staff to list                         | a phone of theirs and its public key; at most three in use                    |
+| `POST /devices/:id/revoke`                                    | its officer; programme, risk and admin staff                                     | a lost phone: what it sends from then on is quarantined                       |
+| `POST /sync/records`                                          | `field_officer`, from a phone of theirs                                          | signed records and corrections, in order; says what became of each            |
+| `GET /sync/changes`                                           | `field_officer`, from a phone of theirs                                          | what changed since the phone's cursor: programmes, people, records            |
+| `GET /sync/records/:revision_id`                              | `field_officer`, from a phone of theirs                                          | their own record, for another phone of theirs, until it is verified           |
+| `POST /sync/files`, `PUT /sync/files/:id/parts/:n`            | `field_officer`, from a phone of theirs                                          | a photo or consent evidence, into the vault in parts; says which are missing  |
+| `GET /programmes/:id/held`                                    | verifying, programme, risk and audit staff                                       | records held for a person: conflicts, late corrections, quarantined           |
+| `POST /held/:id/decisions`                                    | see `HELD_DECIDERS`; never whoever sent it                                       | applies or discards one, with a reason                                        |
 | `GET /cycles/:id`                                             | staff; `payout-svc`                                                              | how many it would pay now, and how much in all                                |
 | `GET /cycles/:id/payees`                                      | `payout-svc`                                                                     | whom, on which rail, by token; in pages                                       |
 | `GET /cycles/:id/payees/:beneficiary_id`                      | `payout-svc`                                                                     | one of them, or null if they are not to be paid now; asked just before paying |
@@ -49,6 +57,41 @@ All but the payees and contacts can be reached through the gateway, under `/api`
 - **Only an independent agent can register a payout number.** It signs each one with its own Ed25519 key, over `signedText` in `src/agents.ts`. We have only the public half, so nobody here can sign for it. Making an agent takes two people. A suspended agent does not come back with the same key.
 - **A new number for somebody already checked** puts them `on_hold`, and `risk-svc` holds back payments to it for seven days more.
 - **Whoever counted or enrolled somebody** cannot verify, release, approve or call them. Whoever verified them cannot approve or call them either.
+
+## Sync with Uplifta Field (§9.3)
+
+- **A phone is a key.** Field makes an ECDSA P-256 key pair on the phone and
+  registers the public half; the private half never leaves it, and is kept
+  under the officer's PIN. Every record is signed with it, over the phone's
+  id, the record's number on that phone (`seq`), the revision's id, the
+  record's id, the revision it was made from and the hash of exactly what
+  was sent (`signedText` in `src/devices.ts`). One that is not signed by the
+  phone, or reuses a number for something else, is refused, and the phone
+  keeps it.
+- **Nothing twice, nothing lost.** A revision is known by its id: sent again,
+  it gets the same answer. A batch is taken in order; if the vault goes away
+  in the middle, what was done stays done and the rest is answered `retry`,
+  for the phone to send again. Each record goes through the same code as the
+  census and enrollment routes.
+- **Corrections name their revision** (D32). One made from the record as it
+  stands is applied, until somebody verified the person; after that, or one
+  made from an older revision (the same record changed on two phones), is
+  held, and a person decides. Neither is lost: all revisions stay in
+  `record_revisions`, and their content in the vault.
+- **A revoked phone** is told so. What it still sends is quarantined, and only
+  a risk analyst may let it in.
+- **Down** is a feed that triggers fill (`sync_feed`), read in the order the
+  transactions committed. A phone's cursor only goes as far as the oldest
+  transaction still open, so a change that commits late is never passed by.
+  It brings the officer's programmes and areas, the state of their people
+  (and whether one is asked to be corrected), and of their records, held
+  ones included.
+- **Files** go to vault-svc in parts of 256 KiB (ADR-0010). Photos are
+  compared there; when one was taken before for somebody else, risk-svc is
+  told (`registry.photo_checked`).
+- **The phone's clock** may be wrong. Each batch says what time the phone
+  thinks it is, and the time a record was taken is set right by the
+  difference. risk-svc judges odd hours by it.
 
 ## Verification (KYB-4)
 

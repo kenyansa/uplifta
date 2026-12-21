@@ -5,6 +5,18 @@ import { z } from "zod";
 
 export type PiiKind = "phone" | "account" | "national_id" | "full_name" | "date_of_birth" | "gps";
 
+export type FileKind = "photo" | "consent_evidence" | "record";
+/** What the vault has of a file (ADR-0010). */
+export interface VaultFile {
+  token: string;
+  parts: number;
+  /** Parts not there yet, by number from 0. */
+  missing: number[];
+  complete: boolean;
+}
+/** Parts are this big, but the last. */
+export const PART_BYTES = 256 * 1024;
+
 export interface Vault {
   /** A token for each value, in order. Safe to repeat with one `requestId`. */
   tokenise(
@@ -26,6 +38,21 @@ export interface Vault {
   ): Promise<{ similar: { token: string; score: number }[]; complete: boolean }>;
   /** Which of these places are exactly the same point. */
   samePlace(locationToken: string, among: readonly string[]): Promise<string[]>;
+  /** Announces a file. The same request id again says what is missing. */
+  startFile(file: {
+    requestId: string;
+    country: PayoutCountry;
+    kind: FileKind;
+    contentType: string;
+    size: number;
+    sha256: string;
+  }): Promise<VaultFile>;
+  fileStatus(token: string): Promise<VaultFile>;
+  putPart(token: string, n: number, bytes: Buffer): Promise<VaultFile>;
+  /** A record, read back. On the audit trail with the reason. */
+  readFile(token: string, reason: string): Promise<Buffer>;
+  /** Other photos of the country that are this one. */
+  samePhotos(photoToken: string): Promise<string[]>;
 }
 
 const answer = z.object({ tokens: z.array(z.object({ kind: z.string(), token: z.string() })) });
@@ -34,6 +61,21 @@ const similarPeople = z.object({
   complete: z.boolean(),
 });
 const problem = z.object({ code: z.string() });
+const fileAnswer = z.object({
+  token: z.string(),
+  parts: z.number().int(),
+  missing: z.array(z.number().int()),
+  complete: z.boolean(),
+});
+const fileOf = (body: unknown): VaultFile => fileAnswer.parse(body);
+const FILE_PROBLEMS = new Set([
+  "file_does_not_match",
+  "not_a_photo",
+  "wrong_part_size",
+  "no_such_part",
+  "wrong_content_type",
+  "file_too_big",
+]);
 
 export function httpVault(options: {
   baseUrl: string;
@@ -41,11 +83,14 @@ export function httpVault(options: {
   timeoutMs?: number;
 }): Vault {
   const { baseUrl, token, timeoutMs = 10_000 } = options;
-  async function post(path: string, sent: object): Promise<unknown> {
+  async function post(path: string, sent?: object, method = "POST"): Promise<unknown> {
     const response = await fetch(baseUrl + path, {
-      method: "POST",
-      headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json" },
-      body: JSON.stringify(sent),
+      method,
+      headers: {
+        authorization: `Bearer ${await token()}`,
+        ...(sent === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(sent === undefined ? {} : { body: JSON.stringify(sent) }),
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -57,6 +102,8 @@ export function httpVault(options: {
     if (code === "invalid_value") throw new HttpProblem(400, code, message);
     if (code === "too_many_questions") throw new HttpProblem(503, "vault_busy", message);
     if (code === "request_id_reused") throw new HttpProblem(409, "id_conflict", message);
+    // About a file the phone sent: it has to send it again, or another.
+    if (FILE_PROBLEMS.has(code)) throw new HttpProblem(422, code, message);
     throw new Error(message);
   }
   return {
@@ -78,6 +125,30 @@ export function httpVault(options: {
     },
     async samePlace(locationToken, among) {
       const body = await post("/places/same", { location_token: locationToken, among });
+      return z.object({ tokens: z.array(z.string()) }).parse(body).tokens;
+    },
+    startFile: async (file) =>
+      fileOf(
+        await post("/files", {
+          request_id: file.requestId,
+          country: file.country,
+          kind: file.kind,
+          content_type: file.contentType,
+          size: file.size,
+          sha256: file.sha256,
+        }),
+      ),
+    fileStatus: async (token) => fileOf(await post(`/files/${token}`, undefined, "GET")),
+    putPart: async (token, n, bytes) =>
+      fileOf(
+        await post(`/files/${token}/parts/${String(n)}`, { data: bytes.toString("base64") }, "PUT"),
+      ),
+    async readFile(token, reason) {
+      const body = await post(`/files/${token}/read`, { reason });
+      return Buffer.from(z.object({ data: z.string() }).parse(body).data, "base64");
+    },
+    async samePhotos(photoToken) {
+      const body = await post("/photos/same", { photo_token: photoToken });
       return z.object({ tokens: z.array(z.string()) }).parse(body).tokens;
     },
     async similar(nameToken, near) {

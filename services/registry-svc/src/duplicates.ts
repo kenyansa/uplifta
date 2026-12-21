@@ -2,7 +2,7 @@
 // read names; here are candidates and scores. A person decides, and nobody is
 // ever merged.
 import {
-  BeneficiaryEnrolledV1,
+  BeneficiaryEnrolledV2,
   PayoutNumberRegisteredV1,
   createEvent,
   type PayoutCountry,
@@ -89,11 +89,13 @@ export async function checkPerson({ pool, vault }: Stores, id: string): Promise<
     place: string;
     officer: string;
     enrolledAt: Date;
+    recordedAt: Date | null;
     outside: boolean;
   }>(
     `SELECT country, enrolled_cell AS cell, full_name_token AS name,
             national_id_token AS "nationalId", enrolled_location_token AS place,
             enrolled_by AS officer, enrolled_at AS "enrolledAt",
+            enrollment_recorded_at AS "recordedAt",
             EXISTS (SELECT FROM review_reasons r WHERE r.beneficiary_id = beneficiaries.id
                        AND r.reason = 'outside_target_area') AS outside
        FROM beneficiaries
@@ -151,8 +153,8 @@ export async function checkPerson({ pool, vault }: Stores, id: string): Promise<
     });
     await enqueueAll(client, [
       prepare(
-        BeneficiaryEnrolledV1,
-        createEvent(BeneficiaryEnrolledV1, {
+        BeneficiaryEnrolledV2,
+        createEvent(BeneficiaryEnrolledV2, {
           producer: "registry-svc",
           trace_id: eventTraceId(),
           aggregate_id: id,
@@ -163,6 +165,7 @@ export async function checkPerson({ pool, vault }: Stores, id: string): Promise<
             country: seen.country,
             officer_id: seen.officer,
             enrolled_at: seen.enrolledAt.toISOString(),
+            recorded_at: seen.recordedAt?.toISOString() ?? null,
             outside_area: seen.outside,
             same_point: samePoint,
           },

@@ -311,6 +311,10 @@ describe("a payout number", () => {
       "POST /back-checks/:id/results",
       "POST /beneficiaries/:id/decisions",
       "POST /beneficiaries/:id/verify",
+      // Field records are households and enrollments, as on the routes above.
+      "POST /devices",
+      "POST /devices/:id/revoke",
+      "POST /held/:id/decisions",
       "POST /payout-numbers",
       "POST /programmes",
       "POST /programmes/:id/announce",
@@ -320,7 +324,10 @@ describe("a payout number", () => {
       "POST /programmes/:id/enrollments",
       "POST /programmes/:id/households",
       "POST /programmes/:id/rule-sets",
+      "POST /sync/files",
+      "POST /sync/records",
       "PUT /programmes/:id/checks",
+      "PUT /sync/files/:id/parts/:n",
     ]);
   });
 

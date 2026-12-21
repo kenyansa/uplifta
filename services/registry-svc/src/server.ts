@@ -7,6 +7,8 @@ import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { httpAccountNames, httpIdRegistry, httpSimSwaps } from "./checks.ts";
 import { checkWaiting } from "./duplicates.ts";
+import { checkPhotos } from "./field-files.ts";
+import { finishReceived } from "./sync.ts";
 import { httpLedger } from "./ledger.ts";
 import { openAccounts } from "./programmes.ts";
 import { httpVault } from "./vault.ts";
@@ -73,10 +75,16 @@ export async function start(telemetry: Telemetry): Promise<void> {
           await checkWaiting({ pool, vault }, logger).catch((error: unknown) => {
             logger.error({ err: error }, "could not look for people without a duplicate check");
           });
+          await finishReceived({ pool, vault, logger }).catch((error: unknown) => {
+            logger.error({ err: error }, "could not finish records that came from phones");
+          });
+          await checkPhotos({ pool, vault, logger }).catch((error: unknown) => {
+            logger.error({ err: error }, "could not compare new photos");
+          });
           await sleep(EVERY_MS, undefined, { signal: stopping.signal }).catch(() => undefined);
         }
       })();
-      onShutdown("ledger accounts and duplicate checks", async () => {
+      onShutdown("ledger accounts, duplicate checks and records from phones", async () => {
         stopping.abort();
         await opening;
       });

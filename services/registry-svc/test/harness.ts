@@ -12,7 +12,7 @@ import { signedText, type Registration } from "../src/agents.ts";
 import { buildApp } from "../src/app.ts";
 import { migrationSets } from "../src/server.ts";
 import type { AccountNames, IdRegistry, SimSwaps } from "../src/checks.ts";
-import type { Vault } from "../src/vault.ts";
+import { PART_BYTES, type Vault, type VaultFile } from "../src/vault.ts";
 
 /** In Siaya, and some 30 kilometres from there. */
 export const NAME = "Achieng Quillfeather";
@@ -20,6 +20,136 @@ export const HOME = "-0.060700,34.288100";
 export const ELSEWHERE = "-0.300000,34.500000";
 /** The resolution 7 cell around HOME: about five square kilometres. */
 export { latLngToCell } from "h3-js";
+
+/**
+ * Files as the vault keeps them: in parts, complete once they add up to the
+ * hash. Photos are the same if their hashes are, or if a test says so.
+ */
+export function standInFiles() {
+  const files = new Map<
+    string,
+    {
+      kind: string;
+      size: number;
+      sha256: string;
+      country: string;
+      parts: Map<number, Buffer>;
+      complete: boolean;
+    }
+  >();
+  const byRequest = new Map<string, string>();
+  /** Photos whose hashes are in one group are the same photo. */
+  const twins = new Map<string, string>();
+  const reads: { token: string; reason: string }[] = [];
+  let down = false;
+  /** Answers this many more calls, then none. */
+  let answers = Infinity;
+  const partsOf = (size: number) => Math.ceil(size / PART_BYTES);
+  const status = (token: string): VaultFile => {
+    const file = files.get(token);
+    if (file === undefined) throw new HttpProblem(404, "not_found");
+    const parts = partsOf(file.size);
+    return {
+      token,
+      parts,
+      missing: file.complete
+        ? []
+        : Array.from({ length: parts }, (_, n) => n).filter((n) => !file.parts.has(n)),
+      complete: file.complete,
+    };
+  };
+  const answer = <T>(work: () => T): Promise<T> => {
+    if (down || answers-- <= 0) return Promise.reject(new Error("no answer"));
+    try {
+      return Promise.resolve(work());
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
+  const methods: Pick<Vault, "startFile" | "fileStatus" | "putPart" | "readFile" | "samePhotos"> = {
+    startFile: (file) =>
+      answer(() => {
+        const known = byRequest.get(file.requestId);
+        if (known !== undefined) return status(known);
+        const token = `tok_file_${createHash("sha256").update(file.requestId).digest("hex").slice(0, 32)}`;
+        byRequest.set(file.requestId, token);
+        files.set(token, {
+          kind: file.kind,
+          size: file.size,
+          sha256: file.sha256,
+          country: file.country,
+          parts: new Map(),
+          complete: false,
+        });
+        return status(token);
+      }),
+    fileStatus: (token) => answer(() => status(token)),
+    putPart: (token, n, bytes) =>
+      answer(() => {
+        const file = files.get(token);
+        if (file === undefined) throw new HttpProblem(404, "not_found");
+        if (!file.parts.has(n)) file.parts.set(n, bytes);
+        if (file.parts.size === partsOf(file.size) && !file.complete) {
+          const whole = Buffer.concat(
+            [...file.parts.entries()].sort(([a], [b]) => a - b).map(([, part]) => part),
+          );
+          if (createHash("sha256").update(whole).digest("hex") !== file.sha256) {
+            file.parts.clear();
+            throw new HttpProblem(422, "file_does_not_match");
+          }
+          file.complete = true;
+        }
+        return status(token);
+      }),
+    readFile: (token, reason) =>
+      answer(() => {
+        const file = files.get(token);
+        if (file?.complete !== true) throw new HttpProblem(404, "not_found");
+        reads.push({ token, reason });
+        return Buffer.concat(
+          [...file.parts.entries()].sort(([a], [b]) => a - b).map(([, part]) => part),
+        );
+      }),
+    samePhotos: (token) =>
+      answer(() => {
+        const file = files.get(token);
+        if (file === undefined) throw new HttpProblem(404, "not_found");
+        const group = (sha: string) => twins.get(sha) ?? sha;
+        return [...files.entries()]
+          .filter(
+            ([other, of]) =>
+              other !== token &&
+              of.kind === "photo" &&
+              of.complete &&
+              of.country === file.country &&
+              group(of.sha256) === group(file.sha256),
+          )
+          .map(([other]) => other);
+      }),
+  };
+  return {
+    methods,
+    files,
+    twins,
+    reads,
+    set down(value: boolean) {
+      down = value;
+      answers = Infinity;
+    },
+    /** It goes away after so many more calls, as in the middle of a batch. */
+    goneAfter(calls: number) {
+      answers = calls;
+    },
+    clear() {
+      files.clear();
+      byRequest.clear();
+      twins.clear();
+      reads.length = 0;
+      down = false;
+      answers = Infinity;
+    },
+  };
+}
 
 /** Gives tokens like the real one: the same for the same request, and only then. */
 function standInVault() {
@@ -36,7 +166,9 @@ function standInVault() {
     /** Whom it was told of as neighbours, each time. */
     near: [] as string[][],
   };
+  const fileStore = standInFiles();
   const vault: Vault = {
+    ...fileStore.methods,
     tokenise(requestId, _country, given) {
       const before = requests.get(requestId);
       const now = JSON.stringify(given);
@@ -89,7 +221,7 @@ function standInVault() {
     if (looks.looks === undefined) return Promise.reject(new Error("no answer"));
     return Promise.resolve(looks.looks ? found() : nothing);
   }
-  return { vault, values, scores, looks };
+  return { vault, values, scores, looks, fileStore };
 }
 
 export interface Who {
@@ -136,7 +268,7 @@ export async function startHarness() {
   await migrate({ url, sets: migrationSets });
   const pool = createPool({ url, applicationName: "registry-test", max: 10 });
   const lines: string[] = [];
-  const { vault, values, scores, looks } = standInVault();
+  const { vault, values, scores, looks, fileStore } = standInVault();
   /** What the others say; null is nobody, and undefined is no answer. */
   const others: {
     person: Awaited<ReturnType<IdRegistry["find"]>> | undefined;
@@ -304,7 +436,8 @@ export async function startHarness() {
   return {
     app,
     logger,
-    stores: { pool, vault },
+    stores: { pool, vault, logger },
+    fileStore,
     world,
     scores,
     callBack,
@@ -329,9 +462,11 @@ export async function startHarness() {
     async clear() {
       await pool.query(
         `TRUNCATE eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
-                  programme_areas, programme_cycles, programmes, outbox`,
+                  programme_areas, programme_cycles, programmes, outbox, sync_feed, beneficiary_photos,
+                  record_files, field_files, record_revisions, field_records, devices`,
       );
       lines.length = 0;
+      fileStore.clear();
       values.clear();
       scores.clear();
       world.person = { fullName: NAME, dateOfBirth: "1987-06-05" };

@@ -62,6 +62,8 @@ const DECIDERS: Record<Decision, readonly Role[]> = {
   withdraw: ["verifier", "programme_manager"],
   approve: ["programme_manager"],
   graduate: ["programme_manager"],
+  // Back to whoever enrolled them, to put a mistake right.
+  return: ["verifier"],
 };
 const DECIDE: Access = { users: [...new Set(Object.values(DECIDERS).flat())] };
 
@@ -80,7 +82,29 @@ const consent = z.strictObject({
   evidence_sha256: sha256Hex,
   given_at: z.iso.datetime(),
 });
-const consentFrom = (given: z.output<typeof consent>) => {
+/** What `POST /programmes/:id/households` takes, and a phone's household record. */
+export const householdBody = z.strictObject({
+  household_id: uuidV7String,
+  beneficiary_id: uuidV7String,
+  full_name: fullName,
+  language,
+  gps: place,
+  members: z.number().int().min(1).max(50),
+  consent,
+});
+/** What `POST /programmes/:id/enrollments` takes, and a phone's enrollment record. */
+export const enrollmentBody = z.strictObject({
+  enrollment_id: uuidV7String,
+  beneficiary_id: uuidV7String,
+  full_name: fullName,
+  national_id: z.string().min(5).max(40),
+  date_of_birth: z.iso.date(),
+  gps: place,
+  language,
+  consent: consent.optional(),
+});
+
+export const consentFrom = (given: z.output<typeof consent>) => {
   const givenAt = new Date(given.given_at);
   // A device's clock may be a little ahead.
   if (givenAt.getTime() > Date.now() + 3_600_000) {
@@ -255,15 +279,7 @@ export function kybRoutes(app: App, stores: Registering & Verifying): void {
       config: { access: FIELD },
       schema: {
         params: byId,
-        body: z.strictObject({
-          household_id: uuidV7String,
-          beneficiary_id: uuidV7String,
-          full_name: fullName,
-          language,
-          gps: place,
-          members: z.number().int().min(1).max(50),
-          consent,
-        }),
+        body: householdBody,
         response: { 200: personView, 201: personView },
       },
     },
@@ -296,16 +312,7 @@ export function kybRoutes(app: App, stores: Registering & Verifying): void {
       config: { access: FIELD },
       schema: {
         params: byId,
-        body: z.strictObject({
-          enrollment_id: uuidV7String,
-          beneficiary_id: uuidV7String,
-          full_name: fullName,
-          national_id: z.string().min(5).max(40),
-          date_of_birth: z.iso.date(),
-          gps: place,
-          language,
-          consent: consent.optional(),
-        }),
+        body: enrollmentBody,
         response: { 200: personView, 201: personView },
       },
     },

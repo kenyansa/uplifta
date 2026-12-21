@@ -238,6 +238,9 @@ export async function requireCalled(db: Queryable, id: string): Promise<void> {
 
 /** Put on hold by a member of staff: they know why, so nobody needs to be called. */
 export const HELD_BY_STAFF = "held_by_staff";
+/** Sent back to whoever enrolled them, to put a mistake right (§9.3). Nobody needs to call either. */
+export const NEEDS_CORRECTION = "needs_correction";
+const NO_CALL: readonly string[] = [HELD_BY_STAFF, NEEDS_CORRECTION];
 
 /** Opens a reason to look at somebody, and has them called. Open already: nothing new. */
 export async function openReason(
@@ -251,7 +254,7 @@ export async function openReason(
      ON CONFLICT (beneficiary_id, reason, subject) WHERE closed_at IS NULL DO NOTHING`,
     [uuidV7(), id, reason, subject],
   );
-  if (reason !== HELD_BY_STAFF) await openBackCheck(client, id, "review");
+  if (!NO_CALL.includes(reason)) await openBackCheck(client, id, "review");
 }
 
 /** Sets somebody aside until a person has looked. Aside already: one more reason. */
