@@ -11,12 +11,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@uplifta/audit-client": "*",
     "@uplifta/auth": "*",
     "@uplifta/contracts": "*",
     "@uplifta/db": "*",
     "@uplifta/inbox": "*",
     "@uplifta/logger": "*",
     "@uplifta/money": "*",
+    "@uplifta/outbox": "*",
+    "@uplifta/rails": "*",
     "@uplifta/service": "*"
   },
   "devDependencies": {
