@@ -568,7 +568,9 @@ describe("changes down", () => {
     const it = await registered();
     const [one, two] = [householdRecord(id), householdRecord(id)];
     await it.sendAll([one, two]);
-    const start = (await it.changes()).cursor;
+    // From once both have come down: the feed waits for every older transaction
+    // in the cluster, and in CI other suites have some open.
+    const start = (await it.changes(undefined, (c) => c.people.length === 2)).cursor;
     const slow = await h.pool.connect();
     try {
       await slow.query("BEGIN");
