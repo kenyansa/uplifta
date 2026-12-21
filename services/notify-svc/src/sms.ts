@@ -68,8 +68,8 @@ export interface Texter {
   logger: Logger;
   send: SendSms;
   people: People;
-  /** Where beneficiaries can ask or complain. */
-  helpNumber: string;
+  /** Where beneficiaries report a problem: the USSD code (§8 EGR-6, §9.2 KYB-7). */
+  ussdCode: string;
 }
 
 /**
@@ -82,7 +82,7 @@ export async function sendNextSms({
   logger,
   send,
   people,
-  helpNumber,
+  ussdCode,
 }: Texter): Promise<boolean> {
   const { rows } = await pool.query<Row>(
     `UPDATE sms SET attempts = attempts + 1, due_at = now() + make_interval(secs => $1)
@@ -104,7 +104,7 @@ export async function sendNextSms({
       const text = paidSms(language, {
         amount: money(row.amount, row.currency),
         transferId: row.transfer_id,
-        helpNumber,
+        ussdCode,
       });
       providerId = await send(phone, text, row.id);
     }

@@ -60,7 +60,11 @@ export async function startStack(at: {
     env: () => ({
       "api-gateway": { AUTH_ISSUER: auth.issuer, CORS_ORIGINS: site, REDIS_URL: redisUrl },
       "signin-svc": { SIGNIN_SEALING_KEY: "s".repeat(32), CONNECT_URL: site },
-      "notify-svc": { SMTP_URL: mailpit.smtpUrl, CONNECT_URL: site },
+      "notify-svc": {
+        SMTP_URL: mailpit.smtpUrl,
+        CONNECT_URL: site,
+        BENEFICIARY_CALLBACK_SECRET: "b".repeat(32),
+      },
       "donation-svc": {
         DONATION_SEALING_KEY: "d".repeat(32),
         PAYPAL_CLIENT_ID: "test-client",

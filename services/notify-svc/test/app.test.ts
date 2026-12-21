@@ -77,6 +77,16 @@ beforeAll(async () => {
     siteUrl,
     send: mail.send,
     authenticate: auth.authenticatorOf("notify-svc"),
+    // channel.test.ts covers it.
+    channel: {
+      grievances: {
+        caller: () => Promise.reject(new Error("not here")),
+        file: () => Promise.reject(new Error("not here")),
+      },
+      send: () => Promise.reject(new Error("not here")),
+      secret: "a secret that is long enough for the tests",
+      helpNumber: "0800 000 000",
+    },
   });
 });
 afterAll(async () => {

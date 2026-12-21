@@ -8,7 +8,7 @@ import { buildApp } from "./app.ts";
 import { sendNext, type Send } from "./emails.ts";
 import { TOPICS, noteMessage, notifyEvents } from "./events.ts";
 import { smsAsEmail } from "./local-sms.ts";
-import { httpPeople } from "./people.ts";
+import { httpGrievances, httpPeople } from "./people.ts";
 import { httpReceipts } from "./receipts.ts";
 import { startSending } from "./sending.ts";
 import { sendNextSms, type SendSms } from "./sms.ts";
@@ -34,8 +34,12 @@ function settings(env: NodeJS.ProcessEnv) {
     donationUrl: read("DONATION_SVC_URL", "http://127.0.0.1:4001"),
     registryUrl: read("REGISTRY_SVC_URL", "http://127.0.0.1:4005"),
     vaultUrl: read("VAULT_SVC_URL", "http://127.0.0.1:4006"),
-    /** A placeholder. Step 4.3 brings the real way to complain. */
+    /** A free hotline: a placeholder until there is one (§9.2 KYB-7). */
     helpNumber: read("BENEFICIARY_HELP_NUMBER", "0800 000 000"),
+    /** Dialled to see payments and report a problem: Africa's Talking's sandbox gives one. */
+    ussdCode: read("BENEFICIARY_USSD_CODE", "*384*0000#"),
+    /** Africa's Talking's callbacks carry it (`npm run infra:up` makes one). */
+    callbackSecret: env["BENEFICIARY_CALLBACK_SECRET"]?.trim() ?? "",
   };
   if (missing.length > 0) {
     throw new Error(`Missing environment for notify-svc: ${missing.join(", ")}`);
@@ -65,9 +69,20 @@ export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "notify-svc", port: 4009 });
   const authenticate = authenticatorFor(config);
   const tokens = serviceTokens("notify-svc");
-  const { smtpUrl, from, siteUrl, donationUrl, registryUrl, vaultUrl, helpNumber } = settings(
-    process.env,
-  );
+  const {
+    smtpUrl,
+    from,
+    siteUrl,
+    donationUrl,
+    registryUrl,
+    vaultUrl,
+    helpNumber,
+    ussdCode,
+    callbackSecret,
+  } = settings(process.env);
+  if (callbackSecret === "") {
+    throw new Error("Missing BENEFICIARY_CALLBACK_SECRET (npm run infra:up fills in .env)");
+  }
   await runService({
     ...config,
     telemetry,
@@ -100,7 +115,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       });
       const texter = startSending(
         logger,
-        () => sendNextSms({ pool, logger, send, people, helpNumber }),
+        () => sendNextSms({ pool, logger, send, people, ussdCode }),
         { atOnce: SMS_AT_ONCE },
       );
       onShutdown("SMS", () => texter.stop());
@@ -127,6 +142,15 @@ export async function start(telemetry: Telemetry): Promise<void> {
         siteUrl,
         send: mail.send,
         authenticate,
+        channel: {
+          grievances: httpGrievances({
+            baseUrl: registryUrl,
+            token: () => tokens.for("registry-svc"),
+          }),
+          send,
+          secret: callbackSecret,
+          helpNumber,
+        },
       });
     },
   });

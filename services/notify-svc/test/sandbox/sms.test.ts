@@ -18,7 +18,7 @@ it.each(["sw", "en"])("takes our message: %s", async (language) => {
   const text = paidSms(language, {
     amount: money(300_000n, "KES"),
     transferId: uuidV7(),
-    helpNumber: "0800 000 000",
+    ussdCode: "*384*12345#",
   });
   expect(await africasTalking({ username, apiKey, phone })(phone, text, "")).toMatch(/^ATXid_/);
 });

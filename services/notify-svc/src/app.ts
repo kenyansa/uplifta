@@ -4,6 +4,7 @@ import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { createApp, HttpProblem, type App } from "@uplifta/service";
 import { z } from "zod";
+import { channelRoutes, type ChannelOptions } from "./channel.ts";
 import type { Send } from "./emails.ts";
 import { signInEmail } from "./templates.ts";
 
@@ -14,6 +15,8 @@ export interface Dependencies {
   siteUrl: string;
   send: Send;
   authenticate: Authenticate;
+  /** The beneficiary's own channel: USSD and text messages to us (§9.2 KYB-7). */
+  channel: Omit<ChannelOptions, "pool">;
 }
 
 export function buildApp({
@@ -23,6 +26,7 @@ export function buildApp({
   siteUrl,
   send,
   authenticate,
+  channel,
 }: Dependencies): App {
   const app = createApp({
     service: "notify-svc",
@@ -59,6 +63,8 @@ export function buildApp({
       return reply.code(204).send(null);
     },
   );
+
+  channelRoutes(app, { pool, ...channel });
 
   return app;
 }

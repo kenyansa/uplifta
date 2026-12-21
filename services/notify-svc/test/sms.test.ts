@@ -45,7 +45,7 @@ beforeAll(async () => {
   texter = {
     pool,
     logger,
-    helpNumber: "0800 000 000",
+    ussdCode: "*384*12345#",
     send: (phone, text) => {
       if (refusal !== undefined) return Promise.reject(refusal);
       sent.push({ phone, text });
@@ -126,7 +126,7 @@ const all = async () =>
   ).rows;
 
 describe("the words", () => {
-  const facts = { amount: KES, transferId: uuidV7(), helpNumber: "0800 000 000" };
+  const facts = { amount: KES, transferId: uuidV7(), ussdCode: "*384*12345#" };
   const amounts = [
     KES,
     money(1_000_000_000n, "UGX"),
@@ -139,8 +139,10 @@ describe("the words", () => {
     for (const amount of amounts) {
       const text = paidSms(language, { ...facts, amount });
       expect(text.length, text).toBeLessThanOrEqual(160);
-      expect(text).toMatch(/^[A-Za-z0-9 .,:?]+$/);
-      expect(text).toContain("0800 000 000");
+      expect(text).toMatch(/^[A-Za-z0-9 .,:?*#]+$/);
+      expect(text).toContain(
+        "Dial *384*12345#".replace("Dial", language === "sw" ? "Piga" : "Dial"),
+      );
       expect(text).toContain(facts.transferId.slice(-6).toUpperCase());
     }
   });
