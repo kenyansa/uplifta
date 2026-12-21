@@ -1,7 +1,13 @@
 // Which rails are real. Each is our own simulator, unless PAYOUT_SANDBOXES
 // names it; then it is its provider's sandbox.
 import type { Rail } from "@uplifta/contracts";
-import { darajaSandbox, mtnSandbox, simulatedRails, type PayoutRail } from "@uplifta/rails";
+import {
+  darajaSandbox,
+  mtnSandbox,
+  simulatedRails,
+  vodacomSandbox,
+  type PayoutRail,
+} from "@uplifta/rails";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -12,7 +18,7 @@ interface Settings {
   need: (name: string) => string;
 }
 
-/** PLAN 4.2 adds Airtel's and Vodacom's. */
+/** Airtel's waits for its keys (PLAN 4.2): until then its rails are the simulator. */
 const SANDBOXES: Partial<Record<Rail, (settings: Settings) => PayoutRail>> = {
   "mpesa-ke": ({ get, need }) =>
     darajaSandbox({
@@ -29,6 +35,11 @@ const SANDBOXES: Partial<Record<Rail, (settings: Settings) => PayoutRail>> = {
       subscriptionKey: need("MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY"),
       apiUser: need("MTN_MOMO_API_USER"),
       apiKey: need("MTN_MOMO_API_KEY"),
+    }),
+  "mpesa-tz": ({ need }) =>
+    vodacomSandbox({
+      apiKey: need("VODACOM_MPESA_API_KEY"),
+      publicKey: need("VODACOM_MPESA_PUBLIC_KEY"),
     }),
 };
 

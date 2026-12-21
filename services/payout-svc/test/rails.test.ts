@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { RAILS } from "@uplifta/contracts";
 import { expect, it } from "vitest";
 import { railsFrom } from "../src/rails.ts";
@@ -42,6 +43,26 @@ it("connects MTN without a public address, as its own account", () => {
   expect(rails.get("mpesa-ke")?.account).toBe("simulator");
   expect(railsFrom(daraja).get("mpesa-ke")?.account).toBe("daraja-sandbox/600992");
   expect(() => railsFrom({ ...mtn, MTN_MOMO_API_USER: "" })).toThrow("Missing MTN_MOMO_API_USER");
+});
+
+it("connects Vodacom without a public address, and Airtel not yet", () => {
+  const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const vodacom = {
+    ...env,
+    PAYOUT_SANDBOXES: "mpesa-tz",
+    VODACOM_MPESA_API_KEY: "key",
+    VODACOM_MPESA_PUBLIC_KEY: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+  };
+  const rails = railsFrom(vodacom);
+  expect(rails.get("mpesa-tz")?.account).toMatch(/^vodacom-sandbox\//);
+  expect(rails.get("mpesa-tz")?.limits().callbackWithinS).toBeNull();
+  expect(() => railsFrom({ ...vodacom, VODACOM_MPESA_PUBLIC_KEY: "" })).toThrow(
+    "Missing VODACOM_MPESA_PUBLIC_KEY",
+  );
+  // It waits for its keys (PLAN 4.2); until then the simulator pays.
+  expect(() => railsFrom({ ...env, PAYOUT_SANDBOXES: "airtel-ke" })).toThrow(
+    "airtel-ke has no sandbox",
+  );
 });
 
 it("says what is missing or wrong before anything starts", () => {

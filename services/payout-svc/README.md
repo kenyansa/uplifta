@@ -31,7 +31,7 @@ Through the gateway they are under `/api/payout-batches`, `/api/payout-stops`, `
 
 ## Simulated or real
 
-Every rail is `rail-simulator`, unless `PAYOUT_SANDBOXES` names it. So far that can be `mpesa-ke`, for Safaricom's sandbox, and `mtn-ug`, for MTN's:
+Every rail is `rail-simulator`, unless `PAYOUT_SANDBOXES` names it. It can be `mpesa-ke`, for Safaricom's sandbox, `mtn-ug`, for MTN's, and `mpesa-tz`, for Vodacom's. Airtel's rails stay simulated until we have keys for its sandbox:
 
 ```sh
 npm run tunnel                                            # and leave it running: Safaricom answers by callback only
@@ -39,9 +39,11 @@ PAYOUT_SANDBOXES=mpesa-ke npm run dev -w @uplifta/payout-svc
 
 npm run mtn:user                                          # once; MTN needs no tunnel, because we ask it
 PAYOUT_SANDBOXES=mtn-ug npm run dev -w @uplifta/payout-svc
+
+PAYOUT_SANDBOXES=mpesa-tz npm run dev -w @uplifta/payout-svc  # Vodacom pays while we wait: no tunnel
 ```
 
-Test numbers get the payments, whoever they are for (`docs/sandboxes.md`).
+Test numbers get the payments, whoever they are for (`docs/sandboxes.md`). Vodacom's sandbox cannot answer a status query, so there a payment whose answer was lost goes to a person.
 
 Change the setting, or MTN's API user, only when no payment is under way on that rail. A rail shows a payment only to the account that sent it. Each attempt keeps that account, and no other is asked: its "not found" would have the payment sent again. So what was still open goes to a person after the window.
 
