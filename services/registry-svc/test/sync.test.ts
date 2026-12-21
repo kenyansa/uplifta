@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import { STAFF_ROLES } from "@uplifta/auth";
 import { whoMayCall } from "@uplifta/auth/testing";
 import { uuidV7 } from "@uplifta/contracts";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedText } from "../src/devices.ts";
 import { HOME, latLngToCell, startHarness, type Harness, type Who } from "./harness.ts";
 
@@ -157,6 +157,22 @@ async function programme(): Promise<string> {
   expect((await h.call(h.manager, "POST", `/programmes/${id}/areas`, area)).http).toBe(201);
   return id;
 }
+/**
+ * Until the feed can give every change so far: it holds back what an older
+ * transaction, anywhere in the cluster, may still come before. In CI other
+ * suites keep some open.
+ */
+const settled = () =>
+  vi.waitFor(
+    async () => {
+      const { rows } = await h.pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM sync_feed
+          WHERE txid >= pg_snapshot_xmin(pg_current_snapshot())`,
+      );
+      expect(rows[0]?.n).toBe(0);
+    },
+    { timeout: 30_000, interval: 100 },
+  );
 const count = async (table: string) =>
   Number((await h.pool.query<{ n: string }>(`SELECT count(*) AS n FROM ${table}`)).rows[0]?.n);
 const audited = async (action: string) => {
@@ -545,6 +561,8 @@ describe("changes down", () => {
   it("give a phone its programmes once, then only what changed, and the officer's own", async () => {
     const id = await programme();
     const it = await registered();
+    // Or the programme may come down again later: at least once, and here once.
+    await settled();
     const first = await it.changes();
     expect(first.programmes?.map((p) => p.programme_id)).toEqual([id]);
     expect(first.programmes?.[0]?.areas.map((a) => a.name)).toEqual(["Ugunja"]);
