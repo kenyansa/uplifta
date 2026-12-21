@@ -151,6 +151,9 @@ async function give(page: Page, query: string) {
   await page.getByRole("heading", { name: "Thank you" }).waitFor({ timeout: 40_000 });
 }
 
+/** As long as Playwright waits for anything on a page: vitest's own poll gives up after a second. */
+const ON_PAGE = { timeout: 30_000 };
+
 describe("a guest", () => {
   it("gives by card once, however often they click, and gets a receipt by email", async () => {
     const page = await visit();
@@ -224,7 +227,7 @@ describe("a guest", () => {
       .waitFor({ timeout: 40_000 });
     await checkAccess(page, "failed");
     await page.getByRole("link", { name: "Start again" }).click();
-    await expect.poll(() => page.getByLabel("Amount in EUR").inputValue()).toBe("12.50");
+    await expect.poll(() => page.getByLabel("Amount in EUR").inputValue(), ON_PAGE).toBe("12.50");
   });
 
   it("can try another card each time the bank refuses one", async () => {
@@ -239,7 +242,7 @@ describe("a guest", () => {
       await button.click();
       await answered;
       await page.getByText("Another card may work").waitFor();
-      await expect.poll(() => page.getByLabel("Number (PayPal)").inputValue()).toBe("");
+      await expect.poll(() => page.getByLabel("Number (PayPal)").inputValue(), ON_PAGE).toBe("");
     }
     await enterCard(page);
     await button.click();
@@ -368,7 +371,7 @@ describe("a donor", () => {
     await page.goto(await linkSentTo("monthly@example.org"));
     await checkAccess(page, "sign-in-confirm");
     await page.getByRole("button", { name: "Sign me in" }).click();
-    await expect.poll(() => page.getByLabel("Amount in GBP").inputValue()).toBe("15");
+    await expect.poll(() => page.getByLabel("Amount in GBP").inputValue(), ON_PAGE).toBe("15");
     expect(await page.getByLabel("Email for your receipt").inputValue()).toBe(
       "monthly@example.org",
     );
