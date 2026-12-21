@@ -28,6 +28,12 @@ export interface ProxyRoute {
    * service must make repeats harmless. Only the web apps' own pages may call.
    */
   session?: boolean;
+  /**
+   * The answer, or the request, holds personal data (ADR-0011): nothing of it
+   * is stored, so no Idempotency-Key, and it is sent with `no-store`. Only for
+   * reads, whose repeats change nothing but the audit trail.
+   */
+  secret?: boolean;
   /** Tell the service the caller's network, for the risk rules (§6.3). */
   clientNetwork?: boolean;
   /** A tighter limit per address than the general one. */
@@ -430,6 +436,42 @@ export const ROUTES: readonly ProxyRoute[] = [
     path: "/api/back-checks/:id/results",
     service: "registry-svc",
     upstream: "/back-checks/:id/results",
+  },
+  // The Registry module (PLAN 3.8).
+  {
+    method: "GET",
+    path: "/api/beneficiaries/:id/history",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id/history",
+  },
+  {
+    method: "GET",
+    path: "/api/beneficiaries/:id/tokens",
+    service: "registry-svc",
+    upstream: "/beneficiaries/:id/tokens",
+  },
+  {
+    // The body is a number: never stored.
+    method: "POST",
+    path: "/api/beneficiaries/search",
+    service: "registry-svc",
+    upstream: "/beneficiaries/search",
+    secret: true,
+  },
+  // Staff reveal a field, a photo or consent evidence, straight from the vault (D33).
+  {
+    method: "POST",
+    path: "/api/vault/tokens/:token/detokenise",
+    service: "vault-svc",
+    upstream: "/tokens/:token/detokenise",
+    secret: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/files/:token/read",
+    service: "vault-svc",
+    upstream: "/files/:token/read",
+    secret: true,
   },
   // Uplifta Field's sync (§9.3). Each record is signed by its phone as well.
   {

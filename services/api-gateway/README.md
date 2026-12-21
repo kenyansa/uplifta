@@ -39,6 +39,8 @@ A path that is not in `src/routes.ts` does not exist for the outside. Do not rou
 
 The sign-in routes are different (ADR-0008): they alone see the donors' session cookie, take calls only from the web apps' own pages, and store no answer, because it holds a token.
 
+Reads of personal data are `secret` (ADR-0011): staff revealing a field, viewing a photo or consent evidence (`/api/vault/...`, straight to `vault-svc`), and searching by an ID number. They take no Idempotency-Key, nothing of the request or the answer is stored, and the answer carries `cache-control: no-store`. A test lists them, and only reads may be among them.
+
 Every request starts a trace of its own; a trace id sent from outside is ignored. Limits are kept in Redis. While it is down there are none, and each request logs an error.
 
 ## Idempotency-Key

@@ -108,6 +108,13 @@ export const TEST_ROUTES: ProxyRoute[] = [
   },
   {
     method: "POST",
+    path: "/api/reveal/:token",
+    service: "registry-svc",
+    upstream: "/reveal/:token",
+    secret: true,
+  },
+  {
+    method: "POST",
     path: "/api/links",
     service: "registry-svc",
     upstream: "/links",

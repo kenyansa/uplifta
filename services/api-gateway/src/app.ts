@@ -128,6 +128,10 @@ export function buildApp(dependencies: Dependencies): App {
       },
       handler: async (request, reply) => {
         const path = upstreamPath(route, request);
+        if (route.secret === true) {
+          void reply.header("cache-control", "no-store");
+          return answer(reply, await send(request, path));
+        }
         if (!changesThings || route.webhook !== undefined || route.session === true)
           return answer(reply, await send(request, path));
         return once(request, reply, route.method, path, () => send(request, path));
