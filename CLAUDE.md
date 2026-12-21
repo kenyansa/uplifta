@@ -72,6 +72,10 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D37 | 2026-12-21 | **A reconciliation adjustment is maker-checker**: a `finance_maker` proposes it with a reason, another person, a `finance_approver`, approves; posted between the rail's float and `general_reserve`. |
 | D38 | 2026-12-21 | **Reconciliation cases are taken from a finance queue**; who takes one owns it. Duplicate on rail and amount mismatch are due in 1 working day, the other kinds in 3. |
 | D39 | 2026-12-21 | **Statements of sandbox rails are built by payout-svc from what the rails told it** (callbacks and answers), in each rail's statement format: reference, rail's id, amount and time, never the names a rail may send. |
+| D40 | 2026-12-21 | **Grievances are kept by `registry-svc`** (ADR-0013), beside the beneficiaries and their holds. `notify-svc` runs the USSD menu and takes SMS, and files them there. |
+| D41 | 2026-12-21 | **Allegations against staff are read only by a new role, `integrity_officer`**: nobody else, admins included. Auditors see only that one exists. |
+| D42 | 2026-12-21 | **A grievance about a payment freezes the beneficiary's payouts when it is filed** ("not received", "paid to someone else", "someone took my money"), until a person reviews it. Other kinds freeze only if staff decide. |
+| D43 | 2026-12-21 | **Anyone may file by USSD or SMS.** A number the registry knows, by the vault's blind index, is linked to its beneficiary and may see their status and last payment; an unknown one may still file, linked to nobody, and sees nothing. |
 
 ---
 

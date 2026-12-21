@@ -37,7 +37,7 @@
 ### 5.4 Security
 
 - **AuthN:** donors by email magic link or OIDC; staff by OIDC with MFA required (Cognito on AWS, Keycloak locally). Service-to-service: short-lived signed JWTs.
-- **AuthZ:** RBAC + attribute checks (country, programme). Roles: `donor`, `field_officer`, `verifier`, `programme_manager`, `finance_maker`, `finance_approver`, `risk_analyst`, `auditor` (read-only), `admin`.
+- **AuthZ:** RBAC + attribute checks (country, programme). Roles: `donor`, `field_officer`, `verifier`, `programme_manager`, `finance_maker`, `finance_approver`, `risk_analyst`, `auditor` (read-only), `admin`, `integrity_officer` (allegations against staff only, D41).
 - **Separation of duties** (enforced in code, covered by tests):
   - Whoever enrolls a beneficiary cannot verify them.
   - Whoever creates a payout batch cannot approve it.

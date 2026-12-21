@@ -27,6 +27,11 @@ CENSUSED ─▶ ENROLLED ─▶ VERIFIED ─▶ ELIGIBLE ─▶ APPROVED ─▶ 
 - **Search** (Registry module): by programme, status, officer and area, or by an exact national ID or phone through the vault's blind index. Never by name (D34).
 - **KYB-6 Eligibility:** versioned, data-driven rules per programme (e.g. "in census", "in target area", or universal-in-village). Decisions store which rules passed and the rule-set version.
 - **KYB-7 Grievances:** beneficiaries raise issues by USSD, SMS or hotline (Africa's Talking sandbox). A grievance can freeze payouts pending review. Allegations against staff go to a restricted queue.
+  - Kept by `registry-svc` (D40, ADR-0013); `notify-svc` runs the USSD menu and takes SMS.
+  - Anyone may file (D43). A number known to the registry, matched by the vault's blind index, sees the beneficiary's status and last payment; an unknown number sees nothing and files a grievance linked to nobody. No phone number is kept or logged.
+  - A grievance about a payment freezes the beneficiary's payouts when it is filed, until a person reviews it (D42). Other kinds freeze only if staff decide.
+  - Allegations against staff are read only by `integrity_officer` (D41).
+  - Each grievance has a number to quote, which the caller is told.
 
 ### 9.3 Uplifta Field — offline-first sync
 
