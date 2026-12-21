@@ -9,6 +9,8 @@ export const STAFF_ROLES = [
   "risk_analyst",
   "auditor",
   "admin",
+  /** Allegations against staff, and nothing else (D41). */
+  "integrity_officer",
 ] as const;
 export const ROLES = ["donor", ...STAFF_ROLES] as const;
 

@@ -369,7 +369,7 @@ describe("names", () => {
     expect([...SERVICE_NAMES]).toEqual(listed);
   });
 
-  it("of roles are the spec's nine", () => {
-    expect(ROLES).toHaveLength(9);
+  it("of roles are the spec's ten (§5.4, D41)", () => {
+    expect(ROLES).toHaveLength(10);
   });
 });

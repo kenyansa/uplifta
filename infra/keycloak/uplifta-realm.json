@@ -99,6 +99,14 @@
         "composites": {
           "realm": ["staff"]
         }
+      },
+      {
+        "name": "integrity_officer",
+        "description": "Reads and handles allegations against staff, and nothing else",
+        "composite": true,
+        "composites": {
+          "realm": ["staff"]
+        }
       }
     ]
   },
@@ -258,7 +266,8 @@
         "finance_approver",
         "risk_analyst",
         "auditor",
-        "admin"
+        "admin",
+        "integrity_officer"
       ]
     },
     {
@@ -622,6 +631,30 @@
       "emailVerified": true,
       "enabled": true,
       "realmRoles": ["admin"],
+      "attributes": {
+        "countries": ["*"],
+        "programmes": ["*"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo",
+          "secretData": "{\"value\":\"${DEMO_USER_OTP_SECRET}\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "id": "ca956f56-bed4-4853-a65f-ee0fc6f5d3d6",
+      "username": "integrity-officer",
+      "email": "integrity-officer@uplifta.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["integrity_officer"],
       "attributes": {
         "countries": ["*"],
         "programmes": ["*"]
