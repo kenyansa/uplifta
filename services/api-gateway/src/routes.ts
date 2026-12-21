@@ -451,10 +451,12 @@ export const ROUTES: readonly ProxyRoute[] = [
     upstream: "/devices/:id/revoke",
   },
   {
+    // Each record is checked and tokenised in the vault, in order: a batch takes a while.
     method: "POST",
     path: "/api/sync/records",
     service: "registry-svc",
     upstream: "/sync/records",
+    timeoutMs: 45_000,
   },
   {
     method: "GET",
