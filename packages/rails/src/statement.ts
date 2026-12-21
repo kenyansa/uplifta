@@ -46,6 +46,14 @@ function time(text: string, utcOffsetHours: number | undefined): Date | undefine
   return new Date(at.getTime() - (utcOffsetHours ?? 0) * 3_600_000);
 }
 
+/** A UUID as a rail without dashes writes it (Vodacom), as we write it. */
+function dashed(reference: string): string {
+  const hex = /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/i.exec(
+    reference,
+  );
+  return hex === null ? reference : hex.slice(1).join("-").toLowerCase();
+}
+
 export function parseStatement(
   file: string,
   rail: Rail,
@@ -74,6 +82,7 @@ export function parseStatement(
       reference: row[places.reference],
     };
     if (railId === "") throw wrong("no id");
+    const ours = dashed(reference);
     const at = time(row[places.at] ?? "", columns.utcOffsetHours);
     if (at === undefined) throw wrong("not a time");
     let amount;
@@ -83,7 +92,7 @@ export function parseStatement(
       throw wrong("not an amount");
     }
     if (!isPositive(amount)) throw wrong("not an amount paid out");
-    return { railId, reference, amount, at };
+    return { railId, reference: ours, amount, at };
   });
 }
 

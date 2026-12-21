@@ -1,17 +1,10 @@
-// Like Vodacom's M-Pesa Open API: it pays while the caller waits, and never calls back.
+// Like Vodacom's M-Pesa Open API: it pays while the caller waits, and never
+// calls back. Its sandbox's ways are in docs/sandboxes.md.
 import { PAYOUT_CURRENCY } from "@uplifta/contracts";
 import { parse } from "@uplifta/money";
+import type { FastifyReply } from "fastify";
 import { z } from "zod";
-import {
-  anything,
-  bearer,
-  csv,
-  decimal,
-  localTime,
-  reference,
-  wholeAmount,
-  type Provider,
-} from "../front.ts";
+import { anything, bearer, csv, decimal, localTime, wholeAmount, type Provider } from "../front.ts";
 
 const RAIL = "mpesa-tz";
 const ROOT = "/vodacom/ipg/v2/vodacomTZN";
@@ -19,6 +12,8 @@ const FAILURES = {
   insufficient_float: ["INS-2006", "Insufficient balance"],
   account_not_found: ["INS-2051", "MSISDN invalid"],
 } as const;
+/** Our reference without its dashes: the sandbox refuses it with them (INS-28). */
+const conversationId = z.string().regex(/^[0-9a-f]{32}$/i);
 const say = (code: string, text: string) => ({
   output_ResponseCode: code,
   output_ResponseDesc: text,
@@ -30,6 +25,15 @@ export const vodacom: Provider = {
   routes({ app, simulator, slow, hang, door }) {
     const { knows, issue, open } = door("vodacom");
     const response = { 200: anything, 201: anything, 400: anything, 401: anything, 409: anything };
+    // A session key it does not know is HTTP 400, as in the sandbox.
+    const signedIn = async (request: Parameters<typeof open>[0], reply: FastifyReply) => {
+      try {
+        await open(request);
+      } catch {
+        return reply.code(400).send({ output_error: "Bad Session Key" });
+      }
+      return undefined;
+    };
 
     app.get(
       `${ROOT}/getSession/`,
@@ -47,7 +51,7 @@ export const vodacom: Provider = {
       `${ROOT}/b2cPayment/`,
       {
         config: { access: "public" },
-        preHandler: open,
+        preHandler: signedIn,
         schema: {
           body: z.object({
             input_Amount: wholeAmount,
@@ -55,7 +59,7 @@ export const vodacom: Provider = {
             input_Currency: z.literal("TZS"),
             input_CustomerMSISDN: z.string().regex(/^255\d{9}$/),
             input_ServiceProviderCode: z.string().min(1),
-            input_ThirdPartyConversationID: reference,
+            input_ThirdPartyConversationID: z.string(),
             input_TransactionReference: z.string().min(1),
           }),
           response,
@@ -63,6 +67,16 @@ export const vodacom: Provider = {
       },
       async (request, reply) => {
         await slow(RAIL);
+        if (!conversationId.safeParse(request.body.input_ThirdPartyConversationID).success) {
+          return reply.code(400).send(say("INS-28", "Invalid ThirdPartyConversationID Used"));
+        }
+        if (request.body.input_TransactionReference.length > 20) {
+          return reply
+            .code(400)
+            .send(
+              say("INS-17", "Invalid Transaction Reference. Length Should Be Between 1 and 20."),
+            );
+        }
         const id = request.body.input_ThirdPartyConversationID;
         const result = await simulator.pay({
           rail: RAIL,
@@ -93,16 +107,29 @@ export const vodacom: Provider = {
       `${ROOT}/queryTransactionStatus/`,
       {
         config: { access: "public" },
-        preHandler: open,
-        schema: { querystring: z.object({ input_QueryReference: reference }), response },
+        preHandler: signedIn,
+        schema: {
+          querystring: z.object({
+            input_QueryReference: conversationId,
+            input_ThirdPartyConversationID: conversationId,
+          }),
+          response,
+        },
       },
       async (request, reply) => {
         await slow(RAIL);
+        // The question's own id comes back, as in the sandbox.
+        const question = request.query.input_ThirdPartyConversationID;
         const payment = await simulator.find(RAIL, request.query.input_QueryReference);
-        if (payment === undefined) return reply.code(400).send(say("INS-23", "Unknown Status"));
+        if (payment === undefined) {
+          return reply.code(400).send({
+            ...say("INS-23", "Unknown Status"),
+            output_ThirdPartyConversationID: question,
+          });
+        }
         return {
           ...say("INS-0", "Request processed successfully"),
-          output_ThirdPartyConversationID: payment.reference,
+          output_ThirdPartyConversationID: question,
           output_ResponseTransactionStatus: payment.ended === "paid" ? "Completed" : "Failed",
           ...(payment.ended === "paid" ? { output_TransactionID: payment.receipt } : {}),
         };
@@ -130,7 +157,8 @@ export const vodacom: Provider = {
         `Business Payment to ${payment.accountName}`,
         "Completed",
         decimal(payment),
-        payment.reference,
+        // As it was sent: without dashes.
+        payment.reference.replaceAll("-", ""),
       ]),
     ]),
 };
