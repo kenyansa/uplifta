@@ -6,6 +6,7 @@ import type { Logger } from "@uplifta/logger";
 import { activeInstrument } from "./agents.ts";
 import { checkPerson, requireLookedFor, tryNow } from "./duplicates.ts";
 import {
+  GRIEVANCE_HOLD,
   HELD_BY_STAFF,
   NEEDS_CORRECTION,
   announceChange,
@@ -14,6 +15,7 @@ import {
   isAside,
   move,
   openReason,
+  openReasons,
   requireCalled,
   requireOther,
   requireVersion,
@@ -174,6 +176,11 @@ export async function decide(
   return withTransaction(pool, async (client) => {
     const person = await beneficiaryById(client, id, true);
     requireVersion(person, version);
+    // Only resolving the grievance lifts its hold (D42).
+    const grieving = (await openReasons(client, id)).some((open) => open.reason === GRIEVANCE_HOLD);
+    if (decision === "release" && grieving) {
+      throw new HttpProblem(409, "grievance_open", "A grievance holds them: resolve it first.");
+    }
     if (FORWARD.includes(decision)) {
       requireOther(person, by);
       await requireCalled(client, id);

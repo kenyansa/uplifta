@@ -238,6 +238,9 @@ export interface Who {
 }
 export interface Answer {
   code?: string;
+  /** Of a grievance. */
+  words_token: string | null;
+  grievances: { grievance_id: string }[];
   looked: boolean;
   eligible: number;
   not_eligible: number;
@@ -467,7 +470,7 @@ export async function startHarness() {
     decide,
     async clear() {
       await pool.query(
-        `TRUNCATE eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
+        `TRUNCATE grievances, eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
                   programme_areas, programme_cycles, programmes, outbox, sync_feed, beneficiary_photos,
                   record_files, field_files, record_revisions, field_records, devices, beneficiary_history`,
       );

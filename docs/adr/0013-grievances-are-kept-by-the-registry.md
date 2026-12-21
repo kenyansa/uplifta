@@ -16,7 +16,8 @@ Payouts already stop for a beneficiary whom `registry-svc` puts on hold: `payout
 2. **The caller's number is used once and never kept** (D43). `notify-svc` passes it to the registry, which asks the vault for its blind index and finds the beneficiary, or nobody. The grievance keeps the beneficiary's id, or none; neither service stores or logs the number. A caller who is nobody may still file, and sees no status or payment.
 3. **A grievance about a payment holds the beneficiary when it is filed** (D42): `not_received`, `wrong_person` and `money_taken`. They go `on_hold` with the reason `grievance`, and only a person who reviews the grievance lifts it. Other kinds hold only if staff decide.
 4. **Allegations against staff are a kind of their own, `staff_misconduct`, read only by `integrity_officer`** (D41), a new staff role. Other staff, admins included, never see their text, caller or beneficiary; listing them shows auditors only that one exists. The caller chooses the kind on the menu, so it is restricted from the moment it is filed.
-5. **Each grievance has a short number** that the caller is told and may quote, and its events on `grievance.events` carry ids and kinds, never text or numbers.
+5. **What the caller said is kept by `vault-svc`**, like all personal data (§5.5): it may name them or others. The registry keeps its token. The vault knows two kinds, `grievance`, read by verifiers and risk analysts, and `allegation`, read by integrity officers alone, so that the vault also enforces 4. Words are never compared or looked up.
+6. **Each grievance has a short number** that the caller is told and may quote, and its events on `grievance.events` carry ids and kinds, never text or numbers.
 
 ## Consequences
 
@@ -27,9 +28,9 @@ Payouts already stop for a beneficiary whom `registry-svc` puts on hold: `payout
 
 **Harder, and what we must do about it**
 
-- The registry grows a module. Its staff, admins included, share a database with allegations about them; the database role is the service's, so the line is drawn in code and tested, not by a separate database.
+- The registry grows a module. Its staff, admins included, share a database with allegations about them; the database role is the service's, so the line is drawn in code and tested, and by the vault for what was said, not by a separate database.
 - A new role must be added to Keycloak and to every role list.
-- What a beneficiary writes may hold their name or others': it is PII-like text, kept in the registry, never in events or logs.
+- What a beneficiary writes may hold their name or others': it is personal data, kept by the vault and read through the gateway with a reason, never in events or logs.
 
 ## Alternatives considered
 

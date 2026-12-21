@@ -3,7 +3,15 @@ import type { PayoutCountry } from "@uplifta/contracts";
 import { HttpProblem } from "@uplifta/service";
 import { z } from "zod";
 
-export type PiiKind = "phone" | "account" | "national_id" | "full_name" | "date_of_birth" | "gps";
+export type PiiKind =
+  | "phone"
+  | "account"
+  | "national_id"
+  | "full_name"
+  | "date_of_birth"
+  | "gps"
+  | "grievance"
+  | "allegation";
 
 export type FileKind = "photo" | "consent_evidence" | "record";
 /** What the vault has of a file (ADR-0010). */

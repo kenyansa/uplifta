@@ -313,9 +313,16 @@ describe("a payout number", () => {
       "POST /beneficiaries/:id/verify",
       // A search changes nothing: a POST so that the number is in no address.
       "POST /beneficiaries/search",
+      // Who calls: a question by a number, like a search (§9.2 KYB-7).
+      "POST /callers",
       // Field records are households and enrollments, as on the routes above.
       "POST /devices",
       "POST /devices/:id/revoke",
+      // Grievances hold and release payouts, and never touch where they go.
+      "POST /grievances",
+      "POST /grievances/:id/hold",
+      "POST /grievances/:id/resolve",
+      "POST /grievances/:id/take",
       "POST /held/:id/decisions",
       "POST /payout-numbers",
       "POST /programmes",

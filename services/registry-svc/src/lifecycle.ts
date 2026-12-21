@@ -257,7 +257,9 @@ export async function requireCalled(db: Queryable, id: string): Promise<void> {
 export const HELD_BY_STAFF = "held_by_staff";
 /** Sent back to whoever enrolled them, to put a mistake right (§9.3). Nobody needs to call either. */
 export const NEEDS_CORRECTION = "needs_correction";
-const NO_CALL: readonly string[] = [HELD_BY_STAFF, NEEDS_CORRECTION];
+/** Held for a grievance (§9.2 KYB-7): whoever resolves it looks into it, so no call either. */
+export const GRIEVANCE_HOLD = "grievance";
+const NO_CALL: readonly string[] = [HELD_BY_STAFF, NEEDS_CORRECTION, GRIEVANCE_HOLD];
 
 /** Opens a reason to look at somebody, and has them called. Open already: nothing new. */
 export async function openReason(

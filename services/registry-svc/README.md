@@ -44,6 +44,10 @@ npm run seed:demo                      # the demo's programmes, people and rail 
 | `GET /cycles/:id/payees`                                      | `payout-svc`                                                                     | whom, on which rail, by token; in pages                                       |
 | `GET /cycles/:id/payees/:beneficiary_id`                      | `payout-svc`                                                                     | one of them, or null if they are not to be paid now; asked just before paying |
 | `GET /beneficiaries/:id/contact`                              | `notify-svc`                                                                     | their language, and their phone's token or null; for a message to them        |
+| `POST /callers`                                               | `notify-svc`                                                                     | whose payout number calls, for the USSD menu; nothing is kept of the number   |
+| `POST /grievances`                                            | `notify-svc`                                                                     | files a grievance once per session or message; may hold payouts (D42)         |
+| `GET /grievances`, `/:id`                                     | `verifier`, `risk_analyst`; `integrity_officer`; `auditor`                       | grievances, by role: see "Grievances" below                                   |
+| `POST /grievances/:id/take`, `/hold`, `/resolve`              | whoever may see it in full; hold and resolve by whoever took it                  | takes it, holds their payouts, or resolves it and lifts its hold              |
 | `/health`, `/ready`, `/metrics`                               | anyone inside                                                                    |                                                                               |
 
 All but the payees and contacts can be reached through the gateway, under `/api`.
@@ -57,6 +61,15 @@ All but the payees and contacts can be reached through the gateway, under `/api`
 - **Only an independent agent can register a payout number.** It signs each one with its own Ed25519 key, over `signedText` in `src/agents.ts`. We have only the public half, so nobody here can sign for it. Making an agent takes two people. A suspended agent does not come back with the same key.
 - **A new number for somebody already checked** puts them `on_hold`, and `risk-svc` holds back payments to it for seven days more.
 - **Whoever counted or enrolled somebody** cannot verify, release, approve or call them. Whoever verified them cannot approve or call them either.
+
+## Grievances (§9.2 KYB-7, ADR-0013)
+
+`notify-svc` files them from USSD and SMS (D40). The caller is whoever's payout number calls, found by the vault's blind index; a number that is nobody's, or more than one person's, files a grievance linked to nobody (D43). What they said is kept by the vault, as a `grievance` or, about staff, an `allegation`; here only its token. Each has a number, `G` and six letters or digits, which the caller is told.
+
+- **"Not received", "paid to someone else" and "someone took my money" hold their payouts when filed**, if they are approved or active (D42). They go `on_hold` for the reason `grievance`, and payouts already stop for anyone on hold. Other kinds hold only when whoever took the grievance decides so.
+- **Only resolving the grievance lifts its hold.** A general release is refused while one holds them (`grievance_open`). Once nothing else holds them, they are back where they were.
+- **Who sees what:** verifiers and risk analysts see every grievance but those about staff; integrity officers only those about staff, and nobody else does, admins included (D41). Auditors see that grievances exist, their kind and state, and of nobody whom they concern. Events never name whom an allegation concerns.
+- Whoever takes a grievance owns it: only they hold or resolve it.
 
 ## Sync with Uplifta Field (§9.3)
 
