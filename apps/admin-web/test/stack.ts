@@ -120,6 +120,7 @@ export async function startStack(at: {
       "vault-svc",
       "audit-svc",
       "rail-simulator",
+      "recon-svc",
     ],
     all: SERVICE_NAMES,
     keys: auth,

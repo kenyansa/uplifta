@@ -10,6 +10,8 @@ import { LedgerPage } from "./pages/ledger.tsx";
 import { NewBatchPage } from "./pages/new-batch.tsx";
 import { ProgrammePage } from "./pages/programme.tsx";
 import { ProgrammesPage } from "./pages/programmes.tsx";
+import { ReconCasePage } from "./pages/recon-case.tsx";
+import { ReconciliationPage } from "./pages/reconciliation.tsx";
 import { ReviewsPage } from "./pages/reviews.tsx";
 import { SignInPage } from "./pages/sign-in.tsx";
 import { StatementPage } from "./pages/statement.tsx";
@@ -183,6 +185,8 @@ const PAGES: readonly (readonly [string, PageLink["id"], ReactNode])[] = [
   ["pay/payments/:id", "batches", <TransferPage key="" />],
   ["pay/reviews", "reviews", <ReviewsPage key="" />],
   ["pay/stops", "stops", <StopsPage key="" />],
+  ["pay/reconciliation", "reconciliation", <ReconciliationPage key="" />],
+  ["pay/reconciliation/:id", "reconciliation", <ReconCasePage key="" />],
   ["trace/audit", "trail", <TrailPage key="" />],
   ["trace/ledger", "ledger", <LedgerPage key="" />],
   ["trace/ledger/accounts/:code", "ledger", <StatementPage key="" />],

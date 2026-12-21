@@ -367,6 +367,69 @@ async function send(token: string, path: string, change?: Sent) {
   }
 }
 
+export type ReconKind =
+  | "missing_on_rail"
+  | "missing_in_ledger"
+  | "amount_mismatch"
+  | "duplicate_on_rail"
+  | "status_mismatch";
+export type ReconStatus = "open" | "taken" | "resolved";
+export interface ReconAdjustment {
+  adjustment_id: string;
+  direction: "loss" | "gain";
+  amount: WireMoney;
+  reason: string;
+  proposed_by: string;
+  proposed_at: string;
+  status: "proposed" | "approved" | "rejected";
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_reason: string | null;
+  entry_id: string | null;
+}
+export interface ReconCase {
+  case_id: string;
+  kind: ReconKind;
+  rail: string;
+  day: string;
+  subject: string;
+  transfer_id: string | null;
+  reference: string | null;
+  rail_id: string | null;
+  amount: WireMoney;
+  expected: WireMoney | null;
+  detail: string;
+  status: ReconStatus;
+  owner: string | null;
+  due_at: string;
+  opened_at: string;
+  taken_at: string | null;
+  resolved_at: string | null;
+  resolution: "explained" | "adjusted" | null;
+  reason: string | null;
+  version: number;
+  adjustments: ReconAdjustment[];
+}
+export interface ReconReport {
+  since: string;
+  rails: { rail: string; days: number; items: number; matched: number }[];
+  open: {
+    age: "under_1_day" | "1_to_3_days" | "over_3_days";
+    kind: ReconKind;
+    count: number;
+    overdue: number;
+  }[];
+  at_risk: WireMoney[];
+}
+export interface DayMatch {
+  rail: string;
+  day: string;
+  items: number;
+  matched: number;
+  exceptions: number;
+  opened: number;
+}
+
 async function call<T>(path: string, change?: Sent): Promise<T> {
   const token = await accessToken();
   let response = await send(token, path, change);
@@ -434,6 +497,27 @@ export const api = {
     }),
   decide: (resolution: string, decision: "approve" | "reject", key: string) =>
     call<Resolution>(`/payout-resolutions/${part(resolution)}/${decision}`, { key, body: {} }),
+
+  reconCases: async (status: ReconStatus | "unresolved") =>
+    (await call<{ cases: ReconCase[] }>(at("/recon/cases", { status, limit: 200 }))).cases,
+  reconCase: (id: string) => call<ReconCase>(`/recon/cases/${part(id)}`),
+  reconReport: () => call<ReconReport>("/recon/report"),
+  takeCase: (id: string, version: number, key: string) =>
+    call<ReconCase>(`/recon/cases/${part(id)}/take`, { key, body: { version } }),
+  explainCase: (id: string, said: { reason: string; version: number }, key: string) =>
+    call<ReconCase>(`/recon/cases/${part(id)}/explain`, { key, body: said }),
+  proposeAdjustment: (
+    id: string,
+    said: { direction: "loss" | "gain"; amount: WireMoney; reason: string; version: number },
+    key: string,
+  ) => call<ReconCase>(`/recon/cases/${part(id)}/adjustments`, { key, body: said }),
+  decideAdjustment: (
+    id: string,
+    said: { decision: "approve" | "reject"; reason: string },
+    key: string,
+  ) => call<ReconCase>(`/recon/adjustments/${part(id)}/decisions`, { key, body: said }),
+  matchDay: (rail: string, day: string, key: string) =>
+    call<DayMatch>(`/recon/days/${part(rail)}/${part(day)}/match`, { key, body: {} }),
 
   stops: async () => (await call<{ stops: Stop[] }>("/payout-stops")).stops,
   stop: (what: { kind: StopKind; subject: string; reason: string }, key: string) =>

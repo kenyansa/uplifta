@@ -22,6 +22,7 @@ export interface PageLink {
     | "batches"
     | "reviews"
     | "stops"
+    | "reconciliation"
     | "trail"
     | "ledger"
     | "registry"
@@ -66,6 +67,7 @@ export const MODULES: readonly Module[] = [
       { id: "batches", path: "/pay/batches", roles: READ_PAYOUTS },
       { id: "reviews", path: "/pay/reviews", roles: READ_PAYOUTS },
       { id: "stops", path: "/pay/stops", roles: [...STOP_PAYOUTS, "auditor"] },
+      { id: "reconciliation", path: "/pay/reconciliation", roles: [...FINANCE, "auditor"] },
     ],
   },
   {

@@ -537,6 +537,79 @@ describe("a programme", () => {
   });
 });
 
+describe("reconciliation", () => {
+  it("finds a payment that is on no statement, which two people settle in the ledger", async () => {
+    // Two days ago, 10:00 in Nairobi: paid by our records and the ledger's,
+    // but the provider's statement for the day has no such line.
+    const day = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const paidAt = `${day}T07:00:00Z`;
+    const [transfer, attempt] = [newId(), newId()];
+    const recon = createPool({
+      url: stack.services.databaseOf("recon-svc"),
+      applicationName: "journey",
+    });
+    try {
+      await recon.query(
+        `INSERT INTO payments (transfer_id, batch_id, programme_id, country, rail, amount,
+                               currency, status, version, changed_at)
+         VALUES ($1, $2, $3, 'KE', 'mpesa-ke', 300000, 'KES', 'booked', 9, $4)`,
+        [transfer, newId(), newId(), paidAt],
+      );
+      await recon.query(
+        `INSERT INTO payment_attempts (attempt_id, transfer_id, number, reference, status,
+                                       rail_id, confirmed_at)
+         VALUES ($1, $2, 1, $3, 'confirmed', 'RJOURNEY01', $4)`,
+        [attempt, transfer, crypto.randomUUID(), paidAt],
+      );
+    } finally {
+      await recon.end();
+    }
+    const float = async () => {
+      const { body } = await ask("auditor", "GET", "/ledger/accounts/rail_float:mpesa-ke:KES");
+      const [balance] = body["balances"] as { amount_minor: string }[];
+      return BigInt(balance?.amount_minor ?? "0");
+    };
+    const before = await float();
+
+    const page = await enter("maker", "/pay/reconciliation");
+    await page.getByRole("heading", { name: "Reconciliation" }).waitFor();
+    await page.getByLabel("Provider").selectOption({ label: "M-Pesa Kenya" });
+    await page.getByLabel("Day", { exact: true }).fill(day);
+    await page.getByRole("button", { name: "Match", exact: true }).click();
+    await page.getByText("0 of 1 agree; 1 new case.").waitFor({ timeout: 30_000 });
+    const row = page.getByRole("row").filter({ hasText: "Missing on the provider's statement" });
+    await row.first().waitFor();
+    await checkAccess(page, "reconciliation");
+    await row.getByRole("link", { name: /^Case / }).click();
+
+    await page.getByRole("button", { name: "Take this case" }).click();
+    await page.getByText("Being settled").first().waitFor();
+    await page.getByLabel("Gain: the float holds more than the books say").check();
+    await page.getByLabel("Amount, in KES").fill("3000");
+    await page.getByLabel("Why?").fill("The provider never paid it, so its float still holds it.");
+    await page.getByRole("button", { name: "Propose", exact: true }).click();
+    // Nobody approves their own.
+    await page.getByText("You proposed this, so somebody else approves it.").waitFor();
+    await checkAccess(page, "reconciliation-case");
+    expect(await float()).toBe(before);
+
+    const other = await enter("approver", new URL(page.url()).pathname);
+    await other
+      .getByLabel("Why do you decide so?")
+      .fill("Their statement for the day has no such line.");
+    await other.getByRole("button", { name: "Approve", exact: true }).click();
+    await other.getByText(/^Adjusted in the ledger: /).waitFor();
+    await other.getByText("Settled", { exact: true }).first().waitFor();
+    expect(await float()).toBe(before + 300_000n);
+    // An auditor sees it all, and may change none of it.
+    const auditor = await enter("auditor", new URL(page.url()).pathname);
+    await auditor.getByText("Approved", { exact: true }).waitFor();
+    expect(await auditor.getByRole("button", { name: /Take|Propose|Approve|Settle/ }).count()).toBe(
+      0,
+    );
+  });
+});
+
 describe("each role", () => {
   const menu = async (page: Page) =>
     (await page.getByRole("navigation", { name: "Modules" }).getByRole("link").allInnerTexts()).map(
@@ -545,7 +618,14 @@ describe("each role", () => {
   it("sees the modules that are theirs", async () => {
     const all = async (user: UserName) => menu(await enter(user));
     const pay = ["Payout batches", "Needs a person", "Kill switches"];
-    expect(await all("maker")).toEqual(["Overview", "Programmes", ...pay, "Ledger", "Insights"]);
+    const finance = [...pay, "Reconciliation"];
+    expect(await all("maker")).toEqual([
+      "Overview",
+      "Programmes",
+      ...finance,
+      "Ledger",
+      "Insights",
+    ]);
     expect(await all("manager")).toEqual([
       "Overview",
       "Programmes",
@@ -566,7 +646,7 @@ describe("each role", () => {
       "Programmes",
       "Registry",
       "Verify",
-      ...pay,
+      ...finance,
       "Audit trail",
       "Ledger",
       "Insights",
