@@ -3,6 +3,8 @@ import type { Role } from "@uplifta/auth";
 import { createTestAuth, whoMayCall, type TestAuth } from "@uplifta/auth/testing";
 import {
   BeneficiaryEnrolledV1,
+  BeneficiaryEnrolledV2,
+  PhotoCheckedV1,
   PayoutNumberRegisteredV1,
   PayoutTransferChangedV2,
   createEvent,
@@ -49,7 +51,7 @@ afterAll(async () => {
 beforeEach(() =>
   pool.query(
     `TRUNCATE fraud_case_people, fraud_case_signals, fraud_cases, risk_thresholds, payments,
-       payout_numbers, enrollments, payout_holds, payout_screenings, outbox`,
+       payout_numbers, enrollments, photos, payout_holds, payout_screenings, outbox`,
   ),
 );
 
@@ -62,7 +64,11 @@ const morning = () => {
 };
 const envelope = { producer: "registry-svc" as const, trace_id: "a".repeat(32) };
 type Told = EventOf<
-  typeof BeneficiaryEnrolledV1 | typeof PayoutNumberRegisteredV1 | typeof PayoutTransferChangedV2
+  | typeof BeneficiaryEnrolledV1
+  | typeof BeneficiaryEnrolledV2
+  | typeof PhotoCheckedV1
+  | typeof PayoutNumberRegisteredV1
+  | typeof PayoutTransferChangedV2
 >;
 const tell = (event: Told) => withTransaction(pool, (client) => noteSignal(client, event));
 
@@ -73,11 +79,13 @@ interface Enrolled {
   samePoint?: string[];
   outside?: boolean;
   country?: "KE" | "MW";
+  /** When the phone says it was done. */
+  recorded?: Date;
 }
 async function enrolled(of: Enrolled): Promise<string> {
   const id = uuidV7();
   await tell(
-    createEvent(BeneficiaryEnrolledV1, {
+    createEvent(BeneficiaryEnrolledV2, {
       ...envelope,
       aggregate_id: id,
       aggregate_version: 1,
@@ -87,12 +95,31 @@ async function enrolled(of: Enrolled): Promise<string> {
         country: of.country ?? "KE",
         officer_id: of.officer ?? "officer-1",
         enrolled_at: (of.at ?? morning()).toISOString(),
+        recorded_at: of.recorded?.toISOString() ?? null,
         outside_area: of.outside ?? false,
         same_point: of.samePoint ?? [],
       },
     }),
   );
   return id;
+}
+/** The registry found the same photo of these. */
+async function photographed(id: string, programme: string, same: string[]): Promise<void> {
+  await tell(
+    createEvent(PhotoCheckedV1, {
+      ...envelope,
+      aggregate_id: id,
+      aggregate_version: 1,
+      payload: {
+        beneficiary_id: id,
+        programme_id: programme,
+        country: "KE",
+        officer_id: "officer-1",
+        checked_at: new Date().toISOString(),
+        same_photo: same,
+      },
+    }),
+  );
 }
 async function numbered(
   id: string,
@@ -249,7 +276,9 @@ describe("the signals of an officer", () => {
     id: `p${String(n)}`,
     country: "KE",
     enrolledAt: new Date(Date.UTC(2026, 11, 1 + n, 7)),
+    recordedAt: null,
     samePoint: [],
+    samePhoto: [],
     agentId: `a${String(n)}`,
     sharedWith: [],
     ...fields,
@@ -281,6 +310,15 @@ describe("the signals of an officer", () => {
     expect(many(10, (n) => ({ agentId: n < 8 ? "a" : "b" }))).toEqual([]);
     expect(many(4, (n) => (n === 1 ? { samePoint: ["p0"] } : {}))).toEqual([]);
     expect(many(4, (n) => (n === 2 ? { samePoint: ["p0", "p1"] } : {}))).toEqual(["same_point"]);
+    expect(many(4, (n) => (n === 3 ? { samePhoto: ["p0"] } : {}))).toEqual(["same_photo"]);
+  });
+
+  it("go by when the phone says it was done, not when it reached us", () => {
+    // Sent in the morning, done the night before; and the other way round.
+    const night = (n: number) => new Date(Date.UTC(2026, 11, 1 + n, 19));
+    const day = (n: number) => new Date(Date.UTC(2026, 11, 2 + n, 7));
+    expect(many(3, (n) => ({ enrolledAt: day(n), recordedAt: night(n) }))).toEqual(["odd_hours"]);
+    expect(many(3, (n) => ({ enrolledAt: night(n), recordedAt: day(n) }))).toEqual([]);
   });
 
   it("know the time there", () => {
@@ -342,6 +380,65 @@ describe("a fraud case", () => {
     const held = await screen(programme, [...planted, ...theirs]);
     expect(Object.keys(held).sort()).toEqual([...planted].sort());
     expect(held[planted[0] ?? ""]).toEqual(["fraud_case"]);
+  });
+
+  it("is opened for one photo used for two families, naming both", async () => {
+    const programme = uuidV7();
+    const first = await enrolled({ programme, officer: "photographer" });
+    await honest(programme, 3);
+    const second = await enrolled({ programme, officer: "photographer" });
+    await photographed(second, programme, [first]);
+    const [found, ...others] = await cases();
+    expect(others).toEqual([]);
+    expect(found).toMatchObject({
+      subject: { type: "officer", id: "photographer" },
+      signals: [{ signal: "same_photo", people: 2 }],
+    });
+    expect(found?.people.map((p) => p.beneficiary_id).sort()).toEqual([first, second].sort());
+  });
+
+  it("is opened for enrollments done at night that arrived by day", async () => {
+    const programme = uuidV7();
+    const night = new Date(morning().getTime() - 11 * HOUR);
+    for (let n = 0; n < LIMITS.oddHours; n++) {
+      await enrolled({ programme, officer: "night", recorded: night, samePoint: [] });
+    }
+    expect((await cases()).map((c) => c.signals.map((each) => each.signal))).toEqual([]);
+    // Only together with something else: odd hours alone are 30, under the threshold.
+    const ids: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      ids.push(
+        await enrolled({ programme, officer: "night", recorded: night, samePoint: [...ids] }),
+      );
+    }
+    const [found] = await cases();
+    expect(found?.signals.map((each) => each.signal).sort()).toEqual(["odd_hours", "same_point"]);
+  });
+
+  it("still takes in enrollments told the first way", async () => {
+    const programme = uuidV7();
+    const id = uuidV7();
+    await tell(
+      createEvent(BeneficiaryEnrolledV1, {
+        ...envelope,
+        aggregate_id: id,
+        aggregate_version: 1,
+        payload: {
+          beneficiary_id: id,
+          programme_id: programme,
+          country: "KE",
+          officer_id: "officer-1",
+          enrolled_at: morning().toISOString(),
+          outside_area: false,
+          same_point: [],
+        },
+      }),
+    );
+    const { rows } = await pool.query(
+      "SELECT recorded_at FROM enrollments WHERE beneficiary_id = $1",
+      [id],
+    );
+    expect(rows).toEqual([{ recorded_at: null }]);
   });
 
   it("does not stop the pay of the officer's other people", async () => {

@@ -22,7 +22,11 @@ export interface EnrolledPerson {
   id: string;
   country: PayoutCountry;
   enrolledAt: Date;
+  /** By the phone's clock set right. Null: not from a phone. */
+  recordedAt: Date | null;
   samePoint: readonly string[];
+  /** Others with the same photo. */
+  samePhoto: readonly string[];
   /** Null: no payout number yet. */
   agentId: string | null;
   sharedWith: readonly string[];
@@ -78,8 +82,21 @@ export function officerSignals(people: readonly EnrolledPerson[]): Signal[] {
     .filter((group) => group.length >= LIMITS.atOnePoint);
   if (atOnePoint.length > 0) add("same_point", 60, atOnePoint.flat());
 
-  const late = people.filter(({ enrolledAt, country }) => atOddHour(enrolledAt, country));
+  // When it was done, not when it reached us: that can be days later.
+  const late = people.filter(({ enrolledAt, recordedAt, country }) =>
+    atOddHour(recordedAt ?? enrolledAt, country),
+  );
   if (late.length >= LIMITS.oddHours) add("odd_hours", 30, []);
+
+  // One photo for two families: one of them is not who they are said to be.
+  const photographed = people.filter(({ samePhoto }) => samePhoto.length > 0);
+  if (photographed.length > 0) {
+    add(
+      "same_photo",
+      60,
+      photographed.flatMap(({ id, samePhoto }) => [id, ...samePhoto]),
+    );
+  }
 
   const sharing = people.filter(({ sharedWith }) => sharedWith.length > 0);
   if (sharing.length >= LIMITS.sharedNumbers) {

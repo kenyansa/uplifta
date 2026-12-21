@@ -4,6 +4,8 @@
 import { recordAudit } from "@uplifta/audit-client";
 import {
   BeneficiaryEnrolledV1,
+  BeneficiaryEnrolledV2,
+  PhotoCheckedV1,
   PayoutNumberRegisteredV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
@@ -30,6 +32,8 @@ import {
 /** What this is built from. Both topics hold more than is needed here. */
 export const riskEvents = createRegistry([
   BeneficiaryEnrolledV1,
+  BeneficiaryEnrolledV2,
+  PhotoCheckedV1,
   PayoutNumberRegisteredV1,
   BeneficiaryChangedV1,
   PayoutTransferChangedV1,
@@ -179,11 +183,13 @@ async function lookAtOfficer(client: Queryable, beneficiaryId: string): Promise<
   await lock(client, subject);
   const people = await client.query<EnrolledPerson>(
     `SELECT e.beneficiary_id AS id, e.country, e.enrolled_at AS "enrolledAt",
-            e.same_point AS "samePoint", n.agent_id AS "agentId",
+            e.recorded_at AS "recordedAt", e.same_point AS "samePoint",
+            coalesce(ph.same_photo, '{}') AS "samePhoto", n.agent_id AS "agentId",
             coalesce(n.shared_with, '{}') AS "sharedWith"
        FROM enrollments e LEFT JOIN LATERAL (
          SELECT agent_id, shared_with FROM payout_numbers
           WHERE beneficiary_id = e.beneficiary_id ORDER BY registered_at DESC LIMIT 1) n ON true
+       LEFT JOIN photos ph ON ph.beneficiary_id = e.beneficiary_id
       WHERE e.programme_id = $1 AND e.officer_id = $2 AND e.enrolled_at > $3
         AND e.enrolled_at > now() - make_interval(days => $4)`,
     [subject.programmeId, subject.id, await settledAt(client, subject), WINDOW_DAYS],
@@ -198,10 +204,14 @@ export async function noteSignal(client: Queryable, event: RiskEvent): Promise<v
   switch (event.type) {
     case "registry.beneficiary_enrolled": {
       const of = event.payload;
+      // Looked at again after a correction: what is noticed now counts.
       await client.query(
         `INSERT INTO enrollments (beneficiary_id, programme_id, country, officer_id, enrolled_at,
-                                  outside_area, same_point)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
+                                  outside_area, same_point, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (beneficiary_id) DO UPDATE
+           SET outside_area = EXCLUDED.outside_area, same_point = EXCLUDED.same_point,
+               recorded_at = coalesce(EXCLUDED.recorded_at, enrollments.recorded_at)`,
         [
           of.beneficiary_id,
           of.programme_id,
@@ -210,9 +220,29 @@ export async function noteSignal(client: Queryable, event: RiskEvent): Promise<v
           of.enrolled_at,
           of.outside_area,
           of.same_point,
+          "recorded_at" in of ? of.recorded_at : null,
         ],
       );
       return lookAtOfficer(client, of.beneficiary_id);
+    }
+    case "registry.photo_checked": {
+      const of = event.payload;
+      // Both ways: whoever was photographed first did not know yet.
+      for (const [who, same] of [
+        [of.beneficiary_id, of.same_photo],
+        ...of.same_photo.map((other) => [other, [of.beneficiary_id]] as const),
+      ] as const) {
+        await client.query(
+          `INSERT INTO photos (beneficiary_id, same_photo, checked_at) VALUES ($1, $2, $3)
+           ON CONFLICT (beneficiary_id) DO UPDATE
+             SET same_photo = ARRAY(SELECT DISTINCT unnest(photos.same_photo || EXCLUDED.same_photo)
+                                     ORDER BY 1),
+                 checked_at = greatest(photos.checked_at, EXCLUDED.checked_at)`,
+          [who, same, of.checked_at],
+        );
+        await lookAtOfficer(client, who);
+      }
+      return;
     }
     case "registry.payout_number_registered": {
       const of = event.payload;

@@ -58,14 +58,15 @@ Whoever a rule names is held back; the rest of the batch can be paid. If this se
 
 ## Fraud signals and cases
 
-`registry-svc` tells who enrolled whom, whom else at exactly that point, and what was noticed about a payout number. It sends ids, never a place, a name or a number.
+`registry-svc` tells who enrolled whom and when the phone says it was done, whom else at exactly that point or in the same photo, and what was noticed about a payout number. It sends ids, never a place, a name, a photo or a number.
 
 | About an officer, in 30 days | When                                                         | Counts |
 | ---------------------------- | ------------------------------------------------------------ | ------ |
 | `same_point`                 | 3 or more people at exactly one point                        | 60     |
+| `same_photo`                 | one of their people has the same photo as somebody else      | 60     |
 | `many_enrollments`           | more than 40 within 24 hours                                 | 40     |
 | `shared_numbers`             | 3 or more people whose payout number is also somebody else's | 40     |
-| `odd_hours`                  | 3 or more enrollments between 21:00 and 05:00 there          | 30     |
+| `odd_hours`                  | 3 or more enrollments done between 21:00 and 05:00 there     | 30     |
 | `one_agent`                  | 9 of 10 people or more, of at least 5, with one agent        | 30     |
 
 | About a payee    | When                                                  | Counts |
@@ -81,7 +82,8 @@ Whoever a rule names is held back; the rest of the batch can be paid. If this se
 - **Whoever was found to be fraud is never paid again,** and what they were paid counts as lost (`risk_fraud_loss_ratio` in Prometheus).
 - **Once cleared,** what was known by then does not open another case.
 - **The SIM swap is a mock.** The simulator tells it when a number is registered, not again before each payment.
-- **Not yet:** photos used twice come with their upload (PLAN 3.7). Enrollments are timed when they arrive here, so odd hours mean little until a device sends its own time with them (3.7).
+- **Odd hours go by the phone's clock**, set right by how far it was off when it sent the records, because records can arrive days later. An enrollment made without a phone is timed when it arrived.
+- **The same photo** is found by the vault, which never shows it (ADR-0010). Whoever was photographed first is told too, so both are in the case. Another photo of the same face is not found.
 
 ## What it knows
 
