@@ -5,7 +5,7 @@ import type { App } from "@uplifta/service";
 import { createTestDatabase } from "@uplifta/test-utils";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { buildApp } from "../src/app.ts";
-import { migrations } from "../src/server.ts";
+import { migrationSets } from "../src/server.ts";
 
 const auth = await createTestAuth();
 const authenticate = auth.authenticatorOf("recon-svc");
@@ -14,7 +14,7 @@ let app: App;
 
 beforeAll(async () => {
   const url = await createTestDatabase(inject("pgUrl"), "recon_svc");
-  await migrate({ url, sets: [migrations] });
+  await migrate({ url, sets: migrationSets });
   pool = createPool({ url, applicationName: "recon-svc-test" });
   const logger = createLogger({ service: "recon-svc", level: "silent" });
   app = buildApp({ version: "test", logger, pool, authenticate });
