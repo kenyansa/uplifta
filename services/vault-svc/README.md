@@ -35,10 +35,12 @@ Staff reach `POST /tokens/:token/detokenise` and `POST /files/:token/read` throu
 | `full_name`     |                            | `verifier`, `risk_analyst`, `field_officer` |
 | `date_of_birth` |                            | `verifier`, `risk_analyst`                  |
 | `gps`           |                            | `verifier`, `risk_analyst`, `field_officer` |
+| `grievance`     |                            | `verifier`, `risk_analyst`                  |
+| `allegation`    |                            | `integrity_officer`                         |
 
 `READERS` in `src/fields.ts` is the list. Staff can read only in countries they work in. Every read is on the audit trail before the value leaves (`vault.detokenised`), and if it cannot be, the value does not leave. Someone who asks for a field that is not theirs is audited too (`vault.detokenise_refused`).
 
-`registry-svc` reads nothing. To know whether an ID card or a phone is somebody's, it sends the name it was told, and gets only a score back (`vault.compared` on the audit trail). Names score by Jaro-Winkler, word by word and in any order (`src/names.ts`); everything else is the same or not.
+`registry-svc` reads nothing. To know whether an ID card or a phone is somebody's, it sends the name it was told, and gets only a score back (`vault.compared` on the audit trail). Names score by Jaro-Winkler, word by word and in any order (`src/names.ts`); everything else is the same or not. Somebody's own words in a grievance or an allegation (§9.2 KYB-7), up to 480 characters, are never compared or looked up: a score would let them be guessed. Only integrity officers read allegations, admins included (D41).
 
 ## How a value is stored
 

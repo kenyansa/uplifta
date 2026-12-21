@@ -11,8 +11,19 @@ export const KINDS = [
   "full_name",
   "date_of_birth",
   "gps",
+  /** What somebody said in a grievance (§9.2 KYB-7): it may name anyone. */
+  "grievance",
+  /** What somebody said of a member of staff: integrity officers alone read it (D41). */
+  "allegation",
 ] as const;
 export type Kind = (typeof KINDS)[number];
+
+/** Kinds that are somebody's own words, not a value: never compared or looked up. */
+export const TEXT_KINDS = ["grievance", "allegation"] as const;
+export const isTextKind = (kind: Kind): boolean => (TEXT_KINDS as readonly string[]).includes(kind);
+/** At most this long: a USSD screen, or three text messages. */
+export const TEXT_MAX = 480;
+const VALUE_MAX = 200;
 
 /** Kinds that can be looked up: the ones duplicates are found by (§9.2 KYB-5). */
 export const LOOKUP_KINDS = ["phone", "account", "national_id"] as const;
@@ -37,6 +48,8 @@ export const READERS: Readonly<Record<Kind, Readers>> = {
   full_name: { services: [], users: ["verifier", "risk_analyst", "field_officer"] },
   date_of_birth: { services: [], users: ["verifier", "risk_analyst"] },
   gps: { services: [], users: ["verifier", "risk_analyst", "field_officer"] },
+  grievance: { services: [], users: ["verifier", "risk_analyst"] },
+  allegation: { services: [], users: ["integrity_officer"] },
 };
 
 /** Mobile numbers: country code, then what follows it. */
@@ -89,6 +102,11 @@ const compact = (typed: string) => typed.replace(/[\s-]/g, "").toUpperCase();
  * Undefined if it is not such a value at all.
  */
 export function normalise(kind: Kind, typed: string, country: Country): string | undefined {
+  if (isTextKind(kind)) {
+    const text = typed.normalize("NFC").trim().replace(/\s+/g, " ");
+    return text !== "" && text.length <= TEXT_MAX && !/\p{Cc}/u.test(text) ? text : undefined;
+  }
+  if (typed.length > VALUE_MAX) return undefined;
   switch (kind) {
     case "phone":
       return phone(typed, country);
@@ -108,6 +126,9 @@ export function normalise(kind: Kind, typed: string, country: Country): string |
       return date(typed);
     case "gps":
       return gps(typed);
+    case "grievance":
+    case "allegation":
+      return undefined;
   }
 }
 

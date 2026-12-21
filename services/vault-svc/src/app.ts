@@ -3,7 +3,7 @@ import { uuidV7String } from "@uplifta/contracts";
 import type { Logger } from "@uplifta/logger";
 import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
-import { COUNTRIES, KINDS, LOOKUP_KINDS, READERS } from "./fields.ts";
+import { COUNTRIES, KINDS, LOOKUP_KINDS, READERS, TEXT_MAX } from "./fields.ts";
 import {
   FILE_KINDS,
   PART_BYTES,
@@ -37,7 +37,7 @@ const READ: Access = {
 const WRITE: Access = { services: ["registry-svc"] };
 
 const country = z.enum(COUNTRIES);
-const value = z.string().min(1).max(200);
+const value = z.string().min(1).max(TEXT_MAX);
 const TOKEN = new RegExp(`^tok_(?:${KINDS.join("|")})_[0-9a-f]{32}$`);
 const fileToken = z.string().regex(/^tok_file_[0-9a-f]{32}$/, "expected a file's token");
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;

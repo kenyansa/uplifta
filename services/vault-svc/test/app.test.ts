@@ -56,6 +56,8 @@ const PERSON: Record<Kind, string> = {
   full_name: "Wanjiku Quillfeather",
   date_of_birth: "1987-06-05",
   gps: "-1.286389,36.817223",
+  grievance: "My money did not come in March.  Wanjiku Quillfeather",
+  allegation: "The officer asked Wanjiku Quillfeather for 500 shillings",
 };
 const everything = KINDS.map((kind) => ({ kind, value: PERSON[kind] }));
 
@@ -185,6 +187,18 @@ describe("storing", () => {
     expect(text + lines.join("")).not.toContain("Quillfeather");
     expect((await pool.query("SELECT FROM tokens")).rowCount).toBe(0);
   });
+
+  it("keeps words up to three text messages long, and no value longer than 200", async () => {
+    const words = (n: number) => "a".repeat(n);
+    expect((await store({ values: [{ kind: "grievance", value: words(480) }] })).status).toBe(201);
+    for (const values of [
+      [{ kind: "grievance", value: words(481) }],
+      [{ kind: "allegation", value: "  " }],
+      [{ kind: "full_name", value: `Wanjiku ${words(200)}` }],
+    ]) {
+      expect((await store({ values })).status).toBe(400);
+    }
+  });
 });
 
 describe("looking up", () => {
@@ -234,7 +248,14 @@ describe("reading", () => {
       await pool.query("TRUNCATE outbox");
       const allowed: string[] = [];
       // All that get past the route; the others are tried below.
-      const callers = ["payout-svc", "notify-svc", "verifier", "risk_analyst", "field_officer"];
+      const callers = [
+        "payout-svc",
+        "notify-svc",
+        "verifier",
+        "risk_analyst",
+        "field_officer",
+        "integrity_officer",
+      ];
       for (const who of callers) {
         const { status, body: read } = await readAs(who as Role, token);
         if (status === 200) allowed.push(who);
@@ -244,7 +265,10 @@ describe("reading", () => {
       expect(allowed.sort()).toEqual([...services, ...users].sort());
       const ok = await audited("vault.detokenised");
       const refused = await audited("vault.detokenise_refused");
-      expect([ok.length, refused.length]).toEqual([allowed.length, 5 - allowed.length]);
+      expect([ok.length, refused.length]).toEqual([
+        allowed.length,
+        callers.length - allowed.length,
+      ]);
       for (const entry of [...ok, ...refused]) {
         expect(entry).toMatchObject({ target: { id: token }, reason });
       }
@@ -258,6 +282,21 @@ describe("reading", () => {
     expect(readable("notify-svc")).toEqual(["phone"]);
     const services = new Set(KINDS.flatMap((kind) => READERS[kind].services));
     expect([...services].sort()).toEqual(["notify-svc", "payout-svc"]);
+  });
+
+  it("of what was said of staff is for integrity officers alone, admins included (D41)", async () => {
+    expect(READERS.allegation).toEqual({ services: [], users: ["integrity_officer"] });
+    const token = await tokenOf("allegation");
+    expect((await readAs("integrity_officer", token)).body.value).toBe(PERSON.allegation);
+    for (const who of ["verifier", "risk_analyst", "field_officer"] as const) {
+      expect((await readAs(who, token)).status).toBe(403);
+    }
+    const grievance = await tokenOf("grievance");
+    expect((await readAs("integrity_officer", grievance)).status).toBe(403);
+    // Spaces are tidied; the words are kept as they were said.
+    expect((await readAs("verifier", grievance)).body.value).toBe(
+      "My money did not come in March. Wanjiku Quillfeather",
+    );
   });
 
   it("is refused at the door to everyone else", async () => {
@@ -359,8 +398,9 @@ describe("Vault's key", () => {
       headers: { "x-vault-token": rootToken },
       body: JSON.stringify({ min_decryption_version: version }),
     });
-    for (const { token } of body.tokens) {
-      expect((await readAs("risk_analyst", token)).status).toBe(200);
+    for (const { kind, token } of body.tokens) {
+      const [reader = "risk_analyst"] = READERS[kind].users;
+      expect((await readAs(reader, token)).status).toBe(200);
     }
     expect((await rewrapKeys({ pool, keys })).count).toBe(0);
     // The index's key stays, or duplicates would no longer be found.
@@ -425,6 +465,14 @@ describe("comparing", () => {
     for (const secret of [PERSON.full_name, "QUILLFEATHER", "Grace"]) {
       expect(lines.join("") + JSON.stringify(rows)).not.toContain(secret);
     }
+  });
+
+  it("never scores somebody's words, which would let them be guessed", async () => {
+    const words = await tokenOf("grievance");
+    const { status, body } = await post(`/tokens/${words}/compare`, await asRegistry(), {
+      value: PERSON.grievance,
+    });
+    expect([status, body.code]).toEqual([400, "not_comparable"]);
   });
 
   it("is for the registry alone", async () => {

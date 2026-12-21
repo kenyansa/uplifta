@@ -8,6 +8,7 @@ import {
   READERS,
   isLookupKind,
   lookupInput,
+  isTextKind,
   normalise,
   type Country,
   type Kind,
@@ -197,6 +198,8 @@ export async function compare(
   const [row] = rows;
   if (row === undefined) throw new HttpProblem(404, "not_found");
   const { kind, country } = row;
+  // A score would let someone guess somebody's words.
+  if (isTextKind(kind)) throw new HttpProblem(400, "not_comparable", "Words are not compared.");
   const written = clean(kind, value, country, "value");
   const key = await keys.unwrap(row.wrapped_key);
   const ours = open(row.sealed, key, bond(token, country));
