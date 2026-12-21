@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4007"
+    ],
+    "labels": {
+      "job": "recon-svc"
+    }
+  }
+]
