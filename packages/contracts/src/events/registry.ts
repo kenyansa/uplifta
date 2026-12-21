@@ -52,6 +52,50 @@ export const BeneficiaryEnrolledV1 = defineEvent({
   }),
 });
 
+/**
+ * Somebody was enrolled. Since V2 also when it was, by the phone's clock
+ * (§9.3): it may have come days later.
+ */
+export const BeneficiaryEnrolledV2 = defineEvent({
+  type: "registry.beneficiary_enrolled",
+  version: 2,
+  topic: "registry.beneficiary.events",
+  payload: z.strictObject({
+    beneficiary_id: uuidV7String,
+    programme_id: uuidV7String,
+    country: payoutCountry,
+    /** The user id of whoever enrolled them. */
+    officer_id: z.string().min(1).max(200),
+    /** When it reached us. */
+    enrolled_at: z.iso.datetime(),
+    /**
+     * When it was done, by the phone's clock, set right by how far that clock
+     * was off when it sent it. Null: not from a phone.
+     */
+    recorded_at: z.iso.datetime().nullable(),
+    outside_area: z.boolean(),
+    /** Others whom the same officer enrolled at exactly this point. Not where that is. */
+    same_point: z.array(uuidV7String).max(500),
+  }),
+});
+
+/** A photo of somebody arrived, and whom else the same photo is of (§9.4). Not the photo. */
+export const PhotoCheckedV1 = defineEvent({
+  type: "registry.photo_checked",
+  version: 1,
+  topic: "registry.beneficiary.events",
+  payload: z.strictObject({
+    beneficiary_id: uuidV7String,
+    programme_id: uuidV7String,
+    country: payoutCountry,
+    /** Whoever took it. */
+    officer_id: z.string().min(1).max(200),
+    checked_at: z.iso.datetime(),
+    /** Others with the same photo, of any programme in the country. */
+    same_photo: z.array(uuidV7String).max(500),
+  }),
+});
+
 /** Somebody has a payout number, and what was noticed about it (§9.4). Not the number. */
 export const PayoutNumberRegisteredV1 = defineEvent({
   type: "registry.payout_number_registered",
