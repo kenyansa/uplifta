@@ -256,7 +256,11 @@ export function uniqueTopic(prefix = "test"): string {
   return `${prefix}.${randomBytes(4).toString("hex")}`;
 }
 
-/** Creates topics (idempotent: existing ones are left alone). */
+/**
+ * Creates topics (idempotent: existing ones are left alone). Suites that start
+ * at once may create the same topic between our listing and our asking: the
+ * broker then refuses ours, which is fine once every topic is there.
+ */
 export async function createTopics(
   brokers: string[],
   topics: string[],
@@ -264,10 +268,18 @@ export async function createTopics(
 ): Promise<void> {
   const { Admin } = await import("@platformatic/kafka");
   const admin = new Admin({ clientId: "test-utils", bootstrapBrokers: brokers });
-  try {
+  const missing = async () => {
     const existing = new Set(await admin.listTopics());
-    const missing = topics.filter((t) => !existing.has(t));
-    if (missing.length > 0) await admin.createTopics({ topics: missing, partitions, replicas: 1 });
+    return topics.filter((t) => !existing.has(t));
+  };
+  try {
+    const wanted = await missing();
+    if (wanted.length === 0) return;
+    try {
+      await admin.createTopics({ topics: wanted, partitions, replicas: 1 });
+    } catch (error) {
+      if ((await missing()).length > 0) throw error;
+    }
   } finally {
     await admin.close();
   }
