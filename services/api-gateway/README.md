@@ -9,21 +9,22 @@ npm test -- --project api-gateway     # needs Docker
 curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/api/audit/verify
 ```
 
-| Path                                                                            | Goes to          |
-| ------------------------------------------------------------------------------- | ---------------- |
-| `GET /api/ledger/accounts`, `/accounts/:code`, `.../statement`, `/entries/:id`  | `ledger-svc`     |
-| `GET /api/ledger/fx-rates/latest`, `/fx-rates/:rate_id`                         | `ledger-svc`     |
-| `/api/donations...`, `/api/monthly-gifts...`, `POST /api/webhooks/paypal`       | `donation-svc`   |
-| `GET /api/giving-options`, `/api/refund-requests...`                            | `donation-svc`   |
-| `POST /api/sign-in/links`, `/api/sign-in/session...`                            | `signin-svc`     |
-| `GET /api/risk/decisions`, `/api/risk/blocks...`                                | `risk-svc`       |
-| `/api/programmes...`, `GET /api/cycles/:id`                                     | `registry-svc`   |
-| `/api/payout-batches...`, `/api/payout-stops...`                                | `payout-svc`     |
-| `/api/payout-reviews`, `/api/payout-transfers...`, `/api/payout-resolutions...` | `payout-svc`     |
-| `POST /api/rail-callbacks/mpesa-ke/...`, only from Safaricom's sandbox          | `payout-svc`     |
-| `/api/rail-simulator/settings...`                                               | `rail-simulator` |
-| `GET /api/audit/verify`, `/api/audit/events`                                    | `audit-svc`      |
-| `/health`, `/ready`, `/metrics`                                                 | itself           |
+| Path                                                                             | Goes to          |
+| -------------------------------------------------------------------------------- | ---------------- |
+| `GET /api/ledger/accounts`, `/accounts/:code`, `.../statement`, `/entries/:id`   | `ledger-svc`     |
+| `GET /api/ledger/fx-rates/latest`, `/fx-rates/:rate_id`                          | `ledger-svc`     |
+| `/api/donations...`, `/api/monthly-gifts...`, `POST /api/webhooks/paypal`        | `donation-svc`   |
+| `GET /api/giving-options`, `/api/refund-requests...`                             | `donation-svc`   |
+| `POST /api/sign-in/links`, `/api/sign-in/session...`                             | `signin-svc`     |
+| `GET /api/risk/decisions`, `/api/risk/blocks...`                                 | `risk-svc`       |
+| `/api/programmes...`, `GET /api/cycles/:id`                                      | `registry-svc`   |
+| `/api/payout-batches...`, `/api/payout-stops...`                                 | `payout-svc`     |
+| `/api/payout-reviews`, `/api/payout-transfers...`, `/api/payout-resolutions...`  | `payout-svc`     |
+| `POST /api/rail-callbacks/mpesa-ke/...`, only from Safaricom's sandbox           | `payout-svc`     |
+| `/api/rail-simulator/settings...`                                                | `rail-simulator` |
+| `/api/recon/cases...`, `/api/recon/adjustments...`, `/api/recon/report`, `/days` | `recon-svc`      |
+| `GET /api/audit/verify`, `/api/audit/events`                                     | `audit-svc`      |
+| `/health`, `/ready`, `/metrics`                                                  | itself           |
 
 A path that is not in `src/routes.ts` does not exist for the outside. Do not route `/metrics` and `/ready` to the internet.
 

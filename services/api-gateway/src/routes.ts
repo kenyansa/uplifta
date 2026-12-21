@@ -43,6 +43,7 @@ export interface ProxyRoute {
 
 /** Keep under the idempotency lock (LOCK_MS in app.ts). */
 export const DEFAULT_TIMEOUT_MS = 10_000;
+const RECON_MATCH_TIMEOUT_MS = 45_000;
 
 /** A card gateway is asked more than once behind these. */
 const PAYMENT_TIMEOUT_MS = 45_000;
@@ -292,6 +293,56 @@ export const ROUTES: readonly ProxyRoute[] = [
     path: "/api/risk/fraud-loss",
     service: "risk-svc",
     upstream: "/fraud-loss",
+  },
+  {
+    method: "GET",
+    path: "/api/recon/cases",
+    service: "recon-svc",
+    upstream: "/cases",
+  },
+  {
+    method: "GET",
+    path: "/api/recon/cases/:id",
+    service: "recon-svc",
+    upstream: "/cases/:id",
+  },
+  {
+    method: "POST",
+    path: "/api/recon/cases/:id/take",
+    service: "recon-svc",
+    upstream: "/cases/:id/take",
+  },
+  {
+    method: "POST",
+    path: "/api/recon/cases/:id/explain",
+    service: "recon-svc",
+    upstream: "/cases/:id/explain",
+  },
+  {
+    method: "POST",
+    path: "/api/recon/cases/:id/adjustments",
+    service: "recon-svc",
+    upstream: "/cases/:id/adjustments",
+  },
+  {
+    method: "POST",
+    path: "/api/recon/adjustments/:id/decisions",
+    service: "recon-svc",
+    upstream: "/adjustments/:id/decisions",
+  },
+  {
+    method: "GET",
+    path: "/api/recon/report",
+    service: "recon-svc",
+    upstream: "/report",
+  },
+  // Reads a day's statement from the simulator or payout-svc, then matches it.
+  {
+    method: "POST",
+    path: "/api/recon/days/:rail/:day/match",
+    service: "recon-svc",
+    upstream: "/days/:rail/:day/match",
+    timeoutMs: RECON_MATCH_TIMEOUT_MS,
   },
   {
     method: "POST",
