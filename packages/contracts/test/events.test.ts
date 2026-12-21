@@ -9,6 +9,7 @@ import {
   DonationRefundedV1,
   DonationSucceededV2,
   DonationSucceededV3,
+  GrievanceChangedV1,
   LedgerEntryPostedV1,
   PayoutTransferChangedV3,
   createEvent,
@@ -151,6 +152,7 @@ describe("the event registry", () => {
       ["payout.transfer_changed", 1, "payout.transfer.events"],
       ["payout.transfer_changed", 2, "payout.transfer.events"],
       ["payout.transfer_changed", 3, "payout.transfer.events"],
+      ["grievance.changed", 1, "grievance.events"],
     ]);
   });
 
@@ -367,5 +369,32 @@ describe("a payment's change, version 3", () => {
         createEvent(PayoutTransferChangedV3, withPayload(transfer, { attempts })),
       ).toThrow(ContractError);
     }
+  });
+});
+
+describe("grievance.changed v1", () => {
+  const grievance = {
+    grievance_id: uuidV7(),
+    kind: "not_received",
+    channel: "ussd",
+    country: "KE",
+    status: "open",
+    beneficiary_id: uuidV7(),
+    holding: true,
+  } as const;
+  const parse = (payload: object) => GrievanceChangedV1.schema.shape.payload.safeParse(payload);
+
+  it("names the beneficiary of a grievance about a payment, and whether it holds them", () => {
+    expect(parse(grievance).success).toBe(true);
+    expect(parse({ ...grievance, beneficiary_id: null, holding: false }).success).toBe(true);
+  });
+
+  it("never names whom an allegation against staff concerns, nor carries what was said", () => {
+    expect(parse({ ...grievance, kind: "staff_misconduct" }).success).toBe(false);
+    expect(parse({ ...grievance, kind: "staff_misconduct", beneficiary_id: null }).success).toBe(
+      true,
+    );
+    expect(parse({ ...grievance, description: "They took my money" }).success).toBe(false);
+    expect(parse({ ...grievance, phone: "+254700000000" }).success).toBe(false);
   });
 });
