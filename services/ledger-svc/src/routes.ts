@@ -152,7 +152,8 @@ const READ_BOOKS: Access = {
 const EXPLORE: Access = { users: ["finance_maker", "finance_approver", "auditor"] };
 const READ_RATES: Access = {
   users: ["finance_maker", "finance_approver", "auditor"],
-  services: ["payout-svc"],
+  // recon-svc: an adjustment of a float in a currency the reserve does not hold (D37).
+  services: ["payout-svc", "recon-svc"],
 };
 
 /** 201 for a new entry, 200 when the posting had been booked before. */
