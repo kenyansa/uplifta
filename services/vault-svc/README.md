@@ -8,16 +8,20 @@ npm test -- --project vault-svc     # needs Docker: a real Vault and Postgres
 npm run infra:rotate-key            # a new version of the master key
 ```
 
-| Path                             | Who                          | What                                                                   |
-| -------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `POST /tokens`                   | `registry-svc`               | stores up to 20 values of one person, gives a token for each           |
-| `POST /tokens/lookup`            | `registry-svc`               | the tokens of an equal phone, account or ID number                     |
-| `POST /tokens/:token/compare`    | `registry-svc`               | how alike a value is to the stored one, from 0 to 100                  |
-| `POST /tokens/:token/equal`      | `registry-svc`               | the other tokens of the same phone, account or ID number               |
-| `POST /places/same`              | `registry-svc`               | which of these places are exactly the same point                       |
-| `POST /people/similar`           | `registry-svc`               | who may be the same person as somebody stored here, by token and score |
-| `POST /tokens/:token/detokenise` | per field, always a `reason` | the value                                                              |
-| `/health`, `/ready`, `/metrics`  | anyone inside                | `/ready` fails while Postgres or Vault cannot be used                  |
+| Path                               | Who                                             | What                                                                      |
+| ---------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
+| `POST /tokens`                     | `registry-svc`                                  | stores up to 20 values of one person, gives a token for each              |
+| `POST /tokens/lookup`              | `registry-svc`                                  | the tokens of an equal phone, account or ID number                        |
+| `POST /tokens/:token/compare`      | `registry-svc`                                  | how alike a value is to the stored one, from 0 to 100                     |
+| `POST /tokens/:token/equal`        | `registry-svc`                                  | the other tokens of the same phone, account or ID number                  |
+| `POST /places/same`                | `registry-svc`                                  | which of these places are exactly the same point                          |
+| `POST /people/similar`             | `registry-svc`                                  | who may be the same person as somebody stored here, by token and score    |
+| `POST /tokens/:token/detokenise`   | per field, always a `reason`                    | the value                                                                 |
+| `POST /files`, `GET /files/:token` | `registry-svc`                                  | announces a file by its size and SHA-256, or says which parts are missing |
+| `PUT /files/:token/parts/:n`       | `registry-svc`                                  | one part of 256 KB, as base64; the last one completes the file            |
+| `POST /files/:token/read`          | `registry-svc`, records only, always a `reason` | the file                                                                  |
+| `POST /photos/same`                | `registry-svc`                                  | which other photos of the country are this one, by token                  |
+| `/health`, `/ready`, `/metrics`    | anyone inside                                   | `/ready` fails while Postgres or Vault cannot be used                     |
 
 None of it can be reached through the gateway yet. A route for staff must not let the gateway store the answer, as it does for repeated requests.
 
@@ -67,10 +71,26 @@ Half of the duplicates live elsewhere. The ones missed have two letters wrong, o
 
 The same value gets a new token each time: `lookup` finds the others. `request_id` is the caller's own id: asked again with the same values, `POST /tokens` gives the same tokens; with other values, 422.
 
+## Files
+
+Why it is like this: [ADR-0010](../../docs/adr/0010-files-are-kept-by-the-vault.md).
+
+| Kind               | Types                                   | At most | Read by        |
+| ------------------ | --------------------------------------- | ------- | -------------- |
+| `photo`            | JPEG                                    | 2 MB    | nobody yet     |
+| `consent_evidence` | PNG, JPEG, WebM, Ogg or MP4 sound       | 5 MB    | nobody yet     |
+| `record`           | JSON: a record from a phone, as it came | 64 KB   | `registry-svc` |
+
+1. A file is announced first, with its kind, size and SHA-256. The same `request_id` again gives the same token and says which parts are still missing, so a phone can carry on where it was cut off.
+2. Each part of 256 KB is encrypted on its own with the file's data key, bound to the token, the country and its number. That key is wrapped by Vault, like a value's.
+3. When the last part comes, the parts are put together in memory and compared with the hash. If they differ, all parts are thrown away (`file_does_not_match`), because which one was wrong cannot be told.
+4. **A photo** is decoded then, at most 4 megapixels and 64 MB of memory, and gets a 64-bit difference hash (`src/photos.ts`). It stays here. `POST /photos/same` gives the tokens of photos in the same country that differ by 8 bits or fewer: the same photo, made smaller or saved again. Different photos differ by 20 and more. It is limited like comparisons, and audited (`vault.photos_compared`). It does not find another photo of the same face.
+5. Only complete files can be read or compared. Each read is on the audit trail before the file leaves (`vault.file_read`), as is a refusal.
+
 ## Keys
 
-Vault makes a new version of the master key every 90 days, or at once with `npm run infra:rotate-key`. At its start and every night, `vault-svc` has Vault re-wrap each data key with the newest version (`rewrapKeys`). The data itself is not touched. After that an administrator can raise `min_decryption_version` in Vault to retire the old version. The blind index's key is never rotated, because all hashes would change.
+Vault makes a new version of the master key every 90 days, or at once with `npm run infra:rotate-key`. At its start and every night, `vault-svc` has Vault re-wrap each data key with the newest version (`rewrapKeys`, `rewrapFileKeys`). The data itself is not touched. After that an administrator can raise `min_decryption_version` in Vault to retire the old version. The blind index's key is never rotated, because all hashes would change.
 
 `vault-svc` may use these keys, but not read, change or rotate them (`infra/vault/vault-svc.hcl`). It renews its token every night; unused for 32 days, the token ends, and `npm run infra:up` makes another.
 
-The code: `src/fields.ts` the kinds, how they are written and who may read them; `src/tokens.ts` storing, finding, reading, re-wrapping; `src/envelope.ts` the encryption; `src/keys.ts` the calls to Vault; `src/alike.ts` when two people are alike, `src/similar.ts` finding them, `src/guard.ts` the limit. `scripts/lib/vault.ts` sets Vault up.
+The code: `src/fields.ts` the kinds, how they are written and who may read them; `src/tokens.ts` storing, finding, reading, re-wrapping; `src/envelope.ts` the encryption; `src/keys.ts` the calls to Vault; `src/alike.ts` when two people are alike, `src/similar.ts` finding them, `src/guard.ts` the limit, `src/files.ts` files and `src/photos.ts` their hash. `scripts/lib/vault.ts` sets Vault up.

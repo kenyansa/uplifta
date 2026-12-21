@@ -4,6 +4,16 @@ import type { Logger } from "@uplifta/logger";
 import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import { COUNTRIES, KINDS, LOOKUP_KINDS, READERS } from "./fields.ts";
+import {
+  FILE_KINDS,
+  PART_BYTES,
+  fileStatus,
+  putPart,
+  readFile,
+  samePhotos,
+  startFile,
+  type FileStatus,
+} from "./files.ts";
 import { perMinute } from "./guard.ts";
 import { KeysUnavailable } from "./keys.ts";
 import { findEqual, findSamePlace, findSimilar } from "./similar.ts";
@@ -29,6 +39,24 @@ const WRITE: Access = { services: ["registry-svc"] };
 const country = z.enum(COUNTRIES);
 const value = z.string().min(1).max(200);
 const TOKEN = new RegExp(`^tok_(?:${KINDS.join("|")})_[0-9a-f]{32}$`);
+const fileToken = z.string().regex(/^tok_file_[0-9a-f]{32}$/, "expected a file's token");
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const fileView = z.object({
+  token: z.string(),
+  kind: z.enum(FILE_KINDS),
+  size: z.number().int(),
+  parts: z.number().int(),
+  missing: z.array(z.number().int()),
+  complete: z.boolean(),
+});
+const showFile = ({ token, kind, size, parts, missing, complete }: FileStatus) => ({
+  token,
+  kind,
+  size,
+  parts,
+  missing,
+  complete,
+});
 
 async function withKeys<T>(work: Promise<T>): Promise<T> {
   try {
@@ -211,6 +239,114 @@ export function buildApp(dependencies: Dependencies): App {
         detokenise(vault, principalOf(request), token, request.body.reason),
       );
       return reply.header("cache-control", "no-store").send(read);
+    },
+  );
+
+  // A file is announced, then sent in parts of PART_BYTES (ADR-0010).
+  app.post(
+    "/files",
+    {
+      config: { access: WRITE },
+      schema: {
+        body: z.strictObject({
+          request_id: uuidV7String,
+          country,
+          kind: z.enum(FILE_KINDS),
+          content_type: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/),
+          size: z.number().int().min(1),
+          sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        }),
+        response: { 200: fileView, 201: fileView },
+      },
+    },
+    async (request, reply) => {
+      const { body } = request;
+      const started = await withKeys(
+        startFile(vault, principalOf(request).id, {
+          requestId: body.request_id,
+          country: body.country,
+          kind: body.kind,
+          contentType: body.content_type,
+          size: body.size,
+          sha256: body.sha256,
+        }),
+      );
+      return reply.code(started.created ? 201 : 200).send(showFile(started));
+    },
+  );
+
+  app.get(
+    "/files/:token",
+    {
+      config: { access: WRITE },
+      schema: { params: z.object({ token: fileToken }), response: { 200: fileView } },
+    },
+    async (request) =>
+      showFile(await fileStatus(vault, principalOf(request).id, request.params.token)),
+  );
+
+  app.put(
+    "/files/:token/parts/:n",
+    {
+      config: { access: WRITE },
+      // A part, as base64, and the rest of the body.
+      bodyLimit: Math.ceil((PART_BYTES * 4) / 3) + 1024,
+      schema: {
+        params: z.object({ token: fileToken, n: z.coerce.number().int().min(0).max(1000) }),
+        body: z.strictObject({ data: z.string().min(4).regex(BASE64, "expected base64") }),
+        response: { 200: fileView },
+      },
+    },
+    async (request) => {
+      const { token, n } = request.params;
+      const bytes = Buffer.from(request.body.data, "base64");
+      return showFile(await withKeys(putPart(vault, principalOf(request).id, token, n, bytes)));
+    },
+  );
+
+  app.post(
+    "/files/:token/read",
+    {
+      config: { access: { services: ["registry-svc"] } },
+      schema: {
+        params: z.object({ token: fileToken }),
+        body: z.strictObject({ reason: z.string().trim().min(5).max(500) }),
+        response: {
+          200: z.object({
+            kind: z.enum(FILE_KINDS),
+            content_type: z.string(),
+            data: z.string(),
+          }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const read = await withKeys(
+        readFile(vault, principalOf(request), request.params.token, request.body.reason),
+      );
+      return reply.header("cache-control", "no-store").send({
+        kind: read.kind,
+        content_type: read.contentType,
+        data: read.bytes.toString("base64"),
+      });
+    },
+  );
+
+  // Which photos of the country are this one again (§9.4). Tokens only.
+  app.post(
+    "/photos/same",
+    {
+      config: { access: WRITE },
+      schema: {
+        body: z.strictObject({ photo_token: fileToken }),
+        response: { 200: z.object({ tokens: z.array(z.string()) }) },
+      },
+    },
+    async (request) => {
+      mayAsk();
+      return {
+        tokens: await samePhotos(vault, principalOf(request).id, request.body.photo_token),
+      };
     },
   );
 

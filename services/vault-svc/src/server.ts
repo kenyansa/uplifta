@@ -7,6 +7,7 @@ import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { vaultKeys, type Keys } from "./keys.ts";
 import { indexPeople } from "./similar.ts";
+import { rewrapFileKeys } from "./files.ts";
 import { rewrapKeys } from "./tokens.ts";
 
 export const migrationSets: readonly MigrationSet[] = [
@@ -62,6 +63,9 @@ export async function start(telemetry: Telemetry): Promise<void> {
             await keys.renewToken();
             const done = await rewrapKeys({ pool, keys });
             if (done.count > 0) logger.info(done, "data keys wrapped with Vault's newest key");
+            const files = await rewrapFileKeys({ pool, keys });
+            if (files > 0)
+              logger.info({ count: files }, "files' keys wrapped with Vault's newest key");
             const indexed = await indexPeople({ pool, keys });
             if (indexed > 0) logger.info({ count: indexed }, "people added to the index");
             return;
