@@ -56,7 +56,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
     // Only to read statements with: no rail is called.
     parsers: simulatedRails({
       baseUrl: "http://127.0.0.1:1",
-      secret: "recon-svc reads statements only",
+      secret: "recon-svc only reads statements and never calls a rail",
       callbackBaseUrl: "http://127.0.0.1:1",
     }),
     sandboxes: sandboxesFrom(setting("PAYOUT_SANDBOXES", "")),
