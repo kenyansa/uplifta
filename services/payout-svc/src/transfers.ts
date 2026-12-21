@@ -12,7 +12,7 @@ import {
 } from "@uplifta/contracts";
 import { withTransaction, type Pool, type PoolClient, type Queryable } from "@uplifta/db";
 import { eventTraceId, type Logger } from "@uplifta/logger";
-import { equals, money, type CurrencyCode, type Money } from "@uplifta/money";
+import { equals, money, toMinorString, type CurrencyCode, type Money } from "@uplifta/money";
 import { enqueueAll, prepare, type OutboxRow } from "@uplifta/outbox";
 import type { Failed, Paid, Pending } from "@uplifta/rails";
 import { PRODUCER, type Actor } from "./batches.ts";
@@ -400,6 +400,15 @@ export const hearFromRail = (
     const { transfer, attempt } = locked;
     const about = { transfer_id: transfer.id, attempt_id: attempt.id };
 
+    if (news.state === "paid") {
+      // As its statement would have it, whatever we make of it (D39).
+      const amount = news.amount ?? transfer.amount;
+      await client.query(
+        `INSERT INTO rail_reports (rail, rail_id, reference, amount, currency)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+        [attempt.rail, news.railId, by.reference, toMinorString(amount), amount.currency],
+      );
+    }
     if (attempt.status === "confirmed") {
       if (news.state === "failed" || (news.state === "paid" && news.railId !== attempt.railId)) {
         logger.error({ ...about, state: news.state }, "a rail contradicts a confirmed payment");

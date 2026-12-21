@@ -16,6 +16,7 @@ import {
   type Rail,
 } from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
+import { money, type CurrencyCode } from "@uplifta/money";
 import type { Logger } from "@uplifta/logger";
 import { CallbackRefused, RailUnclear, type PayoutRail } from "@uplifta/rails";
 import {
@@ -680,6 +681,44 @@ export function buildApp(dependencies: Dependencies): App {
       const lifted = await liftStop(pool, stop.id, request.body.reason, caller.id);
       wake();
       return showStop(lifted);
+    },
+  );
+
+  // A day of a rail's statement, as the rail would write it, from what it told
+  // us (D39): reconciliation's statement of a sandbox that gives none.
+  app.get(
+    "/statements/:rail/:day",
+    {
+      config: { access: { services: ["recon-svc"] } },
+      schema: {
+        params: z.object({ rail: railName, day: z.iso.date() }),
+        response: { 200: z.string() },
+      },
+    },
+    async (request, reply) => {
+      const { rail, day } = request.params;
+      const adapter = rails.get(rail);
+      if (adapter === undefined) throw new HttpProblem(404, "not_found");
+      const [from, to] = adapter.statementDay(day);
+      const { rows } = await pool.query<{
+        rail_id: string;
+        reference: string;
+        amount: bigint;
+        currency: CurrencyCode;
+        reported_at: Date;
+      }>(
+        `SELECT rail_id, reference, amount, currency, reported_at FROM rail_reports
+          WHERE rail = $1 AND reported_at >= $2 AND reported_at < $3
+          ORDER BY reported_at, rail_id`,
+        [rail, from, to],
+      );
+      const lines = rows.map((row) => ({
+        railId: row.rail_id,
+        reference: row.reference,
+        amount: money(row.amount, row.currency),
+        at: row.reported_at,
+      }));
+      return reply.type("text/csv; charset=utf-8").send(adapter.writeStatement(lines));
     },
   );
 

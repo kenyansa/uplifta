@@ -162,7 +162,7 @@ export async function startCopy(): Promise<CommandQueue> {
 }
 beforeEach(async () => {
   await pool.query(
-    "TRUNCATE transfer_resolutions, payout_stops, transfer_attempts, transfers, batch_approvals, payout_batches, outbox",
+    "TRUNCATE rail_reports, transfer_resolutions, payout_stops, transfer_attempts, transfers, batch_approvals, payout_batches, outbox",
   );
   const connection = await connect(broker.url);
   const channel = await connection.createChannel();
