@@ -432,10 +432,11 @@ describe("the sweeper", () => {
         },
       };
       const via = when === "queued" ? holding : queue;
+      // Before any round: the worker may send the new attempt as soon as one publishes it.
+      mpesa.answer = () => ({ state: "pending" });
       await round(via);
       await settles({ funds_reserved: 1 });
       await round(via);
-      mpesa.answer = () => ({ state: "pending" });
       if (when === "sent") {
         await settles({ accepted_by_rail: 1 });
       } else {
