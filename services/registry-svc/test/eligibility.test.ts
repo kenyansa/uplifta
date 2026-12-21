@@ -175,6 +175,19 @@ describe("deciding", () => {
     });
   });
 
+  it("does not stop for somebody whose place is not known: they are not in the area", async () => {
+    const at = await programme();
+    const [lost, found] = [await verified(at), await verified(at)];
+    // As with people brought over from elsewhere, who were never enrolled on a phone.
+    await h.pool.query("UPDATE beneficiaries SET enrolled_cell = NULL WHERE id = $1", [lost]);
+    expect(await decide(at)).toMatchObject({ http: 200, eligible: 1, not_eligible: 1 });
+    expect(await statusOf(found)).toBe("eligible");
+    expect((await why(lost))[0]?.rules.at(-1)).toMatchObject({
+      rule: "in_target_area",
+      outcome: "failed",
+    });
+  });
+
   it("in an emergency takes everybody in the area, or everybody if none is drawn", async () => {
     for (const at of [
       await h.programme({ template: "emergency" }),

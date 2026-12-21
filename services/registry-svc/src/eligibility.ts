@@ -113,7 +113,11 @@ export function evaluate(
 }
 
 async function factsAbout(db: Queryable, person: Beneficiary): Promise<Facts> {
-  const { rows } = await db.query<{ cell: string; late: boolean | null; members: number | null }>(
+  const { rows } = await db.query<{
+    cell: string | null;
+    late: boolean | null;
+    members: number | null;
+  }>(
     `SELECT b.enrolled_cell AS cell, h.after_announcement AS late, h.members
        FROM beneficiaries b LEFT JOIN households h ON h.id = b.household_id WHERE b.id = $1`,
     [person.id],
@@ -126,7 +130,11 @@ async function factsAbout(db: Queryable, person: Beneficiary): Promise<Facts> {
   return {
     in_census: person.householdId !== null,
     counted_before_announcement: row.late === false,
-    in_target_area: everywhere || (await areaAround(db, person.programmeId, row.cell)) !== null,
+    // Where nobody knows they live, they are not known to live in the area: a
+    // person looks, and the others are decided all the same.
+    in_target_area:
+      everywhere ||
+      (row.cell !== null && (await areaAround(db, person.programmeId, row.cell)) !== null),
     household_members: row.members,
   };
 }
