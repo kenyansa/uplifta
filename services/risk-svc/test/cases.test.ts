@@ -1,4 +1,5 @@
 // Fraud signals, cases and the fraud-loss rate (spec §9.4).
+import { randomUUID } from "node:crypto";
 import type { Role } from "@uplifta/auth";
 import { createTestAuth, whoMayCall, type TestAuth } from "@uplifta/auth/testing";
 import {
@@ -6,7 +7,7 @@ import {
   BeneficiaryEnrolledV2,
   PhotoCheckedV1,
   PayoutNumberRegisteredV1,
-  PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   createEvent,
   uuidV7,
   type EventOf,
@@ -68,7 +69,7 @@ type Told = EventOf<
   | typeof BeneficiaryEnrolledV2
   | typeof PhotoCheckedV1
   | typeof PayoutNumberRegisteredV1
-  | typeof PayoutTransferChangedV2
+  | typeof PayoutTransferChangedV3
 >;
 const tell = (event: Told) => withTransaction(pool, (client) => noteSignal(client, event));
 
@@ -152,7 +153,7 @@ async function paid(
   status: "booked" | "confirmed" = "booked",
 ): Promise<void> {
   const transfer = uuidV7();
-  const event = createEvent(PayoutTransferChangedV2, {
+  const event = createEvent(PayoutTransferChangedV3, {
     producer: "payout-svc",
     trace_id: "a".repeat(32),
     aggregate_id: transfer,
@@ -168,6 +169,15 @@ async function paid(
       amount: money(minor, "KES"),
       status,
       reason: null,
+      attempts: [
+        {
+          attempt_id: uuidV7(),
+          number: 1,
+          reference: randomUUID(),
+          status: "confirmed",
+          rail_id: "AT1",
+        },
+      ],
     },
   });
   await tell(event);

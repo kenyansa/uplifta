@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import {
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   createEvent,
   uuidV7,
 } from "@uplifta/contracts";
@@ -70,7 +71,23 @@ beforeEach(async () => {
 });
 
 type Status = "accepted_by_rail" | "confirmed" | "failed" | "booked";
+/** As payout-svc sends it now, with its attempts (§8.5). */
 function moved(status: Status, id = uuidV7(), amount: Money = KES) {
+  const { producer, trace_id, aggregate_id, aggregate_version, payload } = movedV2(
+    status,
+    id,
+    amount,
+  );
+  const attempt = { attempt_id: uuidV7(), number: 1, reference: crypto.randomUUID() };
+  return createEvent(PayoutTransferChangedV3, {
+    producer,
+    trace_id,
+    aggregate_id,
+    aggregate_version,
+    payload: { ...payload, attempts: [{ ...attempt, status: "confirmed", rail_id: "SBX1" }] },
+  });
+}
+function movedV2(status: Status, id = uuidV7(), amount: Money = KES) {
   return createEvent(PayoutTransferChangedV2, {
     producer: "payout-svc",
     trace_id: "0".repeat(31) + "1",
@@ -161,9 +178,14 @@ describe("a message", () => {
     }
   });
 
+  it("is noted as well from news sent before payments had their attempts", async () => {
+    await note(movedV2("confirmed"));
+    expect(await all()).toHaveLength(1);
+  });
+
   it("is not sent for a payment that failed, nor for old news", async () => {
     await note(moved("failed"));
-    const { payload, ...event } = moved("confirmed");
+    const { payload, ...event } = movedV2("confirmed");
     await note(
       createEvent(PayoutTransferChangedV1, {
         producer: "payout-svc",

@@ -2,6 +2,7 @@
 import {
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   createRegistry,
   donationEvents,
   type EventOf,
@@ -16,6 +17,7 @@ export const notifyEvents = createRegistry([
   ...donationEvents.definitions,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
 ]);
 type Heard = EventOf<(typeof notifyEvents)["definitions"][number]>;
 
@@ -23,5 +25,5 @@ type Heard = EventOf<(typeof notifyEvents)["definitions"][number]>;
 export async function noteMessage(client: PoolClient, event: Heard): Promise<void> {
   if (event.type !== "payout.transfer_changed") return noteEmail(client, event);
   // Version 1 is from before there were messages. Those payments are long past.
-  if (event.version === 2) await noteSms(client, event);
+  if (event.version !== 1) await noteSms(client, event);
 }

@@ -9,6 +9,7 @@ import {
   PayoutNumberRegisteredV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   BeneficiaryChangedV1,
   createRegistry,
   uuidV7,
@@ -38,6 +39,7 @@ export const riskEvents = createRegistry([
   BeneficiaryChangedV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
 ]);
 type RiskEvent = EventOf<(typeof riskEvents)["definitions"][number]>;
 

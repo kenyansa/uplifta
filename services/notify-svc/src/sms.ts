@@ -1,7 +1,12 @@
 // Tells beneficiaries that their money has arrived (EGR-6), in their language.
 // An event only notes that a message is due. The phone number is asked for
 // when it is sent, and is never stored or logged here (§5.5).
-import { uuidV7, type EventOf, type PayoutTransferChangedV2 } from "@uplifta/contracts";
+import {
+  uuidV7,
+  type EventOf,
+  type PayoutTransferChangedV2,
+  type PayoutTransferChangedV3,
+} from "@uplifta/contracts";
 import type { Pool, PoolClient } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { money, type CurrencyCode } from "@uplifta/money";
@@ -33,7 +38,7 @@ export interface People {
 /** As soon as the rail says that it arrived, not when it is in our books. */
 export async function noteSms(
   client: PoolClient,
-  { payload }: EventOf<typeof PayoutTransferChangedV2>,
+  { payload }: EventOf<typeof PayoutTransferChangedV2 | typeof PayoutTransferChangedV3>,
 ): Promise<void> {
   if (payload.status !== "confirmed") return;
   await client.query(
