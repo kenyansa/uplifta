@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** Phase 3's check, then 4.1 (0.10 still waits for Airtel)
+**Next step:** 4.1, under way (0.10 still waits for Airtel)
 
 ---
 
@@ -401,3 +401,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-18 | 3.6 | `field-app`: census, enrollment, consent and photos without a network, encrypted on the phone behind a PIN, in English and Swahili. |
 | 2026-12-21 | 3.7 | Two-way sync: phones sign what they send, a cut sync resumes without loss or duplicates, conflicting corrections and revoked phones' records are held for people, and files are kept by the vault. |
 | 2026-12-21 | 3.8 | Admin's Registry and Verify: search by a whole ID or phone, reveals with a reason through routes that keep nothing, verification, call-backs, held records, duplicates side by side and fraud cases; programmes' areas as H3 cells, rules and templates. |
+| 2026-12-21 | Milestone | Phase 3 is done: a household enrolled on a phone without a network syncs, is looked for among the others, is verified, called, found eligible and approved, each by somebody else, and is paid in a batch (`apps/admin-web/test/journey.test.ts`). The full `npm test` had three failures on a busy machine (Kafka not reachable once, a button not there within 30 s, a sync told to try again later); the first two passed when run again, and the third test now syncs again, as a phone does. |
