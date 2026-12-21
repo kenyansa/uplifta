@@ -5,9 +5,11 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type axeCore from "axe-core";
 import { createPool } from "@uplifta/db";
+import { gridDisk, latLngToCell } from "h3-js";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { DEMO } from "../../../services/registry-svc/seed/people.ts";
+import { newId } from "../src/ids.ts";
 import { USERS, startStack, type Stack, type UserName } from "./stack.ts";
 
 type Axe = typeof axeCore;
@@ -499,6 +501,35 @@ describe("know your beneficiary", () => {
     await list(risk, "Call them back", "Nobody to call");
     expect(await risk.getByText("Nobody is waiting for you").count()).toBe(0);
     await checkAccess(risk, "verify-risk");
+  });
+});
+
+describe("a programme", () => {
+  it("shows its areas as cells and its rules, which its manager changes with a reason", async () => {
+    const programme = DEMO[0]?.programme.id ?? "";
+    const cells = gridDisk(latLngToCell(0.0617, 34.2422, 7), 2);
+    const area = await ask("manager", "POST", `/programmes/${programme}/areas`, {
+      area_id: newId(),
+      name: "Siaya town",
+      cells,
+    });
+    expect([200, 201]).toContain(area.status);
+
+    const page = await enter("manager", `/programmes/${programme}`);
+    await page.getByRole("img", { name: /^The target areas: .*Siaya town/ }).waitFor();
+    await page.getByText(`${String(cells.length)} cells`).waitFor();
+    await page.getByText("In use: version 1").waitFor();
+    await checkAccess(page, "programme-areas");
+    await page.getByLabel("Counted before the programme was announced").uncheck();
+    await page.getByLabel("Why do the rules change?").fill("Late arrivals are as poor as the rest");
+    await page.getByRole("button", { name: "Save the rules" }).click();
+    await page.getByText("In use: version 2").waitFor();
+    await page.getByText("Earlier versions").waitFor();
+
+    // Finance sees the programme, not its people's rules or areas.
+    const maker = await enter("maker", `/programmes/${programme}`);
+    await maker.getByRole("table", { name: "Payment cycles" }).waitFor();
+    expect(await maker.getByRole("heading", { name: "Target areas" }).count()).toBe(0);
   });
 });
 

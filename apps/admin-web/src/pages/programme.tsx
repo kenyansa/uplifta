@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, DataTable, EmptyState, buttonClass } from "@uplifta/ui";
 import { Link, useParams } from "react-router";
 import { api } from "../api.ts";
-import { FINANCE, hasRole } from "../modules.ts";
+import { AreaMap } from "../area-map.tsx";
+import { FINANCE, READ_REGISTRY, hasRole } from "../modules.ts";
 import { Amount, Facts, Page, Show } from "../parts.tsx";
+import { Rules } from "../rules.tsx";
 import { useSession } from "../session.tsx";
 import { COUNTRY_NAMES, count, day, text, words as plain } from "../text.ts";
 
@@ -23,6 +25,12 @@ export function ProgrammePage() {
   const cycles = useQuery({ queryKey: ["cycles", id], queryFn: () => api.cycles(id) });
   const seesBooks = hasRole(staff, [...FINANCE, "auditor"]);
   const makes = hasRole(staff, ["finance_maker"]);
+  const readsRegistry = hasRole(staff, READ_REGISTRY);
+  const areas = useQuery({
+    queryKey: ["areas", id],
+    queryFn: () => api.areas(id),
+    enabled: readsRegistry,
+  });
   return (
     <Page title={programme.data?.name ?? words.name}>
       <Show query={programme}>
@@ -35,6 +43,7 @@ export function ProgrammePage() {
                   rows={[
                     [words.country, COUNTRY_NAMES[found.country]],
                     [words.currency, found.currency],
+                    [text.rules.template, text.rules.templates[found.template] ?? found.template],
                     [words.state, found.ready ? words.ready : words.notReady],
                     [words.since, day(found.created_at.slice(0, 10))],
                     ...(seesBooks && found.ready
@@ -63,6 +72,15 @@ export function ProgrammePage() {
           );
         }}
       </Show>
+      {readsRegistry && (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <Card title={text.areas.title}>
+            <p className="mb-4 text-sm text-forest/80">{text.areas.lead}</p>
+            <Show query={areas}>{(found) => <AreaMap areas={found} />}</Show>
+          </Card>
+          <Rules programme={id} manages={hasRole(staff, ["programme_manager"])} />
+        </div>
+      )}
       <Show query={cycles}>
         {(found) => (
           <DataTable
