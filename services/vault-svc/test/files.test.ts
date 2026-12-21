@@ -1,6 +1,6 @@
 // Files sent in parts, against a real Vault and Postgres (ADR-0010).
 import { createHash } from "node:crypto";
-import type { ServiceName } from "@uplifta/auth";
+import type { Role, ServiceName } from "@uplifta/auth";
 import { createTestAuth, type TestAuth } from "@uplifta/auth/testing";
 import { uuidV7 } from "@uplifta/contracts";
 import { createPool, migrate, type Pool } from "@uplifta/db";
@@ -242,5 +242,51 @@ describe("keys", () => {
     expect(rows[0]?.key_version).toBe(version);
     const read = await call("POST", `/files/${token}/read`, { reason: "After the rotation" });
     expect(Buffer.from(read.body.data ?? "", "base64").equals(record)).toBe(true);
+  });
+});
+
+describe("a photo or consent evidence", () => {
+  const asStaff = async (role: Role, token: string, countries = ["KE"]) => {
+    const response = await app.inject({
+      method: "POST",
+      url: `/files/${token}/read`,
+      headers: {
+        authorization: `Bearer ${await auth.userContext(
+          { id: `${role}-1`, roles: [role], countries, programmes: ["*"] },
+          "vault-svc",
+        )}`,
+      },
+      payload: { reason: "Two families with one photo" },
+    });
+    return { status: response.statusCode, body: response.json<FileView>(), response };
+  };
+
+  it("is shown to verifiers and risk analysts where they work, with a reason, on the trail", async () => {
+    const photo = picture(5);
+    const token = await send(photo);
+    for (const role of ["verifier", "risk_analyst"] as const) {
+      const { status, body, response } = await asStaff(role, token);
+      expect(status).toBe(200);
+      expect(Buffer.from(body.data ?? "", "base64").equals(photo)).toBe(true);
+      expect(response.headers["cache-control"]).toBe("no-store");
+    }
+    const reads = await audited("vault.file_read");
+    expect(reads.map(({ reason }) => reason)).toEqual([
+      "Two families with one photo",
+      "Two families with one photo",
+    ]);
+  });
+
+  it("is shown to nobody else, nor out of their country, and each try is audited", async () => {
+    const token = await send(picture(6));
+    for (const role of ["field_officer", "programme_manager", "auditor", "admin"] as const) {
+      expect((await asStaff(role, token)).status, role).toBe(403);
+    }
+    expect((await asStaff("verifier", token, ["MW"])).status).toBe(403);
+    expect(await audited("vault.file_read_refused")).toHaveLength(1);
+    // A held record is for the registry alone.
+    const record = Buffer.from(JSON.stringify({ kind: "household" }));
+    const kept = await send(record, { kind: "record", content_type: "application/json" });
+    expect((await asStaff("verifier", kept)).status).toBe(403);
   });
 });

@@ -21,16 +21,18 @@ export type FileKind = (typeof FILE_KINDS)[number];
 interface KindRules {
   types: readonly string[];
   maxBytes: number;
-  /** Nobody outside reads photos or evidence yet: staff will, with PLAN 3.8. */
+  /** Who may read one back, always with a reason, and staff only where they work. */
   readers: Access;
 }
+/** Those who judge whether somebody is who they say, and whether they agreed (D33). */
+const JUDGES: Access = { users: ["verifier", "risk_analyst"] };
 export const FILE_RULES: Readonly<Record<FileKind, KindRules>> = {
   // Phones make them JPEGs of at most 1,280 pixels: 100 to 300 KB.
-  photo: { types: ["image/jpeg"], maxBytes: 2 * 1024 * 1024, readers: { services: [] } },
+  photo: { types: ["image/jpeg"], maxBytes: 2 * 1024 * 1024, readers: JUDGES },
   consent_evidence: {
     types: ["image/png", "image/jpeg", "audio/webm", "audio/ogg", "audio/mp4"],
     maxBytes: 5 * 1024 * 1024,
-    readers: { services: [] },
+    readers: JUDGES,
   },
   // To apply one that a person released, and to give officers their own on another phone.
   record: {

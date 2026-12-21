@@ -8,22 +8,22 @@ npm test -- --project vault-svc     # needs Docker: a real Vault and Postgres
 npm run infra:rotate-key            # a new version of the master key
 ```
 
-| Path                               | Who                                             | What                                                                      |
-| ---------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
-| `POST /tokens`                     | `registry-svc`                                  | stores up to 20 values of one person, gives a token for each              |
-| `POST /tokens/lookup`              | `registry-svc`                                  | the tokens of an equal phone, account or ID number                        |
-| `POST /tokens/:token/compare`      | `registry-svc`                                  | how alike a value is to the stored one, from 0 to 100                     |
-| `POST /tokens/:token/equal`        | `registry-svc`                                  | the other tokens of the same phone, account or ID number                  |
-| `POST /places/same`                | `registry-svc`                                  | which of these places are exactly the same point                          |
-| `POST /people/similar`             | `registry-svc`                                  | who may be the same person as somebody stored here, by token and score    |
-| `POST /tokens/:token/detokenise`   | per field, always a `reason`                    | the value                                                                 |
-| `POST /files`, `GET /files/:token` | `registry-svc`                                  | announces a file by its size and SHA-256, or says which parts are missing |
-| `PUT /files/:token/parts/:n`       | `registry-svc`                                  | one part of 256 KB, as base64; the last one completes the file            |
-| `POST /files/:token/read`          | `registry-svc`, records only, always a `reason` | the file                                                                  |
-| `POST /photos/same`                | `registry-svc`                                  | which other photos of the country are this one, by token                  |
-| `/health`, `/ready`, `/metrics`    | anyone inside                                   | `/ready` fails while Postgres or Vault cannot be used                     |
+| Path                               | Who                                                                                                       | What                                                                      |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `POST /tokens`                     | `registry-svc`                                                                                            | stores up to 20 values of one person, gives a token for each              |
+| `POST /tokens/lookup`              | `registry-svc`                                                                                            | the tokens of an equal phone, account or ID number                        |
+| `POST /tokens/:token/compare`      | `registry-svc`                                                                                            | how alike a value is to the stored one, from 0 to 100                     |
+| `POST /tokens/:token/equal`        | `registry-svc`                                                                                            | the other tokens of the same phone, account or ID number                  |
+| `POST /places/same`                | `registry-svc`                                                                                            | which of these places are exactly the same point                          |
+| `POST /people/similar`             | `registry-svc`                                                                                            | who may be the same person as somebody stored here, by token and score    |
+| `POST /tokens/:token/detokenise`   | per field, always a `reason`                                                                              | the value                                                                 |
+| `POST /files`, `GET /files/:token` | `registry-svc`                                                                                            | announces a file by its size and SHA-256, or says which parts are missing |
+| `PUT /files/:token/parts/:n`       | `registry-svc`                                                                                            | one part of 256 KB, as base64; the last one completes the file            |
+| `POST /files/:token/read`          | `registry-svc` records; `verifier`, `risk_analyst` photos and evidence where they work; always a `reason` | the file                                                                  |
+| `POST /photos/same`                | `registry-svc`                                                                                            | which other photos of the country are this one, by token                  |
+| `/health`, `/ready`, `/metrics`    | anyone inside                                                                                             | `/ready` fails while Postgres or Vault cannot be used                     |
 
-None of it can be reached through the gateway yet. A route for staff must not let the gateway store the answer, as it does for repeated requests.
+Staff reach `POST /tokens/:token/detokenise` and `POST /files/:token/read` through the gateway, on routes that keep nothing of the request or the answer (ADR-0011). Everything else is for services.
 
 ## Who may read what
 

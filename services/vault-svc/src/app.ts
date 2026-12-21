@@ -307,7 +307,8 @@ export function buildApp(dependencies: Dependencies): App {
   app.post(
     "/files/:token/read",
     {
-      config: { access: { services: ["registry-svc"] } },
+      // Which kind whoever it is may read, `FILE_RULES` says.
+      config: { access: { services: ["registry-svc"], users: ["verifier", "risk_analyst"] } },
       schema: {
         params: z.object({ token: fileToken }),
         body: z.strictObject({ reason: z.string().trim().min(5).max(500) }),
