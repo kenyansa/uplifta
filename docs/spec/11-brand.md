@@ -53,5 +53,5 @@ Logo variants in use: **Primary** (`uplifta-logo-full.svg`) and **Symbol** (`upl
 
 - Accessible (WCAG 2.1 AA); mobile-first for Connect and Field; i18n-ready (English and Swahili first; Chichewa and Setswana strings stubbed).
 - Field app: < 300 KB JS gzipped initial load; works on low-end Android.
-- PII masked by default in Admin; "reveal" requires a reason and is audited.
+- PII masked by default in Admin; "reveal" requires a reason and is audited. The value comes straight from `vault-svc`, and the gateway keeps no copy (D33, ADR-0011).
 - Shared component library in `packages/ui` (buttons, inputs, money display, status badges, data table).

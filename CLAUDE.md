@@ -65,6 +65,9 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D30 | 2026-12-18 | **Duplicates are found by place and, across the country, by keyed lookups that only `vault-svc` can make** (§9.2 KYB-5, ADR-0009). This replaces `pg_trgm`, which would need readable names. The registry gets candidates and scores; people decide, and nobody is merged. |
 | D31 | 2026-12-21 | **Photos, consent evidence and held records are kept by `vault-svc`**, encrypted in its own Postgres (ADR-0010). Photos are compared there, by a hash that never leaves it. |
 | D32 | 2026-12-21 | **Officers may correct their own records on the phone.** Each change names the revision it was made from; one made from an older revision becomes a review task, and neither is lost. |
+| D33 | 2026-12-21 | **Staff reveal personal data, and view photos and consent evidence, through gateway routes to `vault-svc` that keep nothing**: no Idempotency-Key, no stored request or answer (ADR-0011). Files: verifiers and risk analysts, with a reason, where they work. |
+| D34 | 2026-12-21 | **Registry search is by filters and an exact national ID or phone**, matched by the vault's blind index. Names are never searched and appear only on reveal. |
+| D35 | 2026-12-21 | **Target areas are drawn as their H3 cells, without a basemap**: no tiles, nothing sent outside. A map layer (e.g. Google Maps) may come later, as a decision of its own. |
 
 ---
 

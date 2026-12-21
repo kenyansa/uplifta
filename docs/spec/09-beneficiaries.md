@@ -24,6 +24,7 @@ CENSUSED ─▶ ENROLLED ─▶ VERIFIED ─▶ ELIGIBLE ─▶ APPROVED ─▶ 
   - Candidates: whoever is enrolled in the same or a neighbouring **H3 cell** (res ~9), and whoever in the country shares a keyed lookup of name sounds and birth date, made and kept by `vault-svc` alone.
   - A scoring function for decisions: high → auto-flag; middle → human review. A person always decides, and nobody is ever merged.
   - One phone or one agent linked to unusually many beneficiaries → flag.
+- **Search** (Registry module): by programme, status, officer and area, or by an exact national ID or phone through the vault's blind index. Never by name (D34).
 - **KYB-6 Eligibility:** versioned, data-driven rules per programme (e.g. "in census", "in target area", or universal-in-village). Decisions store which rules passed and the rule-set version.
 - **KYB-7 Grievances:** beneficiaries raise issues by USSD, SMS or hotline (Africa's Talking sandbox). A grievance can freeze payouts pending review. Allegations against staff go to a restricted queue.
 
