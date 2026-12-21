@@ -16,7 +16,9 @@ import { migrationSets } from "../src/server.ts";
 import { noisy, picture, smaller } from "./pictures.ts";
 
 const { url: address, rootToken, serviceToken } = inject("vault");
-const keys = vaultKeys({ address, token: serviceToken });
+// Under CI's load the container can take longer than a service waits (3 s);
+// these tests are about files, not about a slow Vault.
+const keys = vaultKeys({ address, token: serviceToken, timeoutMs: 15_000 });
 const lines: string[] = [];
 let auth: TestAuth;
 let pool: Pool;
@@ -112,7 +114,8 @@ describe("a file in parts", () => {
     expect((await part(body.token, photo, last)).body.missing).not.toContain(last);
     await part(body.token, photo, last);
     for (let n = 0; n < last; n++) {
-      const { body: now } = await part(body.token, photo, n);
+      const { status: answered, body: now } = await part(body.token, photo, n);
+      expect(answered, JSON.stringify(now)).toBe(200);
       expect(now.complete).toBe(n === last - 1);
     }
     const { rows } = await pool.query<{ sealed: Buffer }>("SELECT sealed FROM file_parts");
