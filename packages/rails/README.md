@@ -10,11 +10,13 @@ One interface, `PayoutRail`, for every way to pay a beneficiary (spec §8.4), an
 | `mpesa-tz`                                     | `src/vodacom.ts` | at once; no callbacks         | none                       |
 | `mpamba-mw`, `orange-bw`, `bank-ke`, `bank-bw` | `src/simple.ts`  | a callback; questions at once | lookup                     |
 
-`simulatedRails()` connects all of them to `services/rail-simulator`. `darajaSandbox()` connects M-Pesa in Kenya to Safaricom's sandbox instead, and `mtnSandbox()` MTN in Uganda to MTN's. Any other address is refused; step 4.2 adds the hosts it needs. Airtel's and Vodacom's shapes and codes are from memory of their documentation: that step must check them.
+`simulatedRails()` connects all of them to `services/rail-simulator`. `darajaSandbox()` connects M-Pesa in Kenya to Safaricom's sandbox instead, `mtnSandbox()` MTN in Uganda to MTN's, and `vodacomSandbox()` M-Pesa in Tanzania to Vodacom's. Any other address is refused. Airtel's shapes and codes are still from memory of its documentation: we have no keys for its sandbox yet, so its rails are the simulator until we do.
 
 **In Safaricom's sandbox every payment goes to its test number**, whoever it is for, because any other number may belong to somebody. So the account name it reports is always "John Doe". What the sandbox was seen to do is in `docs/sandboxes.md`, and `test/daraja-sandbox.test.ts` uses its own words.
 
 **In MTN's sandbox** payments go to a number that is nobody's, or to one of MTN's test numbers if the beneficiary's number stands for it (`mtnTestPhone`). It knows only euros, so one euro stands for one shilling. It gets no callback address and is asked instead (`callbackWithinS` is null). Its words are in `test/mtn-sandbox.test.ts`.
+
+**In Vodacom's sandbox** every payment goes to its test number `000000000001`, and is paid while we wait. Our references go to it without their dashes. Its status query answers every question "Invalid Use Case", so a payment whose answer was lost there goes to manual review. Its words are in `test/vodacom-sandbox.test.ts`.
 
 **`account` says who we are to a rail.** "Not found" is only worth something from the account that sent the payment: a new API user, or the simulator, has never heard of it. Whoever keeps attempts must save the account and ask from no other.
 
@@ -45,4 +47,5 @@ npx vitest run packages/rails              # answers the simulator never gives
 npx vitest run services/rail-simulator     # every rail against the simulator (needs Docker)
 npm run test:daraja-payouts                # M-Pesa in Safaricom's real sandbox (needs its keys in .env, and Docker)
 npm run test:mtn-payouts                   # MTN's real sandbox (needs its key in .env, and npm run mtn:user)
+npm run test:vodacom-payouts               # Vodacom's real sandbox (needs its keys in .env)
 ```

@@ -26,6 +26,12 @@ export {
 } from "./daraja-sandbox.ts";
 export { MTN_TEST_PHONE, mtnSandbox, mtnTestPhone, type MtnSandboxOptions } from "./mtn-sandbox.ts";
 export {
+  VODACOM_TEST_NUMBER,
+  VODACOM_TEST_SHORTCODE,
+  vodacomSandbox,
+  type VodacomSandboxOptions,
+} from "./vodacom-sandbox.ts";
+export {
   simulatedAirtelCallback,
   simulatedRail,
   simulatedRails,

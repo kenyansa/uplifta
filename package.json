@@ -36,6 +36,7 @@
     "test:watch": "vitest",
     "new:service": "node scripts/new-service.ts",
     "test:mtn-payouts": "vitest run --root packages/rails --config vitest.sandbox.config.ts mtn",
+    "test:vodacom-payouts": "vitest run --root packages/rails --config vitest.sandbox.config.ts vodacom",
     "test:sms": "vitest run --root services/notify-svc --config vitest.sandbox.config.ts",
     "mtn:user": "node scripts/mtn-user.ts",
     "sandbox:check": "node scripts/sandboxes.ts",

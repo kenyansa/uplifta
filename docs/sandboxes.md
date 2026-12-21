@@ -24,7 +24,7 @@ The check only calls sandboxes, refuses any Africa's Talking username but `sandb
 | MTN MoMo         | Uganda payouts                          | step 2.8       | None; confirm the email within 24 hours              |
 | Africa's Talking | SMS and USSD                            | steps 2.9, 4.3 | None                                                 |
 | Airtel Africa    | Kenya, Uganda, Tanzania, Malawi payouts | step 4.2       | Sources disagree: none, or a few weeks (unconfirmed) |
-| Vodacom M-Pesa   | Tanzania payouts                        | step 4.2       | About a day (unconfirmed)                            |
+| Vodacom M-Pesa   | Tanzania payouts                        | step 4.2       | About a day                                          |
 
 ## PayPal (donor cards)
 
@@ -147,10 +147,17 @@ In our sandbox rail, a beneficiary with the number `+256 770 123 450` to `463` i
 2. Create an application for **Tanzania** with the B2C and transaction-status products. Set the longest session lifetime offered.
 3. Copy the **sandbox** API key to `VODACOM_MPESA_API_KEY`, and the **sandbox** public key to `VODACOM_MPESA_PUBLIC_KEY`, on one line without the `BEGIN` and `END` lines.
 
-- **Callbacks:** not confirmed for the sandbox; check the portal in step 4.2.
+- **Callbacks:** none. A payment is paid or refused while we wait, so nothing needs a public address.
 - **Limits:**
-  - Calls need a session key, obtained with the API key encrypted by the public key (RSA, PKCS#1 v1.5).
-  - Client libraries use service provider code `000000` and customer number `000000000001` in the sandbox (unconfirmed).
+  - Calls need a session key, obtained with the API key encrypted by the public key (RSA, PKCS#1 v1.5). The session key is sent encrypted in the same way.
+  - The sandbox pays only service provider code `000000` to customer number `000000000001`. In our sandbox rail every payment goes to that number.
+
+- Seen on 2026-12-21, and what `npm run test:vodacom-payouts` checks:
+  - **A payment is paid at once**: HTTP 201, `INS-0`, with a transaction id. The same reference again is HTTP 409 `INS-10` "Duplicate Transaction", so how the first went counts.
+  - **References are 32 hex characters, without dashes**: a UUID as it is written is HTTP 400 `INS-28`. We send ours without its dashes, and read it back with them from statements. `input_TransactionReference` takes 1 to 20 characters (`INS-17`).
+  - Another customer number is `INS-999` "Invalid Use Case"; a number that is not one is `INS-2051`; another service provider code is `INS-13`. An amount of 0, a decimal, or a hundred million was taken all the same: our own checks are what stop them.
+  - A session key that it does not know is HTTP 400 with `{"output_error": "Bad Session Key"}`, not 401. A new session works at once.
+  - **The status query answers every question `INS-999` "Invalid Use Case"**, for our reference, for its transaction id and for payments that never were. So in the sandbox a payment whose answer was lost is never found out by asking: it goes to manual review, as §8.3 says of an unknown that stays unknown.
 
 ## Africa's Talking (SMS and USSD)
 
