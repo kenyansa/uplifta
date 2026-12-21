@@ -286,7 +286,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 
 **Done when:** recon matches a day's statements and dashboards show live figures.
 
-### ☐ 4.1 Reconciliation
+### ◐ 4.1 Reconciliation
 - **Read:** `docs/spec/08-payouts.md`, `docs/spec/07-ledger.md`
 - **Build:** `recon-svc`: statement ingest per rail (simulator-generated, plus statements built from sandbox callbacks); 3-way match (§8.5); exception cases with owner, SLA and audited resolution (ledger adjustment through approval); Pay → Reconciliation screen.
 - **Prove:** seeded mismatches of each type are found; a clean day matches 100%; resolving an exception with an adjustment keeps the ledger balanced.

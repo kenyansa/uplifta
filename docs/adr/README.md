@@ -21,3 +21,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0009](0009-similar-people-are-found-in-the-vault.md)        | Find similar people inside the vault, by place and by keyed lookups         | Accepted |
 | [ADR-0010](0010-files-are-kept-by-the-vault.md)                  | Keep beneficiaries' files in the vault, encrypted in its own database       | Accepted |
 | [ADR-0011](0011-staff-read-personal-data-through-the-gateway.md) | Let staff read personal data through the gateway, which keeps no copy       | Accepted |
+| [ADR-0012](0012-reconciliation-keeps-its-own-copy.md)            | Reconcile from recon-svc's own copy of events, and resolve by maker-checker | Accepted |
