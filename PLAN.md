@@ -12,7 +12,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - §-references (e.g. §5.2) point to sections of the spec. CLAUDE.md lists which file holds each one; **Read** names the files a step needs, so read them before starting it.
 
 **Status:** ☐ not started · ◐ in progress · ☑ done
-**Next step:** 3.7 (0.10 still waits for Airtel)
+**Next step:** 3.8 (0.10 still waits for Airtel)
 
 ---
 
@@ -268,10 +268,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Prove:** with the network off, an officer completes census and enrollment for several households; data survives an app restart; initial JS is under 300 KB gzipped; works in a low-end Android emulator profile.
 - **Notes:** How it works: `apps/field-app/README.md`. Proven in a real browser, with the site itself taken away: three households counted, three people enrolled, one of them half before and half after the browser was closed. None of their data was readable anywhere on the disk. The JS is 127 KB gzipped. The low-end phone is Chrome's imitation (Galaxy S5, processor six times slower: 1.2 seconds to open), **not a real Android emulator or phone**. Sign-in was also checked with the real Keycloak. All ten planted bugs are caught. **First choices, to be confirmed:** a PIN of 6 to 12 digits, a wipe after ten wrong ones, a lock after five minutes, and photos that are never required. **Limits:** a saved record cannot be corrected on the phone yet; somebody who copies the phone's storage can try all six-digit PINs elsewhere; **the Swahili needs a native speaker's review [YOU]**, above all the consent statement. For 3.7: records are kept in the form the registry takes, with the phone's own time.
 
-### ◐ 3.7 Two-way sync
+### ☑ 3.7 Two-way sync
 - **Read:** `docs/spec/09-beneficiaries.md`
 - **Build:** device registration and keys; signed, batched, resumable uploads with client UUIDs; chunked photo uploads; down-sync by per-device cursor (assignments, config, status of the officer's records); conflicts become review tasks; device revocation and quarantine.
 - **Prove:** 200 households enrolled offline sync with no loss or duplicates; a sync cut halfway resumes cleanly; the same record edited on two devices creates a conflict task; a revoked device's records are quarantined.
+- **Notes:** How it works: `services/registry-svc/README.md` (Sync) and `apps/field-app/README.md` (Sync). Proven with Field's own sync code, driven from Node against the real gateway, registry, vault-svc and Vault: 200 households and their enrollments taken down offline, the network cut after the registry had taken a batch in, then resumed. The result is exactly 200 beneficiaries and an empty outbox, and a sync after that changes nothing. One record changed on two phones of one officer becomes a conflict task for a verifier, and neither change is lost. A revoked phone's records are quarantined, and only a risk analyst may let them in. Also proven in a real browser: a record sent, then corrected and sent again. Files are kept by `vault-svc` (D31, ADR-0010); officers correct their own records until somebody verified them (D32). Both leftovers of 3.5 are done: risk-svc judges odd hours by the phone's clock, set right by how far it is off, and finds one photo used for two families by a hash that stays in the vault. **No planted-bug check was run for this step.** **First choices, to be confirmed:** at most three phones in use per officer; batches of ten; a photo counts as the same at 8 bits of 64 apart, with a score of 60. **Limits:** the feed waits for the oldest open transaction in the whole Postgres, so a long one in another service's database delays phones (never loses anything); the held tasks have no page before 3.8; the new Swahili needs the same native speaker's review as 3.6 **[YOU]**.
 
 ### ☐ 3.8 Admin modules: Registry and Verify
 - **Read:** `docs/spec/02-product.md`, `docs/spec/09-beneficiaries.md`, `docs/spec/05-cross-cutting.md`, `docs/spec/11-brand.md`
@@ -397,3 +398,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-18 | 3.4 | Eligibility rules as data, in versions that cannot be changed. Each decision says which rules held, and with which version. |
 | 2026-12-18 | 3.5 | Fraud signals about officers and payees open cases, which people investigate and decide. What was paid to confirmed fraud is measured against the half-percent target. |
 | 2026-12-18 | 3.6 | `field-app`: census, enrollment, consent and photos without a network, encrypted on the phone behind a PIN, in English and Swahili. |
+| 2026-12-21 | 3.7 | Two-way sync: phones sign what they send, a cut sync resumes without loss or duplicates, conflicting corrections and revoked phones' records are held for people, and files are kept by the vault. |
