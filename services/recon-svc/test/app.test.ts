@@ -6,18 +6,24 @@ import { createTestDatabase } from "@uplifta/test-utils";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { migrationSets } from "../src/server.ts";
+import { railsWriting } from "./sides.ts";
 
 const auth = await createTestAuth();
 const authenticate = auth.authenticatorOf("recon-svc");
 let pool: Pool;
 let app: App;
+const { statements } = railsWriting(new Map());
+const ledger = {
+  latestRate: () => Promise.reject(new Error("not here")),
+  post: () => Promise.reject(new Error("not here")),
+};
 
 beforeAll(async () => {
   const url = await createTestDatabase(inject("pgUrl"), "recon_svc");
   await migrate({ url, sets: migrationSets });
   pool = createPool({ url, applicationName: "recon-svc-test" });
   const logger = createLogger({ service: "recon-svc", level: "silent" });
-  app = buildApp({ version: "test", logger, pool, authenticate });
+  app = buildApp({ version: "test", logger, pool, authenticate, ledger, statements });
 });
 afterAll(async () => {
   await app.close();
@@ -38,7 +44,14 @@ describe("recon-svc", () => {
   it("is not ready when its database is gone", async () => {
     const gone = createPool({ url: "postgres://x:x@127.0.0.1:1/x", applicationName: "gone" });
     const logger = createLogger({ service: "recon-svc", level: "silent" });
-    const broken = buildApp({ version: "test", logger, pool: gone, authenticate });
+    const broken = buildApp({
+      version: "test",
+      logger,
+      pool: gone,
+      authenticate,
+      ledger,
+      statements,
+    });
     expect((await broken.inject("/ready")).statusCode).toBe(503);
     await broken.close();
     await gone.end();

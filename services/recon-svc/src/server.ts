@@ -15,7 +15,7 @@ import type { Telemetry } from "@uplifta/service/telemetry";
 import { buildApp } from "./app.ts";
 import { TOPICS, noteNews, reconEvents } from "./copies.ts";
 import { reconcile } from "./nightly.ts";
-import { fetchStatementFrom } from "./peers.ts";
+import { fetchStatementFrom, httpLedger } from "./peers.ts";
 import type { Statements } from "./statements.ts";
 
 export const migrations: MigrationSet = {
@@ -71,6 +71,10 @@ export async function start(telemetry: Telemetry): Promise<void> {
       },
     }),
   };
+  const ledger = httpLedger({
+    baseUrl: setting("LEDGER_SVC_URL", "http://127.0.0.1:4002"),
+    token: () => tokens.for("ledger-svc"),
+  });
   await runService({
     ...config,
     telemetry,
@@ -107,7 +111,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       await consumer.start();
       const nightly = startDaily(NIGHTLY_HOUR_UTC, () => reconcile(pool, statements, logger));
       onShutdown("nightly jobs", () => nightly.stop());
-      return buildApp({ version: config.version, logger, pool, authenticate });
+      return buildApp({ version: config.version, logger, pool, authenticate, ledger, statements });
     },
   });
 }
