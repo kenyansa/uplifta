@@ -156,6 +156,23 @@ export const ROUTES: readonly ProxyRoute[] = [
     webhook: [],
   },
   {
+    // The beneficiary's menu, each step of a session (notify-svc, PLAN 4.3).
+    // Africa's Talking signs nothing: the secret in the address is the proof.
+    method: "POST",
+    path: "/api/beneficiary-channel/ussd/:secret",
+    service: "notify-svc",
+    upstream: "/ussd/:secret",
+    webhook: [],
+  },
+  {
+    // A text message to us: a grievance.
+    method: "POST",
+    path: "/api/beneficiary-channel/sms/:secret",
+    service: "notify-svc",
+    upstream: "/sms/incoming/:secret",
+    webhook: [],
+  },
+  {
     method: "POST",
     path: "/api/sign-in/links",
     service: "signin-svc",
@@ -508,6 +525,37 @@ export const ROUTES: readonly ProxyRoute[] = [
     service: "registry-svc",
     upstream: "/beneficiaries/search",
     secret: true,
+  },
+  // Grievances (PLAN 4.3). Their words are revealed through the vault, below.
+  {
+    method: "GET",
+    path: "/api/grievances",
+    service: "registry-svc",
+    upstream: "/grievances",
+  },
+  {
+    method: "GET",
+    path: "/api/grievances/:id",
+    service: "registry-svc",
+    upstream: "/grievances/:id",
+  },
+  {
+    method: "POST",
+    path: "/api/grievances/:id/take",
+    service: "registry-svc",
+    upstream: "/grievances/:id/take",
+  },
+  {
+    method: "POST",
+    path: "/api/grievances/:id/hold",
+    service: "registry-svc",
+    upstream: "/grievances/:id/hold",
+  },
+  {
+    method: "POST",
+    path: "/api/grievances/:id/resolve",
+    service: "registry-svc",
+    upstream: "/grievances/:id/resolve",
   },
   // Staff reveal a field, a photo or consent evidence, straight from the vault (D33).
   {

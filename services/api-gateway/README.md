@@ -18,9 +18,11 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `POST /api/sign-in/links`, `/api/sign-in/session...`                             | `signin-svc`     |
 | `GET /api/risk/decisions`, `/api/risk/blocks...`                                 | `risk-svc`       |
 | `/api/programmes...`, `GET /api/cycles/:id`                                      | `registry-svc`   |
+| `/api/grievances...`                                                             | `registry-svc`   |
 | `/api/payout-batches...`, `/api/payout-stops...`                                 | `payout-svc`     |
 | `/api/payout-reviews`, `/api/payout-transfers...`, `/api/payout-resolutions...`  | `payout-svc`     |
 | `POST /api/rail-callbacks/mpesa-ke/...`, only from Safaricom's sandbox           | `payout-svc`     |
+| `POST /api/beneficiary-channel/ussd/...`, `/sms/...`, from Africa's Talking      | `notify-svc`     |
 | `/api/rail-simulator/settings...`                                                | `rail-simulator` |
 | `/api/recon/cases...`, `/api/recon/adjustments...`, `/api/recon/report`, `/days` | `recon-svc`      |
 | `GET /api/audit/verify`, `/api/audit/events`                                     | `audit-svc`      |
