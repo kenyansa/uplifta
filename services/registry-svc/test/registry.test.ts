@@ -49,6 +49,7 @@ const vault = {
   },
   compare: () => Promise.resolve(100),
   equal: () => Promise.resolve([]),
+  lookUp: () => Promise.resolve([]),
   samePlace: () => Promise.resolve([]),
   similar: () => Promise.resolve({ similar: [], complete: true }),
 };
@@ -88,7 +89,7 @@ beforeEach(async () => {
   await pool.query(
     `TRUNCATE eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
               programme_areas, programme_cycles, programmes, outbox, sync_feed, beneficiary_photos,
-              record_files, field_files, record_revisions, field_records, devices`,
+              record_files, field_files, record_revisions, field_records, devices, beneficiary_history`,
   );
   ledger.down = false;
   ledger.opened.clear();

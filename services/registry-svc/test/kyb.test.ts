@@ -311,6 +311,8 @@ describe("a payout number", () => {
       "POST /back-checks/:id/results",
       "POST /beneficiaries/:id/decisions",
       "POST /beneficiaries/:id/verify",
+      // A search changes nothing: a POST so that the number is in no address.
+      "POST /beneficiaries/search",
       // Field records are households and enrollments, as on the routes above.
       "POST /devices",
       "POST /devices/:id/revoke",

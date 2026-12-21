@@ -197,6 +197,12 @@ function standInVault() {
             other !== token && other.startsWith(kind) && values.get(other) === values.get(token),
         );
       }, []),
+    lookUp: (kind, _country, value) =>
+      Promise.resolve(
+        [...values].flatMap(([token, held]) =>
+          token.startsWith(`tok_${kind}_`) && held === value ? [token] : [],
+        ),
+      ),
     samePlace: (token, among) =>
       looking(
         () => among.filter((other) => other !== token && values.get(other) === values.get(token)),
@@ -463,7 +469,7 @@ export async function startHarness() {
       await pool.query(
         `TRUNCATE eligibility_decisions, eligibility_rule_sets, duplicate_candidates, back_checks, id_checks, payout_instruments, agents, consents, review_reasons, beneficiaries, households,
                   programme_areas, programme_cycles, programmes, outbox, sync_feed, beneficiary_photos,
-                  record_files, field_files, record_revisions, field_records, devices`,
+                  record_files, field_files, record_revisions, field_records, devices, beneficiary_history`,
       );
       lines.length = 0;
       fileStore.clear();

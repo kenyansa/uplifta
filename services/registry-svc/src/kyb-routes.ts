@@ -133,7 +133,7 @@ const showArea = (area: Area) => ({
 });
 
 const status = z.enum(STATUSES);
-const personView = z.object({
+export const personView = z.object({
   beneficiary_id: z.string(),
   programme_id: z.string(),
   country: payoutCountry,
@@ -148,7 +148,7 @@ const personView = z.object({
   registration_code: z.string().nullable(),
   version,
 });
-const showPerson = (person: Beneficiary) => ({
+export const showPerson = (person: Beneficiary) => ({
   beneficiary_id: person.id,
   programme_id: person.programmeId,
   country: person.country,

@@ -7,6 +7,7 @@ import { HttpProblem, createApp, principalOf, requireScope, type App } from "@up
 import { z } from "zod";
 import { contact, countByStatus, countPayees, payee, payees, type Payee } from "./beneficiaries.ts";
 import { kybRoutes } from "./kyb-routes.ts";
+import { registryRoutes } from "./registry-routes.ts";
 import { syncRoutes } from "./sync-routes.ts";
 import type { Ledger } from "./ledger.ts";
 import { STATUSES } from "./lifecycle.ts";
@@ -390,5 +391,6 @@ export function buildApp(dependencies: Dependencies): App {
 
   kybRoutes(app, dependencies);
   syncRoutes(app, dependencies);
+  registryRoutes(app, dependencies);
   return app;
 }

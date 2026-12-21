@@ -155,6 +155,23 @@ export async function announceChange(
   { actor, action, reason }: { actor: Actor; action: string; reason?: string | undefined },
 ): Promise<void> {
   const reasons = (await openReasons(client, after.id)).map((each) => each.reason);
+  await client.query(
+    `INSERT INTO beneficiary_history (id, beneficiary_id, version, action, actor_type, actor_id,
+        status, previous_status, review_reasons, reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      uuidV7(),
+      after.id,
+      after.version,
+      action,
+      actor.type,
+      actor.id,
+      after.status,
+      before?.status ?? null,
+      [...new Set(reasons)],
+      reason ?? null,
+    ],
+  );
   await enqueueAll(client, [
     prepare(
       BeneficiaryChangedV1,

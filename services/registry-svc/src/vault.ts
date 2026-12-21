@@ -28,6 +28,12 @@ export interface Vault {
   compare(token: string, value: string): Promise<number>;
   /** The other tokens of the same phone, account or ID number. */
   equal(token: string): Promise<string[]>;
+  /** The tokens of this phone, account or ID number in a country, by the blind index. */
+  lookUp(
+    kind: "phone" | "account" | "national_id",
+    country: PayoutCountry,
+    value: string,
+  ): Promise<string[]>;
   /**
    * Who may be the same person as somebody, by their name's token: of those in
    * `near`, and of everybody in the country. Not complete if there are too many.
@@ -118,6 +124,10 @@ export function httpVault(options: {
     async compare(stored, value) {
       const body = await post(`/tokens/${stored}/compare`, { value });
       return z.object({ score: z.number().int().min(0).max(100) }).parse(body).score;
+    },
+    async lookUp(kind, country, value) {
+      const body = await post("/tokens/lookup", { kind, country, value });
+      return z.object({ tokens: z.array(z.string()) }).parse(body).tokens;
     },
     async equal(stored) {
       const body = await post(`/tokens/${stored}/equal`, {});
