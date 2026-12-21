@@ -20,6 +20,8 @@ Sign in as one of the realm's demo users (`finance-maker`, `finance-approver`, `
 - `csp.ts`: what the page may load and whom it may talk to: itself and Keycloak. `AUTH_ISSUER` is read when the site is built. Images and recordings may also be `blob:`, which only this page's script can make, from a file the vault gave it.
 - `test/stack.ts`: the real services, Vault, RabbitMQ and Kafka. Only Keycloak is a stand-in, `test/sign-in-server.ts`.
 
+Pay → Reconciliation (§8.5) is for finance and auditors: the match rate of each provider, open cases by age, what is at risk, and the queue. A case's owner settles it with a reason or proposes an adjustment; somebody else approves it, and only then does the ledger move.
+
 Batches and payments are followed by asking again: every 1.5 seconds while money moves, every 5 while a batch waits for people, and not at all once it is over.
 
 Staff and beneficiaries appear by the last eight characters of their id, or a beneficiary by their registration code. Tokens carry no names, and beneficiaries' names stay in `vault-svc`. Nobody is searched for by name (D34): the Registry finds people by a whole national ID or mobile number, which the gateway does not store either.

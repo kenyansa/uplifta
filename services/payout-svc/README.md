@@ -24,6 +24,7 @@ npm run test:chaos                   # when everything breaks (below); needs Doc
 | `POST /stops/:id/lift`                   | `finance_approver`, never with `admin`                                   | lets them go on                                                                          |
 | `POST /account-names`                    | `registry-svc`                                                           | whose phone or account a number is, where the rail can tell                              |
 | `/rail-callbacks/...`                    | the rails; the address holds a secret                                    | how a payment ended                                                                      |
+| `GET /statements/:rail/:day`             | `recon-svc`                                                              | a day of what the rail said it paid, in its statement's format (D39)                     |
 | `/health`, `/ready`, `/metrics`          | anyone inside                                                            |                                                                                          |
 
 Through the gateway they are under `/api/payout-batches`, `/api/payout-stops`, `/api/payout-reviews`, `/api/payout-transfers` and `/api/payout-resolutions`.
@@ -111,7 +112,8 @@ Things to know:
 - **Together:** payments of one batch and rail that arrived are booked up to 100 at a time, because they all change the same two balances. Each still has its own entry. If the ledger refuses a group, nothing of it is booked, and each payment in it is asked about by itself.
 - **The ledger says no**, mostly because a rail's float is too low in the books: the payment stays `confirmed` with a `booking_problem`, is tried again every minute, and the log has one error for each rail. The beneficiary has the money either way. Locally, `npm run seed:demo` fills the floats.
 - **A rail says "paid" after the release:** nothing is changed by itself. It is logged as an error; reconciliation (PLAN 4.1) has to find and book it.
-- **Rail fees** are not booked yet. They come with the rails' statements (PLAN 4.1).
+- **Rail fees** are not booked yet: the statements read since PLAN 4.1 carry none.
+- **Statements of sandboxes** (D39): each time a rail says it paid, in a callback or an answer, `rail_reports` keeps our reference, the rail's id, the amount and the time, once per payment, never a name. `GET /statements/:rail/:day` writes a day of them as that rail writes its statements, for recon-svc.
 - The database refuses a booking without the rail's id, a release without two people, and the end of a batch with open payments.
 
 ## When everything breaks
