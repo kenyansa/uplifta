@@ -497,6 +497,8 @@ it("is usable by everybody, in English and Swahili", async () => {
   await button(page, "English").click();
   await checkAccess(page, "welcome");
   await signIn(page);
+  // Back from signing in, once the page is there, not while it loads.
+  await page.getByRole("heading", { name: "Choose a PIN" }).waitFor();
   await checkAccess(page, "choose-pin");
   await page.getByLabel("PIN", { exact: true }).fill(PIN);
   await page.getByLabel("The same PIN again").fill(WRONG);
