@@ -420,17 +420,33 @@ describe("the sweeper", () => {
       await round(queue);
       await settles({ failed: 1 });
       await later(3);
-      await round(queue);
+      // Queued: the command to send it is held back until the news is in. A
+      // round publishes it as soon as it sees the attempt, so without this the
+      // worker could take it first, and it would be the "sent" case.
+      const held: Parameters<typeof queue.publish>[] = [];
+      const holding = {
+        publish: (...command: Parameters<typeof queue.publish>) => {
+          if (command[1].ask === true) return queue.publish(...command);
+          held.push(command);
+          return Promise.resolve();
+        },
+      };
+      const via = when === "queued" ? holding : queue;
+      await round(via);
       await settles({ funds_reserved: 1 });
+      await round(via);
       mpesa.answer = () => ({ state: "pending" });
       if (when === "sent") {
-        await round(queue);
         await settles({ accepted_by_rail: 1 });
+      } else {
+        expect(held).toHaveLength(1);
       }
       const reference = mpesa.orders[0]?.reference ?? "";
       const news = { state: "paid", railId: "LATE" } as const;
       await hearFromRail(pool, logger, { rail: "mpesa-ke", reference }, news);
       expect(await statuses()).toEqual({ manual_review: 1 });
+      // Only now does the worker get it, and it must not send it.
+      for (const command of held) await queue.publish(...command);
       for (let n = 0; n < 3; n++) await round(queue);
       await sleep(200);
       expect(mpesa.orders).toHaveLength(when === "sent" ? 2 : 1);
