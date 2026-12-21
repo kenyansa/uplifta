@@ -16,6 +16,7 @@ import {
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
 } from "./payout.ts";
 import {
   BeneficiaryChangedV1,
@@ -46,6 +47,7 @@ export {
   PayoutNumberRegisteredV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   PhotoCheckedV1,
   RiskDecisionMadeV1,
 };
@@ -82,4 +84,5 @@ export const events = createRegistry([
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
 ]);

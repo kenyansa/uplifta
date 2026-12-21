@@ -89,3 +89,45 @@ export const PayoutTransferChangedV2 = defineEvent({
   topic: "payout.transfer.events",
   payload: transferPayload(payoutTransferStatus),
 });
+
+const attemptStatus = z.enum([
+  "queued",
+  "submitted",
+  "accepted_by_rail",
+  "unknown",
+  "confirmed",
+  "failed",
+]);
+/** One try at paying, as the rail knows it: by our reference, and by its own id once it said. */
+const attempt = z.strictObject({
+  attempt_id: uuidV7String,
+  number: z.number().int().min(1),
+  /** Ours, sent with the payment and on the rail's statement. */
+  reference: z.uuid(),
+  status: attemptStatus,
+  rail_id: z.string().min(1).max(100).nullable(),
+});
+
+/**
+ * As version 2, with the payment's attempts as they stand, so that a rail's
+ * statement can be matched to them: a line may name one that failed, or two
+ * of one payment (§8.5, ADR-0012).
+ */
+export const PayoutTransferChangedV3 = defineEvent({
+  type: "payout.transfer_changed",
+  version: 3,
+  topic: "payout.transfer.events",
+  payload: transferPayload(payoutTransferStatus).extend({
+    attempts: z
+      .array(attempt)
+      .max(20)
+      .refine(
+        (all) => new Set(all.map(({ number }) => number)).size === all.length,
+        "an attempt number twice",
+      )
+      .refine(
+        (all) => new Set(all.map(({ reference }) => reference)).size === all.length,
+        "a reference twice",
+      ),
+  }),
+});

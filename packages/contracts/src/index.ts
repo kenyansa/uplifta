@@ -52,6 +52,7 @@ export {
   PayoutBatchChangedV1,
   PayoutTransferChangedV1,
   PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   RiskDecisionMadeV1,
   beneficiaryStatus,
   donationEvents,

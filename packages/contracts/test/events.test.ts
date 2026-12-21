@@ -10,6 +10,7 @@ import {
   DonationSucceededV2,
   DonationSucceededV3,
   LedgerEntryPostedV1,
+  PayoutTransferChangedV3,
   createEvent,
   encodeEvent,
   events,
@@ -149,6 +150,7 @@ describe("the event registry", () => {
       ["payout.batch_changed", 1, "payout.batch.events"],
       ["payout.transfer_changed", 1, "payout.transfer.events"],
       ["payout.transfer_changed", 2, "payout.transfer.events"],
+      ["payout.transfer_changed", 3, "payout.transfer.events"],
     ]);
   });
 
@@ -309,5 +311,61 @@ describe("audit.recorded v1", () => {
     rejects(() => createEvent(AuditRecordedV1, withPayload(audit, { action: "Approved" })));
     rejects(() => createEvent(AuditRecordedV1, withPayload(audit, { after_hash: "abc" })));
     rejects(() => createEvent(AuditRecordedV1, withPayload(audit, { reason: "x".repeat(501) })));
+  });
+});
+
+describe("a payment's change, version 3", () => {
+  const transfer: NewEventFields<typeof PayoutTransferChangedV3> = {
+    ...common,
+    producer: "payout-svc",
+    payload: {
+      transfer_id: uuidV7(),
+      batch_id: uuidV7(),
+      programme_id: uuidV7(),
+      cycle_id: uuidV7(),
+      beneficiary_id: uuidV7(),
+      country: "KE",
+      rail: "mpesa-ke",
+      amount: money(300_000n, "KES"),
+      status: "booked",
+      reason: null,
+      attempts: [
+        {
+          attempt_id: uuidV7(),
+          number: 1,
+          reference: "6f1c2a9e-3b7d-4c51-9e0a-2d8f4b6a1c37",
+          status: "failed",
+          rail_id: null,
+        },
+        {
+          attempt_id: uuidV7(),
+          number: 2,
+          reference: "b2e4d6f8-1a3c-4e5f-8a7b-9c0d1e2f3a4b",
+          status: "confirmed",
+          rail_id: "SBX0012345",
+        },
+      ],
+    },
+  };
+
+  it("carries every attempt, with our reference and the rail's id, for reconciliation", () => {
+    const made = createEvent(PayoutTransferChangedV3, transfer);
+    const read = events.parse(
+      JSON.parse(JSON.stringify(encodeEvent(PayoutTransferChangedV3, made))),
+    );
+    expect(read).toMatchObject({ version: 3, payload: { attempts: transfer.payload.attempts } });
+  });
+
+  it("refuses two attempts with one number or one reference", () => {
+    const [first, second] = transfer.payload.attempts;
+    if (first === undefined || second === undefined) throw new Error("two attempts");
+    for (const attempts of [
+      [first, { ...second, number: 1 }],
+      [first, { ...second, reference: first.reference }],
+    ]) {
+      expect(() =>
+        createEvent(PayoutTransferChangedV3, withPayload(transfer, { attempts })),
+      ).toThrow(ContractError);
+    }
   });
 });
