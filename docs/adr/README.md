@@ -19,3 +19,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0007](0007-refunds-are-held-by-the-ledger-first.md)  | Hold a refund in the ledger before asking the gateway for it                | Accepted |
 | [ADR-0008](0008-donors-sign-in-by-emailed-link.md)        | Sign donors in by an emailed link, from a service of our own                | Accepted |
 | [ADR-0009](0009-similar-people-are-found-in-the-vault.md) | Find similar people inside the vault, by place and by keyed lookups         | Accepted |
+| [ADR-0010](0010-files-are-kept-by-the-vault.md)           | Keep beneficiaries' files in the vault, encrypted in its own database       | Accepted |

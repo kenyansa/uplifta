@@ -33,7 +33,8 @@ CENSUSED ─▶ ENROLLED ─▶ VERIFIED ─▶ ELIGIBLE ─▶ APPROVED ─▶ 
 - **Two-way sync** when online:
   - **Up:** each record has a client UUID (idempotent upload), is signed with the device key, and carries `(device_id, seq)`. Uploads are batched and resumable; photos upload separately in chunks.
   - **Down:** assignments, programme config, form definitions, and status updates for records the officer created (e.g. "verified", "needs correction"), fetched by a per-device cursor.
-- Conflicts are never silently overwritten; they become review tasks. Server-only fields (status, verification) always win.
+- Officers may correct their own records (D32). Each change names the revision it was made from. Conflicts are never silently overwritten; they become review tasks. Server-only fields (status, verification) always win.
+- Photos, consent evidence and records waiting for a person are kept by `vault-svc` (D31, ADR-0010).
 - Device lost → revoke its key; its unsynced records are quarantined on arrival.
 - Local data is encrypted at rest (WebCrypto key unlocked by officer PIN), and wiped after N failed PIN attempts.
 - Sync status always visible: pending count, last sync, errors.
