@@ -112,7 +112,7 @@ async function assignments(db: Queryable, officer: UserPrincipal): Promise<Assig
             coalesce(json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY a.name)
                      FILTER (WHERE a.id IS NOT NULL), '[]') AS areas
        FROM programmes p LEFT JOIN programme_areas a ON a.programme_id = p.id
-      WHERE p.accounts_opened_at IS NOT NULL
+      -- Whether money can reach it yet or not: a census comes first.
       GROUP BY p.id ORDER BY p.name`,
   );
   return rows
