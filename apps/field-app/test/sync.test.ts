@@ -214,8 +214,15 @@ describe("a phone", () => {
       expect(left).toBeLessThan(400);
 
       it.mend();
-      const resumed = await it.sync();
-      expect(resumed).toMatchObject({ problem: null, refused: 0, held: 0 });
+      // A batch the registry took in may still be applied when the phone is back:
+      // then it says to try again later, and the phone does, as it would.
+      const resumed = [await it.sync()];
+      while (resumed.at(-1)?.problem === "try_again_later" && resumed.length < 20) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        resumed.push(await it.sync());
+      }
+      expect(resumed.at(-1)?.problem).toBeNull();
+      expect(resumed.map(({ refused, held }) => refused + held)).toEqual(resumed.map(() => 0));
       expect(await it.outbox()).toEqual([]);
       expect(await howMany()).toBe(before + 200);
       const tracks = await it.tracks();
