@@ -1,5 +1,5 @@
 // What became of the money, in the books of the real ledger-svc (spec §7 LED-5).
-import { PayoutTransferChangedV2, uuidV7, events } from "@uplifta/contracts";
+import { PayoutTransferChangedV3, uuidV7, events } from "@uplifta/contracts";
 import { convert, multiply } from "@uplifta/money";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
@@ -155,9 +155,22 @@ describe("a payment that arrived", () => {
       "SELECT payload FROM outbox WHERE topic = 'payout.transfer.events'",
     );
     const told = rows.map(({ payload }) => events.parse(payload));
-    expect(told.every((event) => event.version === PayoutTransferChangedV2.version)).toBe(true);
+    expect(told.every((event) => event.version === PayoutTransferChangedV3.version)).toBe(true);
     const booked = told.filter(({ payload }) => "status" in payload && payload.status === "booked");
     expect(booked).toHaveLength(12);
+    // Each says by what reference it went, and what the rail called it (§8.5).
+    const attempts = await pool.query<{ transfer_id: string; reference: string; rail_id: string }>(
+      "SELECT transfer_id, reference, rail_id FROM transfer_attempts WHERE status = 'confirmed'",
+    );
+    const sent = new Map(attempts.rows.map(({ transfer_id, ...row }) => [transfer_id, row]));
+    for (const { payload } of booked) {
+      if (!("attempts" in payload)) throw new Error("no attempts");
+      const ours = sent.get(payload.transfer_id);
+      expect(ours).toBeDefined();
+      expect(payload.attempts).toEqual([
+        expect.objectContaining({ number: 1, status: "confirmed", ...ours }),
+      ]);
+    }
   });
 
   it("is booked once if the ledger's answer is lost", async () => {

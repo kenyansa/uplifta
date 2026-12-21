@@ -3,9 +3,10 @@
 import { randomUUID } from "node:crypto";
 import { prepareAudit } from "@uplifta/audit-client";
 import {
-  PayoutTransferChangedV2,
+  PayoutTransferChangedV3,
   createEvent,
   uuidV7,
+  type EventOf,
   type PayoutCountry,
   type Rail,
 } from "@uplifta/contracts";
@@ -167,8 +168,30 @@ const audited = ({ id, batchId, rail, amount, status, version, reason }: Transfe
   reason,
 });
 
+/** A payment's attempts, as a rail's statement names them (§8.5). */
+type Told = EventOf<typeof PayoutTransferChangedV3>["payload"]["attempts"];
+async function attemptsOf(db: Queryable, transfers: readonly string[]): Promise<Map<string, Told>> {
+  const { rows } = await db.query<{
+    transfer_id: string;
+    attempt_id: string;
+    number: number;
+    reference: string;
+    status: AttemptStatus;
+    rail_id: string | null;
+  }>(
+    `SELECT transfer_id, id AS attempt_id, number, reference, status, rail_id
+       FROM transfer_attempts WHERE transfer_id = ANY ($1::uuid[]) ORDER BY transfer_id, number`,
+    [transfers],
+  );
+  const found = new Map<string, Told>();
+  for (const { transfer_id: transfer, ...attempt } of rows) {
+    found.set(transfer, [...(found.get(transfer) ?? []), attempt]);
+  }
+  return found;
+}
+
 /** What the auditors and everybody else hear of one step. */
-const tell = (before: Transfer, after: Transfer): OutboxRow[] => [
+const tell = (before: Transfer, after: Transfer, attempts: Told): OutboxRow[] => [
   prepareAudit({
     producer: PRODUCER,
     actor: SELF,
@@ -180,8 +203,8 @@ const tell = (before: Transfer, after: Transfer): OutboxRow[] => [
     ...(after.reason === null ? {} : { reason: after.reason }),
   }),
   prepare(
-    PayoutTransferChangedV2,
-    createEvent(PayoutTransferChangedV2, {
+    PayoutTransferChangedV3,
+    createEvent(PayoutTransferChangedV3, {
       producer: PRODUCER,
       trace_id: eventTraceId(),
       aggregate_id: after.id,
@@ -197,6 +220,7 @@ const tell = (before: Transfer, after: Transfer): OutboxRow[] => [
         amount: after.amount,
         status: after.status,
         reason: after.reason,
+        attempts,
       },
     }),
   ),
@@ -213,6 +237,11 @@ export async function moveTransfers(
   reason: string | null = null,
 ): Promise<void> {
   const news: OutboxRow[] = [];
+  // After the attempts' own changes in this transaction, which nothing below makes.
+  const attempts = await attemptsOf(
+    client,
+    transfers.map(({ id }) => id),
+  );
   let before = transfers;
   for (const to of steps) {
     const { rowCount } = await client.query(
@@ -228,7 +257,7 @@ export async function moveTransfers(
       version: transfer.version + 1,
     }));
     for (const [n, transfer] of after.entries())
-      news.push(...tell(before[n] ?? transfer, transfer));
+      news.push(...tell(before[n] ?? transfer, transfer, attempts.get(transfer.id) ?? []));
     before = after;
   }
   await enqueueAll(client, news);
