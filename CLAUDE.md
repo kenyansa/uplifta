@@ -80,6 +80,9 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D45 | 2026-12-22 | **Risk and recon publish events for Insights**: `risk.case_changed` on `risk.decisions`, `recon.case_changed` and `recon.run_completed` on `recon.exceptions`. Ids, kinds, statuses and counts only. |
 | D46 | 2026-12-22 | **Public figures resting on fewer than 10 beneficiaries are hidden**, and so is any figure from which a hidden one could be worked out. Public figures are per country and in all, never finer. |
 | D47 | 2026-12-22 | **Staff dashboards are a new Admin module, Insights**, open to every staff role within their scopes: figures only, no personal data. |
+| D48 | 2026-12-22 | **Alerts are Prometheus rules, unit-tested with `promtool` in CI** (§13.1). Locally, Alertmanager emails them to Mailpit; nothing leaves the machine. |
+| D49 | 2026-12-22 | **The chaos suite runs its own Prometheus with the same rules and dashboards**: it asserts that every dashboard panel had data, that the expected alerts fired and that the money alerts did not. |
+| D50 | 2026-12-22 | **Alerts cover money and operations** (§13.1): books, audit chain and nightly checks; a payment paid twice; rails failing, payments stuck, dead letters, backlogs, restarts, errors, latency against §13, and reconciliation. |
 
 ---
 
