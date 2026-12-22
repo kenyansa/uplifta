@@ -1,0 +1,296 @@
+# Unit tests of alerts.yml: `promtool test rules alerts.test.yml`, run by
+# scripts/observability.test.ts. Series are written as promtool's expanding
+# notation: "a+bxn" is a, then n more samples each b higher.
+
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: the books, the chain and the nightly checks
+    interval: 1m
+    input_series:
+      - series: ledger_balance_check_problems{service="ledger-svc", kind="balance_mismatch"}
+        values: 0 0 1 1
+      - series: ledger_balance_check_problems{service="ledger-svc", kind="unbalanced_entry"}
+        values: 0 0 0 0
+      # Never verified yet: 0, and no alert. Then verified and broken.
+      - series: audit_chain_intact{service="audit-svc"}
+        values: 0 0 0 0
+      - series: audit_chain_verified_timestamp_seconds{service="audit-svc"}
+        values: 0 0 120 120
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: LedgerBooksWrong
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: LedgerBooksWrong
+        exp_alerts:
+          - exp_labels: { severity: critical, kind: balance_mismatch }
+            exp_annotations:
+              summary: "The ledger's balance check found 1 problems of kind balance_mismatch"
+              runbook: docs/runbooks/alerts.md#ledgerbookswrong
+      - eval_time: 1m
+        alertname: AuditChainBroken
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AuditChainBroken
+        exp_alerts:
+          - exp_labels: { severity: critical, service: audit-svc }
+            exp_annotations:
+              summary: The audit chain is broken
+              runbook: docs/runbooks/alerts.md#auditchainbroken
+
+  - name: a nightly check that stopped running, and one that has not had a night yet
+    interval: 1h
+    input_series:
+      # Ran at the start, then never again; up all along.
+      - series: ledger_balance_check_timestamp_seconds{service="ledger-svc"}
+        values: 0x30
+      - series: process_start_time_seconds{service="ledger-svc", job="ledger-svc"}
+        values: 0x30
+      # Started 20 hours ago and has not run yet: not late.
+      - series: audit_chain_verified_timestamp_seconds{service="audit-svc"}
+        values: 0x30
+      - series: process_start_time_seconds{service="audit-svc", job="audit-svc"}
+        values: 36000x30
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: NightlyCheckLate
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: NightlyCheckLate
+        exp_alerts:
+          - exp_labels: { severity: critical, service: ledger-svc }
+            exp_annotations:
+              summary: "ledger-svc's nightly check has not run for over 26 hours"
+              runbook: docs/runbooks/alerts.md#nightlychecklate
+
+  - name: a double payment
+    interval: 1m
+    input_series:
+      - series: payout_paid_more_than_once{service="payout-svc"}
+        values: 0 0 1
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DoublePayment
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: DoublePayment
+        exp_alerts:
+          - exp_labels: { severity: critical, service: payout-svc }
+            exp_annotations:
+              summary: "1 payments were confirmed by their rail more than once"
+              runbook: docs/runbooks/alerts.md#doublepayment
+
+  - name: a rail that fails, one that fails a little, and one with too few to tell
+    interval: 1m
+    input_series:
+      # 20 a minute end, 4 of them failed: 20%.
+      - series: payout_attempts_ended{rail="mtn-ug", outcome="confirmed"}
+        values: 0+16x40
+      - series: payout_attempts_ended{rail="mtn-ug", outcome="failed"}
+        values: 0+4x40
+      # 1 in 20 failed: 5%.
+      - series: payout_attempts_ended{rail="mpesa-ke", outcome="confirmed"}
+        values: 0+19x40
+      - series: payout_attempts_ended{rail="mpesa-ke", outcome="failed"}
+        values: 0+1x40
+      # Everything failed, but only 3 in all.
+      - series: payout_attempts_ended{rail="orange-bw", outcome="confirmed"}
+        values: 0x40
+      - series: payout_attempts_ended{rail="orange-bw", outcome="failed"}
+        values: 0 1 2 3x38
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RailFailingPayments
+        exp_alerts:
+          - exp_labels: { severity: warning, rail: mtn-ug }
+            exp_annotations:
+              summary: "mtn-ug failed 20% of its payments in 15 minutes"
+              runbook: docs/runbooks/alerts.md#railfailingpayments
+
+  - name: payments that wait for a person, or for an answer
+    interval: 1m
+    input_series:
+      - series: payout_transfers{rail="mpesa-ke", status="manual_review", service="payout-svc"}
+        values: 0 2x30
+      - series: payout_unknown_oldest_seconds{rail="mtn-ug", service="payout-svc"}
+        values: 0+60x40
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsInManualReview
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsInManualReview
+        exp_alerts:
+          - exp_labels: { severity: warning, rail: mpesa-ke }
+            exp_annotations:
+              summary: "2 payments on mpesa-ke wait for a person"
+              runbook: docs/runbooks/alerts.md#paymentsinmanualreview
+      - eval_time: 30m
+        alertname: PaymentOutcomeUnknown
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: PaymentOutcomeUnknown
+        exp_alerts:
+          - exp_labels: { severity: warning, rail: mtn-ug }
+            exp_annotations:
+              summary: "A payment on mtn-ug has had no known outcome for 35m 0s"
+              runbook: docs/runbooks/alerts.md#paymentoutcomeunknown
+
+  - name: dead letters and a backlog
+    interval: 1m
+    input_series:
+      - series: rabbitmq_detailed_queue_messages{queue="payout.mtn-ug.dead", vhost="/"}
+        values: 0 0 3
+      - series: rabbitmq_detailed_queue_messages{queue="payout.mtn-ug", vhost="/"}
+        values: 900x20
+      - series: rabbitmq_detailed_queue_messages{queue="payout.mpesa-ke", vhost="/"}
+        values: 10x20
+      # Two partitions; one event arrives in the second minute, then nothing for two hours.
+      - series: redpanda_kafka_max_offset{redpanda_topic="dlq.ledger-svc", redpanda_partition="0"}
+        values: 5 5 6 6x180
+      - series: redpanda_kafka_max_offset{redpanda_topic="dlq.ledger-svc", redpanda_partition="1"}
+        values: 2x183
+      - series: redpanda_kafka_max_offset{redpanda_topic="dlq.risk-svc", redpanda_partition="0"}
+        values: 4x183
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DeadLettersInRabbitMQ
+        exp_alerts:
+          - exp_labels: { severity: warning, queue: payout.mtn-ug.dead }
+            exp_annotations:
+              summary: "3 commands are in payout.mtn-ug.dead"
+              runbook: docs/runbooks/alerts.md#deadlettersinrabbitmq
+      - eval_time: 15m
+        alertname: RailQueueBackingUp
+        exp_alerts:
+          - exp_labels: { severity: warning, queue: payout.mtn-ug }
+            exp_annotations:
+              summary: "900 commands wait in payout.mtn-ug"
+              runbook: docs/runbooks/alerts.md#railqueuebackingup
+      - eval_time: 30m
+        alertname: DeadLettersInKafka
+        exp_alerts:
+          - exp_labels: { severity: warning, redpanda_topic: dlq.ledger-svc }
+            exp_annotations:
+              summary: "1 events went to dlq.ledger-svc in the last hour"
+              runbook: docs/runbooks/alerts.md#deadlettersinkafka
+      # Old dead letters, still there, are not news.
+      - eval_time: 3h
+        alertname: DeadLettersInKafka
+        exp_alerts: []
+
+  - name: a service that is down, and one that started again
+    interval: 1m
+    input_series:
+      - series: up{job="ledger-svc", instance="host.docker.internal:4003"}
+        values: 1 0 0 0 0 1
+      - series: up{job="redpanda", instance="redpanda:9644"}
+        values: 0x5
+      - series: process_start_time_seconds{job="payout-svc", service="payout-svc"}
+        values: 100 100 100 400 400 400x20
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: ledger-svc
+              instance: host.docker.internal:4003
+            exp_annotations:
+              summary: "ledger-svc has not answered Prometheus for 2 minutes"
+              runbook: docs/runbooks/alerts.md#servicedown
+      - eval_time: 5m
+        alertname: ServiceRestarted
+        exp_alerts:
+          - exp_labels: { severity: warning, job: payout-svc, service: payout-svc }
+            exp_annotations:
+              summary: "payout-svc started again 1 times in 15 minutes"
+              runbook: docs/runbooks/alerts.md#servicerestarted
+      - eval_time: 20m
+        alertname: ServiceRestarted
+        exp_alerts: []
+
+  - name: errors, and a quiet service with one error
+    interval: 1m
+    input_series:
+      # 60 answers a minute, 6 of them errors: 10%.
+      - series: http_request_duration_seconds_count{service="registry-svc", status="200"}
+        values: 0+54x20
+      - series: http_request_duration_seconds_count{service="registry-svc", status="503"}
+        values: 0+6x20
+      # One request in all, an error.
+      - series: http_request_duration_seconds_count{service="vault-svc", status="500"}
+        values: 0 1x20
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ServiceErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, service: registry-svc }
+            exp_annotations:
+              summary: "registry-svc answers 10% of requests with an error"
+              runbook: docs/runbooks/alerts.md#serviceerrors
+
+  - name: latency against the targets
+    interval: 1m
+    input_series:
+      # Every donation request takes between 0.3 and 0.5 s of our own.
+      - series: donation_api_own_seconds_bucket{route="/donations", method="POST", status="201", le="0.3"}
+        values: 0x30
+      - series: donation_api_own_seconds_bucket{route="/donations", method="POST", status="201", le="0.5"}
+        values: 0+10x30
+      - series: donation_api_own_seconds_bucket{route="/donations", method="POST", status="201", le="+Inf"}
+        values: 0+10x30
+      # Every posting is under 25 ms.
+      - series: http_request_duration_seconds_bucket{service="ledger-svc", method="POST", route="/postings", status="201", le="0.025"}
+        values: 0+10x30
+      - series: http_request_duration_seconds_bucket{service="ledger-svc", method="POST", route="/postings", status="201", le="0.05"}
+        values: 0+10x30
+      - series: http_request_duration_seconds_bucket{service="ledger-svc", method="POST", route="/postings", status="201", le="+Inf"}
+        values: 0+10x30
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: DonationApiSlow
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "The donation API's own p95 is 490ms, over the 300 ms target"
+              runbook: docs/runbooks/alerts.md#donationapislow
+      - eval_time: 25m
+        alertname: LedgerPostingSlow
+        exp_alerts: []
+
+  - name: reconciliation
+    interval: 1m
+    input_series:
+      - series: recon_last_day_items{rail="mpesa-ke"}
+        values: 200
+      - series: recon_last_day_matched{rail="mpesa-ke"}
+        values: 197
+      - series: recon_last_day_items{rail="mtn-ug"}
+        values: 100
+      - series: recon_last_day_matched{rail="mtn-ug"}
+        values: 100
+      - series: recon_cases_overdue{kind="missing_on_rail"}
+        values: 2
+      - series: recon_cases_overdue{kind="amount_mismatch"}
+        values: 0
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ReconciliationMatchLow
+        exp_alerts:
+          - exp_labels: { severity: warning, rail: mpesa-ke }
+            exp_annotations:
+              summary: "mpesa-ke's latest day matched 98.5%"
+              runbook: docs/runbooks/alerts.md#reconciliationmatchlow
+      - eval_time: 0m
+        alertname: ReconciliationCaseOverdue
+        exp_alerts:
+          - exp_labels: { severity: warning, kind: missing_on_rail }
+            exp_annotations:
+              summary: "2 missing_on_rail cases are past due"
+              runbook: docs/runbooks/alerts.md#reconciliationcaseoverdue

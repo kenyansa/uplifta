@@ -1,0 +1,13 @@
+apiVersion: 1
+
+# The dashboards of §13.1, from infra/grafana/dashboards. Edits in Grafana are
+# not kept: change the JSON, and Grafana picks it up within 30 seconds.
+providers:
+  - name: uplifta
+    folder: Uplifta
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

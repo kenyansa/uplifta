@@ -271,6 +271,7 @@ services:
     volumes:
       - ./grafana/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./grafana/targets:/etc/prometheus/targets:ro
+      - ./grafana/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
@@ -279,6 +280,22 @@ services:
       retries: 20
       start_period: 60s
     mem_limit: 256m
+
+  alertmanager:
+    <<: *defaults
+    image: prom/alertmanager:v0.29.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    ports: ["127.0.0.1:9093:9093"]
+    volumes:
+      - ./grafana/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    depends_on: [mailpit]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+    mem_limit: 128m
 
   loki:
     <<: *defaults
@@ -312,6 +329,7 @@ services:
     ports: ["127.0.0.1:3300:3000"]
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     depends_on: [prometheus, loki, tempo]
     healthcheck:
@@ -323,6 +341,7 @@ services:
     mem_limit: 512m
 
 volumes:
+  alertmanager-data:
   postgres-data:
   redis-data:
   redpanda-data:

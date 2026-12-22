@@ -1,0 +1,165 @@
+# Uplifta's alerts (spec §13.1, D48-D50). Tested by alerts.test.yml with
+# promtool (`npm run test -- scripts/observability`). Each names its runbook:
+# docs/runbooks/alerts.md, under the alert's name.
+#
+# A money alert is critical: the books, the audit chain or a beneficiary may
+# be wrong. An operations alert is a warning: someone should look today.
+
+groups:
+  - name: money
+    rules:
+      - alert: LedgerBooksWrong
+        expr: max by (kind) (ledger_balance_check_problems) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "The ledger's balance check found {{ $value }} problems of kind {{ $labels.kind }}"
+          runbook: docs/runbooks/alerts.md#ledgerbookswrong
+
+      - alert: AuditChainBroken
+        # Until it has been verified once, the gauge is 0 and means nothing.
+        expr: audit_chain_intact == 0 and audit_chain_verified_timestamp_seconds > 0
+        labels: { severity: critical }
+        annotations:
+          summary: The audit chain is broken
+          runbook: docs/runbooks/alerts.md#auditchainbroken
+
+      - alert: NightlyCheckLate
+        # Not run for 26 hours, by a process that has been up that long.
+        expr: >
+          (time() - {__name__=~"ledger_balance_check_timestamp_seconds|audit_chain_verified_timestamp_seconds"}
+            > 26 * 3600)
+          unless on (service) (time() - process_start_time_seconds < 26 * 3600)
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }}'s nightly check has not run for over 26 hours"
+          runbook: docs/runbooks/alerts.md#nightlychecklate
+
+      - alert: DoublePayment
+        expr: payout_paid_more_than_once > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} payments were confirmed by their rail more than once"
+          runbook: docs/runbooks/alerts.md#doublepayment
+
+  - name: payouts
+    rules:
+      - alert: RailFailingPayments
+        # Of at least 10 attempts that ended in 15 minutes, over 10% failed.
+        expr: >
+          sum by (rail) (delta(payout_attempts_ended{outcome="failed"}[15m]))
+            / sum by (rail) (delta(payout_attempts_ended[15m])) > 0.10
+          and sum by (rail) (delta(payout_attempts_ended[15m])) >= 10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.rail }} failed {{ $value | humanizePercentage }} of its payments in 15 minutes"
+          runbook: docs/runbooks/alerts.md#railfailingpayments
+
+      - alert: PaymentsInManualReview
+        expr: sum by (rail) (payout_transfers{status="manual_review"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} payments on {{ $labels.rail }} wait for a person"
+          runbook: docs/runbooks/alerts.md#paymentsinmanualreview
+
+      - alert: PaymentOutcomeUnknown
+        expr: max by (rail) (payout_unknown_oldest_seconds) > 30 * 60
+        labels: { severity: warning }
+        annotations:
+          summary: "A payment on {{ $labels.rail }} has had no known outcome for {{ $value | humanizeDuration }}"
+          runbook: docs/runbooks/alerts.md#paymentoutcomeunknown
+
+  - name: queues
+    rules:
+      - alert: DeadLettersInRabbitMQ
+        expr: sum by (queue) (rabbitmq_detailed_queue_messages{queue=~".+\\.dead"}) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} commands are in {{ $labels.queue }}"
+          runbook: docs/runbooks/alerts.md#deadlettersinrabbitmq
+
+      - alert: DeadLettersInKafka
+        # Dead-letter topics keep what they are given: an alert is for what is new.
+        expr: >
+          sum by (redpanda_topic) (
+            max_over_time(redpanda_kafka_max_offset{redpanda_topic=~"dlq\\..+"}[1h])
+              - min_over_time(redpanda_kafka_max_offset{redpanda_topic=~"dlq\\..+"}[1h])
+          ) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} events went to {{ $labels.redpanda_topic }} in the last hour"
+          runbook: docs/runbooks/alerts.md#deadlettersinkafka
+
+      - alert: RailQueueBackingUp
+        expr: sum by (queue) (rabbitmq_detailed_queue_messages{queue=~"payout\\.[a-z0-9-]+"}) > 500
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} commands wait in {{ $labels.queue }}"
+          runbook: docs/runbooks/alerts.md#railqueuebackingup
+
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~".+-svc|api-gateway|rail-simulator"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} has not answered Prometheus for 2 minutes"
+          runbook: docs/runbooks/alerts.md#servicedown
+
+      - alert: ServiceRestarted
+        expr: changes(process_start_time_seconds{job=~".+-svc|api-gateway|rail-simulator"}[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} started again {{ $value }} times in 15 minutes"
+          runbook: docs/runbooks/alerts.md#servicerestarted
+
+      - alert: ServiceErrors
+        # Over 5% of answers are 5xx, of at least one request every 10 seconds.
+        expr: >
+          sum by (service) (rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_request_duration_seconds_count[5m])) > 0.05
+          and sum by (service) (rate(http_request_duration_seconds_count[5m])) > 0.1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} answers {{ $value | humanizePercentage }} of requests with an error"
+          runbook: docs/runbooks/alerts.md#serviceerrors
+
+      - alert: DonationApiSlow
+        expr: >
+          histogram_quantile(0.95, sum by (le) (rate(donation_api_own_seconds_bucket{route!="unmatched", route!~"/health|/ready|/metrics"}[10m])))
+            > 0.3
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The donation API's own p95 is {{ $value | humanizeDuration }}, over the 300 ms target"
+          runbook: docs/runbooks/alerts.md#donationapislow
+
+      - alert: LedgerPostingSlow
+        expr: >
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{service="ledger-svc", method="POST", route=~"/postings|/funds/.+|/allocations"}[10m])))
+            > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The ledger's posting p95 is {{ $value | humanizeDuration }}, over the 50 ms target"
+          runbook: docs/runbooks/alerts.md#ledgerpostingslow
+
+  - name: reconciliation
+    rules:
+      - alert: ReconciliationMatchLow
+        expr: recon_last_day_matched / recon_last_day_items < 0.99
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.rail }}'s latest day matched {{ $value | humanizePercentage }}"
+          runbook: docs/runbooks/alerts.md#reconciliationmatchlow
+
+      - alert: ReconciliationCaseOverdue
+        expr: sum by (kind) (recon_cases_overdue) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} {{ $labels.kind }} cases are past due"
+          runbook: docs/runbooks/alerts.md#reconciliationcaseoverdue

@@ -1,0 +1,24 @@
+# Alertmanager, locally (D48): every alert goes to Mailpit, http://127.0.0.1:18025.
+# Nothing leaves the machine. Critical ones are sent again every hour, others every 4.
+global:
+  smtp_smarthost: mailpit:1025
+  smtp_from: alerts@uplifta.local
+  smtp_require_tls: false
+
+route:
+  receiver: operations
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: operations
+      group_wait: 10s
+      repeat_interval: 1h
+
+receivers:
+  - name: operations
+    email_configs:
+      - to: operations@uplifta.local
+        send_resolved: true
