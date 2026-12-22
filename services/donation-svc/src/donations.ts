@@ -165,6 +165,14 @@ export async function findDonation(
   return rows[0] && read(rows[0]);
 }
 
+/** Our id for whoever signed in as `subject`; null if they never gave. */
+export async function donorIdOf(db: Queryable, subject: string): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>("SELECT id FROM donors WHERE subject = $1", [
+    subject,
+  ]);
+  return rows[0]?.id ?? null;
+}
+
 export async function donationsOf(db: Queryable, subject: string): Promise<Donation[]> {
   const { rows } = await db.query<Row>(
     `SELECT ${COLUMNS} FROM donations d JOIN donors p ON p.id = d.donor_id

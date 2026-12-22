@@ -12,6 +12,7 @@ import {
   confirmDonation,
   createDonation,
   donationsOf,
+  donorIdOf,
   findDonation,
   receiptEmailOf,
   refundDonation,
@@ -59,6 +60,8 @@ const READ_REQUESTS: Access = { users: ["finance_maker", "finance_approver", "au
 /** The only one who learns a donor's address. */
 const RECEIPTS: Access = { services: ["notify-svc"] };
 const WEBHOOKS: Access = { services: ["api-gateway"] };
+/** Our id for whoever signed in: so that Insights shows a donor their own gifts (ADR-0014). */
+const WHO_GAVE: Access = { services: ["insights-svc"] };
 
 const donationBody = z.object({
   donation_id: z.string(),
@@ -355,6 +358,18 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
         }),
       );
     },
+  );
+
+  app.get(
+    "/donors/:subject",
+    {
+      config: { access: WHO_GAVE },
+      schema: {
+        params: z.object({ subject: z.string().min(1).max(200) }),
+        response: { 200: z.object({ donor_id: z.string().nullable() }) },
+      },
+    },
+    async (request) => ({ donor_id: await donorIdOf(pool, request.params.subject) }),
   );
 
   app.get(

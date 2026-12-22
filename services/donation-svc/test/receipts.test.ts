@@ -112,3 +112,26 @@ it("tells the website what may be given, and how", async () => {
     ]),
   );
 });
+
+it("tells insights-svc, and nobody else, our id for whoever signed in (ADR-0014)", async () => {
+  const donor = { id: "insights-donor", roles: ["donor"] };
+  const { body } = await svc.give(donor);
+  const ask = async (subject: string) => {
+    const token = await svc.auth.serviceToken("insights-svc", "donation-svc");
+    const response = await svc.app.inject({
+      url: `/donors/${subject}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    return response.json<{ donor_id: string | null }>();
+  };
+  const { rows } = await svc.pool.query<{ donor_id: string }>(
+    "SELECT donor_id FROM donations WHERE id = $1",
+    [body.donation_id],
+  );
+  expect(await ask("insights-donor")).toEqual({ donor_id: rows[0]?.donor_id });
+  expect(await ask("never-gave")).toEqual({ donor_id: null });
+  const allowed = await whoMayCall(svc.auth, "donation-svc", async (headers) => {
+    return (await svc.app.inject({ url: "/donors/insights-donor", headers })).statusCode;
+  });
+  expect(allowed).toEqual({ users: [], services: ["insights-svc"], anonymous: false });
+});
