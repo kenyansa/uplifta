@@ -1,7 +1,7 @@
 // Everything that pays a beneficiary, as it really runs: each service a
 // process of its own, with real Postgres, Kafka, RabbitMQ, Redis and Vault.
 // Only the rails are simulated, and no waiting time is shortened.
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -184,6 +184,15 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
       const id = uuidV7();
       const cycleId = uuidV7();
       const actor = { type: "system", id: "chaos" } as const;
+      // Every number is registered by an agent that two people let in (KYB-3).
+      const agent = `agent-chaos-${country.toLowerCase()}`;
+      const { publicKey } = generateKeyPairSync("ed25519");
+      await db["registry-svc"].query(
+        `INSERT INTO agents (id, country, public_key, status, proposed_by, approved_by)
+         VALUES ($1, $2, $3, 'approved', 'chaos-one', 'chaos-two')
+         ON CONFLICT (id) DO NOTHING`,
+        [agent, country, publicKey.export({ format: "der", type: "spki" }).toString("base64")],
+      );
       await createProgramme(db["registry-svc"], { id, name, country }, actor);
       await createCycle(
         db["registry-svc"],
@@ -259,10 +268,13 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
               made("date_of_birth"),
             ],
           );
+          // Approved, so already looked at: one agent registered them all, which
+          // the registry's look at numbers would otherwise hold (KYB-5).
           await db["registry-svc"].query(
             `INSERT INTO payout_instruments
-               (id, beneficiary_id, country, rail, number_token, bank_code, agent_id)
-             SELECT id, person, $1, rail, number, bank, 'agent-chaos'
+               (id, beneficiary_id, country, rail, number_token, bank_code, agent_id,
+                sharing_checked_at)
+             SELECT id, person, $1, rail, number, bank, $7, now()
                FROM unnest($2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[])
                  AS i (id, person, rail, number, bank)`,
             [
@@ -272,6 +284,7 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
               each.map(({ rail }) => rail),
               numberTokens,
               each.map(({ kind }) => (kind === "account" ? "BANK01" : null)),
+              agent,
             ],
           );
         }
