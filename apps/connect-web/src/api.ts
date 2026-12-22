@@ -175,10 +175,49 @@ export interface NewGift {
   name: string;
 }
 
+/** The public figures (§10, D46): null where fewer than 10 families would be shown. */
+export interface Impact {
+  raised: WireMoney;
+  delivered: WireMoney | null;
+  beneficiaries: number | null;
+  countries: number;
+  average_days_to_cash: number | null;
+  fraud_loss_rate: number | null;
+  by_country: {
+    country: Country;
+    raised: WireMoney;
+    beneficiaries: number | null;
+    delivered: WireMoney | null;
+    average_days_to_cash: number | null;
+    fraud_loss_rate: number | null;
+  }[];
+  smallest_group: number;
+  updated_at: string | null;
+}
+
+/** Where a donor's own gifts went, by programme: never a family. */
+export interface GiftsWent {
+  gifts: {
+    donation_id: string;
+    amount: WireMoney;
+    given_at: string;
+    programmes: {
+      programme_id: string;
+      country: Country;
+      amount: WireMoney;
+      in_dollars: WireMoney;
+      programme_delivered_share: number | null;
+    }[];
+  }[];
+  updated_at: string | null;
+}
+
 const gift = (id: string) => `/donations/${encodeURIComponent(id)}`;
 
 export const api = {
   givingOptions: () => call<GivingOptions>("GET", "/giving-options"),
+  impact: () => call<Impact>("GET", "/insights/impact"),
+  whereGiftsWent: () => call<GiftsWent>("GET", "/insights/my-gifts"),
   requestLink: (email: string, next: string) =>
     call<{ sent: true }>("POST", "/sign-in/links", { email, next }),
   /** `key` belongs to this gift: sent twice, it is still one gift. */

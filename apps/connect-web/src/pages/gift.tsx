@@ -185,6 +185,7 @@ function Gift() {
           <Receipt gift={donation.data} />
         </Card>
       )}
+      {donation.data?.status === "succeeded" && <WhereItWent id={id} />}
       {donation.data?.status === "refund_pending" && <Notice>{words.refunding}</Notice>}
       {donation.data?.status === "succeeded" && outlook.data !== undefined && (
         <Refund gift={donation.data} outlook={outlook.data} />
@@ -198,3 +199,44 @@ export const GiftPage = () => (
     <Gift />
   </DonorsOnly>
 );
+
+/** Where this gift went, by programme (§10): never a family. */
+function WhereItWent({ id }: { id: string }) {
+  // Insights hears of a gift moments after it is paid: ask again until it has.
+  const went = useQuery({
+    queryKey: ["gifts-went"],
+    queryFn: api.whereGiftsWent,
+    refetchInterval: ({ state }) =>
+      state.data?.gifts.some((one) => one.donation_id === id) === true ? false : 3_000,
+  });
+  const gift = went.data?.gifts.find((one) => one.donation_id === id);
+  if (went.isError) return <Failure error={went.error} onRetry={() => void went.refetch()} />;
+  if (gift === undefined) return null;
+  const words_ = text.went;
+  return (
+    <Card title={words_.title}>
+      {gift.programmes.length === 0 ? (
+        <p>{words_.notYet}</p>
+      ) : (
+        <ul className="flex flex-col gap-4">
+          {gift.programmes.map((programme) => (
+            <li key={programme.programme_id} className="flex flex-col gap-1">
+              <span className="font-semibold">
+                {words_.programme(COUNTRY_NAMES[programme.country])}:{" "}
+                {words_.share(
+                  format(toMoney(programme.amount)),
+                  format(toMoney(programme.in_dollars)),
+                )}
+              </span>
+              {programme.programme_delivered_share !== null && (
+                <span>
+                  {text.impact.percent(programme.programme_delivered_share)} {words_.paidOut}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}

@@ -5,6 +5,7 @@ import { GiftPage } from "./pages/gift.tsx";
 import { GivePage } from "./pages/give.tsx";
 import { GivingPage } from "./pages/giving.tsx";
 import { HomePage } from "./pages/home.tsx";
+import { ImpactPage } from "./pages/impact.tsx";
 import { PayPage } from "./pages/pay.tsx";
 import { SignInPage } from "./pages/sign-in.tsx";
 import { ThanksPage } from "./pages/thanks.tsx";
@@ -40,6 +41,9 @@ function Header() {
           </span>
         </Link>
         <nav aria-label={text.nav.label} className="flex items-center gap-1 text-sm sm:text-base">
+          <NavLink to="/impact" className={LINK}>
+            {text.nav.impact}
+          </NavLink>
           {session.state === "guest" && (
             <NavLink to="/sign-in" className={LINK}>
               {text.nav.signIn}
@@ -102,6 +106,7 @@ export const App = () => (
   <Routes>
     <Route element={<Layout />}>
       <Route index element={<HomePage />} />
+      <Route path="impact" element={<ImpactPage />} />
       <Route path="give" element={<GivePage />} />
       <Route path="give/:id" element={<PayPage />} />
       <Route path="thank-you/:id" element={<ThanksPage />} />

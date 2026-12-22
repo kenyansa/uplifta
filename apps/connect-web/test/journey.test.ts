@@ -173,7 +173,9 @@ describe("a guest", () => {
     await checkAccess(page, "pay");
     const button = page.getByRole("button", { name: "Give GBP 50.00" });
     await button.dblclick();
-    await page.getByText("waiting for your payment").waitFor();
+    // As long as the gateway lets the payment take (PAYMENT_TIMEOUT_MS): asking PayPal and
+    // risk-svc took over 30 s once on a busy machine.
+    await page.getByText("waiting for your payment").waitFor({ timeout: 45_000 });
     await checkAccess(page, "waiting");
 
     await page.getByRole("heading", { name: "Thank you" }).waitFor({ timeout: 40_000 });
@@ -305,6 +307,22 @@ describe("a guest", () => {
   });
 });
 
+describe("anyone", () => {
+  it("sees our impact, with small groups of families never shown on their own", async () => {
+    const page = await visit();
+    await page.goto(`${stack.site}/`);
+    await page.getByRole("link", { name: "Our impact" }).click();
+    await page.getByRole("heading", { name: "Our impact" }).waitFor();
+    await page.getByText("Put into programmes").waitFor();
+    await page.getByText("Families reached").waitFor();
+    await page.getByText("is not shown, to keep them from being recognised").waitFor();
+    await checkAccess(page, "impact");
+    const answer = await fetch(`${stack.gateway}/api/insights/impact`);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({ smallest_group: 10 });
+  });
+});
+
 describe("a donor", () => {
   it("signs in by email, gives, and takes the gift back", async () => {
     const page = await visit();
@@ -321,6 +339,9 @@ describe("a donor", () => {
     await checkAccess(page, "giving");
     await page.getByRole("link", { name: /GBP 20.00/ }).click();
     await page.getByRole("button", { name: "Take this gift back" }).waitFor({ timeout: 20_000 });
+    // Insights knows the gift, and that no programme has it yet (§10).
+    await page.getByRole("heading", { name: "Where it went" }).waitFor({ timeout: 30_000 });
+    await page.getByText("Your gift has not been put into a programme yet").waitFor();
     await checkAccess(page, "gift");
     const { refunds } = stack.paypal.moved;
     await page.getByRole("button", { name: "Take this gift back" }).click();

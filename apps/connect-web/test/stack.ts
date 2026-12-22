@@ -41,6 +41,7 @@ export async function startStack(at: {
     "signin-svc",
     "notify-svc",
     "risk-svc",
+    "insights-svc",
   ];
   const [auth, paypal, safaricom, mailpit] = await Promise.all([
     createTestAuth(),
