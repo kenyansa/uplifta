@@ -36,7 +36,8 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # 17 minutes on a quick runner, over 24 on a slow one (2026-12-22).
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
