@@ -365,7 +365,9 @@ describe("records up", () => {
       "SELECT status, count(*)::int AS n FROM beneficiaries GROUP BY status",
     );
     expect(rows).toEqual([{ status: "enrolled", n: 200 }]);
-  });
+    // 400 records, one by one: 40 seconds alone here, and over 60 while the
+    // other suites run beside it.
+  }, 120_000);
 
   it("are timed by the phone's clock, set right by how far it is off", async () => {
     const id = await programme();
