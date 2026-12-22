@@ -161,11 +161,13 @@ describe("the published schemas validate real events (checked with Ajv, not Zod)
     for (const bad of [missing, pii, number]) expect(validate(bad)).toBe(false);
   });
 
+  // Each schema gets an Ajv of its own: about 2 s for 26 alone, over 5 s beside
+  // the package's other tests on a busy machine.
   it("every published schema compiles under strict mode", () => {
     for (const file of published) {
       expect(() =>
         newAjv().compile(JSON.parse(readFileSync(new URL(file, PUBLISHED), "utf8")) as object),
       ).not.toThrow();
     }
-  });
+  }, 30_000);
 });

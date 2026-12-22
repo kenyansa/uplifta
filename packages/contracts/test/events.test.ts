@@ -10,6 +10,9 @@ import {
   DonationSucceededV2,
   DonationSucceededV3,
   GrievanceChangedV1,
+  ReconCaseChangedV1,
+  ReconRunCompletedV1,
+  RiskCaseChangedV1,
   LedgerEntryPostedV1,
   PayoutTransferChangedV3,
   createEvent,
@@ -143,6 +146,7 @@ describe("the event registry", () => {
       ["ledger.entry.posted", 1, "ledger.entries"],
       ["audit.recorded", 1, "audit.events"],
       ["risk.decision_made", 1, "risk.decisions"],
+      ["risk.case_changed", 1, "risk.decisions"],
       ["registry.beneficiary_changed", 1, "registry.beneficiary.events"],
       ["registry.beneficiary_enrolled", 1, "registry.beneficiary.events"],
       ["registry.beneficiary_enrolled", 2, "registry.beneficiary.events"],
@@ -153,6 +157,8 @@ describe("the event registry", () => {
       ["payout.transfer_changed", 2, "payout.transfer.events"],
       ["payout.transfer_changed", 3, "payout.transfer.events"],
       ["grievance.changed", 1, "grievance.events"],
+      ["recon.case_changed", 1, "recon.exceptions"],
+      ["recon.run_completed", 1, "recon.exceptions"],
     ]);
   });
 
@@ -396,5 +402,86 @@ describe("grievance.changed v1", () => {
     );
     expect(parse({ ...grievance, description: "They took my money" }).success).toBe(false);
     expect(parse({ ...grievance, phone: "+254700000000" }).success).toBe(false);
+  });
+});
+
+describe("risk.case_changed v1", () => {
+  const fraudCase = {
+    case_id: uuidV7(),
+    programme_id: uuidV7(),
+    country: "MW",
+    subject_type: "officer",
+    status: "open",
+    fraud: null,
+    fraud_beneficiary_ids: [],
+  } as const;
+  const parse = (payload: object) => RiskCaseChangedV1.schema.shape.payload.safeParse(payload);
+
+  it("names, by id, only those found to be fraud", () => {
+    expect(parse(fraudCase).success).toBe(true);
+    const confirmed = { ...fraudCase, status: "confirmed", fraud: true };
+    expect(parse({ ...confirmed, fraud_beneficiary_ids: [uuidV7()] }).success).toBe(true);
+    expect(parse({ ...fraudCase, fraud_beneficiary_ids: [uuidV7()] }).success).toBe(false);
+    expect(
+      parse({ ...fraudCase, status: "closed", fraud: false, fraud_beneficiary_ids: [uuidV7()] })
+        .success,
+    ).toBe(false);
+  });
+
+  it("has a finding once, and only once, the case is no longer being looked into", () => {
+    expect(parse({ ...fraudCase, status: "closed", fraud: false }).success).toBe(true);
+    expect(parse({ ...fraudCase, status: "closed" }).success).toBe(false);
+    expect(parse({ ...fraudCase, status: "investigating", fraud: true }).success).toBe(false);
+  });
+
+  it("never names the officer or carries the signals' details", () => {
+    expect(parse({ ...fraudCase, subject_id: "officer-7" }).success).toBe(false);
+    expect(parse({ ...fraudCase, analyst: "risk-1" }).success).toBe(false);
+  });
+});
+
+describe("recon.case_changed v1", () => {
+  const reconCase = {
+    case_id: uuidV7(),
+    kind: "missing_on_rail",
+    rail: "mpesa-ke",
+    day: "2026-12-21",
+    amount: { amount_minor: "300000", currency: "KES" },
+    status: "open",
+    due_at: "2026-12-22T15:00:00.000Z",
+    resolution: null,
+  } as const;
+  const parse = (payload: object) => ReconCaseChangedV1.schema.shape.payload.safeParse(payload);
+
+  it("is resolved one way or another, and only then", () => {
+    expect(parse(reconCase).success).toBe(true);
+    expect(parse({ ...reconCase, status: "resolved", resolution: "adjusted" }).success).toBe(true);
+    expect(parse({ ...reconCase, status: "resolved" }).success).toBe(false);
+    expect(parse({ ...reconCase, status: "taken", resolution: "explained" }).success).toBe(false);
+  });
+
+  it("is in a payout currency, on a known rail, and keeps the owner and reason to itself", () => {
+    expect(parse({ ...reconCase, amount: { amount_minor: "100", currency: "GBP" } }).success).toBe(false);
+    expect(parse({ ...reconCase, rail: "paypal" }).success).toBe(false);
+    expect(parse({ ...reconCase, owner: "finance-1" }).success).toBe(false);
+    expect(parse({ ...reconCase, reason: "Known delay" }).success).toBe(false);
+  });
+});
+
+describe("recon.run_completed v1", () => {
+  const run = {
+    rail: "mtn-ug",
+    day: "2026-12-21",
+    items: 12,
+    matched: 11,
+    exceptions: 1,
+    matched_at: "2026-12-22T02:00:00.000Z",
+  } as const;
+  const parse = (payload: object) => ReconRunCompletedV1.schema.shape.payload.safeParse(payload);
+
+  it("never matches more than there are", () => {
+    expect(parse(run).success).toBe(true);
+    expect(parse({ ...run, matched: 13 }).success).toBe(false);
+    expect(parse({ ...run, day: "21/12/2026" }).success).toBe(false);
   });
 });
