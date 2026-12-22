@@ -4,6 +4,7 @@ import type { Pool } from "@uplifta/db";
 import type { Logger } from "@uplifta/logger";
 import { recordAudit } from "@uplifta/audit-client";
 import { withTransaction } from "@uplifta/db";
+import { registerReconMetrics } from "./metrics.ts";
 import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
 import { z } from "zod";
 import {
@@ -135,6 +136,7 @@ export function buildApp({
     authenticate,
     checks: { postgres: () => pool.query("SELECT 1") },
   });
+  registerReconMetrics(app.metrics, pool);
 
   app.get(
     "/cases",

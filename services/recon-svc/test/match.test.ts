@@ -4,8 +4,10 @@ import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import type { StatementLine } from "@uplifta/rails";
 import { createTestDatabase } from "@uplifta/test-utils";
+import { Registry } from "prom-client";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { matchDay } from "../src/match.ts";
+import { registerReconMetrics } from "../src/metrics.ts";
 import { endedDays, reconcile } from "../src/nightly.ts";
 import { migrationSets } from "../src/server.ts";
 import { ingest } from "../src/statements.ts";
@@ -203,6 +205,32 @@ describe("a day", () => {
     await book(pool, paid.attemptId, paid.amount, later(5));
     await matchDay(pool, "mpesa-ke", DAY, MPESA.statementDay(DAY));
     expect((await cases()).map(({ kind }) => kind)).toEqual(["missing_in_ledger"]);
+  });
+});
+
+describe("what Prometheus is told", () => {
+  it("the latest day's match of each rail, and the cases still open and overdue", async () => {
+    const registry = new Registry();
+    registerReconMetrics(registry, pool);
+    const clean = await pay(pool, later(0));
+    await pay(pool, later(10));
+    await run([lineOf(clean)]);
+    await pool.query("UPDATE recon_cases SET due_at = now() - interval '1 hour'");
+    const read = async (name: string, labels: Record<string, string>) => {
+      const metric = (await registry.getMetricsAsJSON()).find((one) => one.name === name);
+      return metric?.values.find((value) =>
+        Object.entries(labels).every(([key, wanted]) => value.labels[key] === wanted),
+      )?.value;
+    };
+    expect(await read("recon_last_day_items", { rail: "mpesa-ke" })).toBe(2);
+    expect(await read("recon_last_day_matched", { rail: "mpesa-ke" })).toBe(1);
+    expect(await read("recon_cases_unresolved", { kind: "missing_on_rail", status: "open" })).toBe(
+      1,
+    );
+    expect(await read("recon_cases_unresolved", { kind: "amount_mismatch", status: "open" })).toBe(
+      0,
+    );
+    expect(await read("recon_cases_overdue", { kind: "missing_on_rail" })).toBe(1);
   });
 });
 
