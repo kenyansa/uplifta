@@ -2,7 +2,7 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import type { Role } from "@uplifta/auth";
 import { createTestAuth } from "@uplifta/auth/testing";
-import { uuidV7 } from "@uplifta/contracts";
+import { isUuidV7, uuidV7 } from "@uplifta/contracts";
 import { createPool, migrate } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import { HttpProblem } from "@uplifta/service";
@@ -170,6 +170,8 @@ function standInVault() {
   const vault: Vault = {
     ...fileStore.methods,
     tokenise(requestId, _country, given) {
+      // As vault-svc's schema does.
+      if (!isUuidV7(requestId)) return Promise.reject(new HttpProblem(400, "validation_failed"));
       const before = requests.get(requestId);
       const now = JSON.stringify(given);
       if (before !== undefined && before !== now) {

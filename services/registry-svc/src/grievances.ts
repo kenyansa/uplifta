@@ -157,7 +157,8 @@ const newNumber = () =>
 /** The same id for the same session or message, so the vault gives the same token. */
 function requestIdOf(channel: Channel, sourceId: string): string {
   const hex = createHash("sha256").update(`grievance:${channel}:${sourceId}`).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  // Shaped as a UUIDv7, which is what vault-svc takes; its time means nothing.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-7${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 /** Tells the others, and the audit trail. Never the words, nor whom an allegation concerns. */
