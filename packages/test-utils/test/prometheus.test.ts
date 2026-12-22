@@ -39,7 +39,8 @@ describe("a test's own Prometheus", () => {
       },
       { timeout: 30_000, interval: 1000 },
     );
-    const [series] = await prometheus.queryRange("payout_paid_more_than_once", from);
+    // A range shorter than a step is still looked at now, not only at its start.
+    const [series] = await prometheus.queryRange("payout_paid_more_than_once", from, 3600);
     expect(series?.values.at(-1)?.[1]).toBe("1");
   });
 });

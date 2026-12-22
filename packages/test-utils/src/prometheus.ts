@@ -76,15 +76,20 @@ export async function startPrometheus(
     if (body.status !== "success") throw new Error(`Prometheus: ${body.error ?? "failed"}`);
     return body.data;
   }
-  const queryRange = async (expr: string, from: Date, stepS = intervalS * 5) =>
-    (
+  const queryRange = async (expr: string, from: Date, stepS = intervalS * 5) => {
+    // Prometheus looks at start, start + step, and so on: its steps are laid
+    // back from now, so that the last look is now, however short the range.
+    const end = Date.now() / 1000;
+    const steps = Math.max(1, Math.ceil((end - from.getTime() / 1000) / stepS));
+    return (
       await ask<{ result: Sample[] }>("/api/v1/query_range", {
         query: expr,
-        start: String(from.getTime() / 1000),
-        end: String(Date.now() / 1000),
+        start: String(end - steps * stepS),
+        end: String(end),
         step: String(stepS),
       })
     ).result;
+  };
 
   return {
     url,
