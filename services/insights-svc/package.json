@@ -8,15 +8,22 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "rebuild": "node --env-file=../../.env --conditions=@uplifta/source src/rebuild-main.ts"
   },
   "dependencies": {
     "@uplifta/auth": "*",
     "@uplifta/db": "*",
     "@uplifta/logger": "*",
-    "@uplifta/service": "*"
+    "@uplifta/service": "*",
+    "@uplifta/contracts": "*",
+    "@uplifta/inbox": "*",
+    "@uplifta/money": "*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@uplifta/test-utils": "*"
+    "@uplifta/test-utils": "*",
+    "fast-check": "4.11.0",
+    "@uplifta/outbox": "*"
   }
 }
