@@ -196,9 +196,7 @@ describe("filing", () => {
     expect(one.words_token).toMatch(/^tok_allegation_/);
     expect(h.values.get(one.words_token ?? "")).toBe(words);
     const other = await file({ words: "My money did not come, Achieng" });
-    expect((await read(verifier, other.grievance_id)).words_token).toMatch(
-      /^tok_grievance_/,
-    );
+    expect((await read(verifier, other.grievance_id)).words_token).toMatch(/^tok_grievance_/);
     const { rows } = await h.pool.query<{ row: string }>(
       "SELECT g::text AS row FROM grievances g UNION ALL SELECT o::text FROM outbox o",
     );
