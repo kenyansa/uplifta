@@ -11,13 +11,17 @@ import {
   PayoutTransferChangedV2,
   PayoutTransferChangedV3,
   BeneficiaryChangedV1,
+  RiskCaseChangedV1,
+  createEvent,
   createRegistry,
   uuidV7,
   type EventOf,
   type PayoutCountry,
 } from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
+import { eventTraceId } from "@uplifta/logger";
 import { fromMinor, toMinorString, type CurrencyCode, type Money } from "@uplifta/money";
+import { enqueue } from "@uplifta/outbox";
 import { HttpProblem } from "@uplifta/service";
 import {
   USUAL,
@@ -146,6 +150,7 @@ async function raise(
     after: { id: found.id, programme_id: programmeId, subject_type: type, subject_id: id },
     reason: signals.map(({ name }) => name).join(", "),
   });
+  await announce(client, await caseById(client, found.id));
 }
 
 const lock = (client: Queryable, { programmeId, type, id }: Omit<Subject, "country">) =>
@@ -365,6 +370,29 @@ const CASE = `SELECT c.id, c.programme_id AS "programmeId", c.country,
               ORDER BY beneficiary_id), '[]')
        FROM fraud_case_people WHERE case_id = c.id) AS people
   FROM fraud_cases c`;
+/** Tells Insights (D45): ids, statuses and who was found to be fraud, nothing else. */
+async function announce(client: Queryable, found: FraudCase): Promise<void> {
+  await enqueue(
+    client,
+    RiskCaseChangedV1,
+    createEvent(RiskCaseChangedV1, {
+      producer: "risk-svc",
+      trace_id: eventTraceId(),
+      aggregate_id: found.id,
+      aggregate_version: found.version,
+      payload: {
+        case_id: found.id,
+        programme_id: found.programmeId,
+        country: found.country,
+        subject_type: found.subjectType,
+        status: found.status,
+        fraud: found.fraud,
+        fraud_beneficiary_ids: found.people.filter((p) => p.fraud).map((p) => p.id),
+      },
+    }),
+  );
+}
+
 export const caseScore = (found: FraudCase): number =>
   scoreOf(found.signals.map(({ signal, score }) => ({ name: signal, score, people: [] })));
 
@@ -455,6 +483,7 @@ export async function decideCase(
       after,
       reason: decision.reason,
     });
+    await announce(client, after);
     return after;
   });
 }

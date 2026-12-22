@@ -368,6 +368,23 @@ it("adds up what is known of a payee, and forgets an old SIM swap", () => {
   expect(of(all)).toBe(100);
 });
 
+/** What Insights was told about fraud cases, in order. */
+async function caseEvents() {
+  const { rows } = await pool.query<{
+    status: string;
+    fraud: boolean | null;
+    version: number;
+    ids: string[];
+  }>(
+    `SELECT payload->'payload'->>'status' AS status, (payload->'payload'->>'fraud')::boolean AS fraud,
+            (payload->>'aggregate_version')::int AS version,
+            ARRAY(SELECT jsonb_array_elements_text(payload->'payload'->'fraud_beneficiary_ids')
+                   ORDER BY 1) AS ids
+       FROM outbox WHERE event_type = 'risk.case_changed' ORDER BY seq`,
+  );
+  return rows;
+}
+
 describe("a fraud case", () => {
   it("is opened by the planted insider, and by no honest officer (PLAN 3.5)", async () => {
     const programme = uuidV7();
@@ -513,6 +530,13 @@ describe("a fraud case", () => {
       "fraud_case.confirm",
       "fraud_case.close",
     ]);
+    // Insights hears of each step (D45), and of who was fraud by id alone.
+    expect(await caseEvents()).toEqual([
+      { status: "open", fraud: null, version: 1, ids: [] },
+      { status: "investigating", fraud: null, version: 2, ids: [] },
+      { status: "confirmed", fraud: true, version: 3, ids: [first, second].sort() },
+      { status: "closed", fraud: true, version: 4, ids: [first, second].sort() },
+    ]);
   });
 
   it("that was a false alarm does not come back for the same people", async () => {
@@ -525,6 +549,12 @@ describe("a fraud case", () => {
     const one = await enrolled({ programme, officer: "insider", at: new Date() });
     await numbered(one, programme, { agent: "agent-friend" });
     expect(await cases()).toHaveLength(1);
+    expect((await caseEvents()).at(-1)).toEqual({
+      status: "closed",
+      fraud: false,
+      version: 3,
+      ids: [],
+    });
   });
 
   it("takes in more of the same, instead of opening another, also all at once", async () => {
