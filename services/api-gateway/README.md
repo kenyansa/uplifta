@@ -19,6 +19,7 @@ curl -H "Authorization: Bearer $(npm run -s token -- auditor)" localhost:4000/ap
 | `GET /api/risk/decisions`, `/api/risk/blocks...`                                 | `risk-svc`       |
 | `/api/programmes...`, `GET /api/cycles/:id`                                      | `registry-svc`   |
 | `/api/grievances...`                                                             | `registry-svc`   |
+| `/api/insights/...` (impact: guests too)                                         | `insights-svc`   |
 | `/api/payout-batches...`, `/api/payout-stops...`                                 | `payout-svc`     |
 | `/api/payout-reviews`, `/api/payout-transfers...`, `/api/payout-resolutions...`  | `payout-svc`     |
 | `POST /api/rail-callbacks/mpesa-ke/...`, only from Safaricom's sandbox           | `payout-svc`     |

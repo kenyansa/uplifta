@@ -557,6 +557,32 @@ export const ROUTES: readonly ProxyRoute[] = [
     service: "registry-svc",
     upstream: "/grievances/:id/resolve",
   },
+  // Uplifta Insights (§10, ADR-0014): figures only, from insights-svc's read models.
+  {
+    method: "GET",
+    path: "/api/insights/impact",
+    service: "insights-svc",
+    upstream: "/impact",
+    anonymous: true,
+  },
+  {
+    method: "GET",
+    path: "/api/insights/my-gifts",
+    service: "insights-svc",
+    upstream: "/my-gifts",
+  },
+  {
+    method: "GET",
+    path: "/api/insights/dashboard",
+    service: "insights-svc",
+    upstream: "/dashboard",
+  },
+  {
+    method: "GET",
+    path: "/api/insights/ledger-flows",
+    service: "insights-svc",
+    upstream: "/ledger-flows",
+  },
   // Staff reveal a field, a photo or consent evidence, straight from the vault (D33).
   {
     method: "POST",

@@ -255,6 +255,7 @@ describe("what gets through", () => {
       "signin-svc": "http://127.0.0.1:4012",
       "audit-svc": "http://127.0.0.1:4008",
       "notify-svc": "http://127.0.0.1:4009",
+      "insights-svc": "http://127.0.0.1:4010",
     });
     for (const { timeoutMs = DEFAULT_TIMEOUT_MS } of ROUTES) {
       expect(timeoutMs).toBeLessThanOrEqual(LOCK_MS - 10_000);
