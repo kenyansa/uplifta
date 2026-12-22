@@ -22,6 +22,7 @@ import { money } from "@uplifta/money";
 import {
   createTopics,
   startRabbitMq,
+  startPrometheus,
   startRedpanda,
   startServices,
   startVault,
@@ -128,7 +129,7 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
     keys: auth,
     env: (urlOf) => {
       const callbacks = `${urlOf("payout-svc")}/rail-callbacks`;
-      return {
+      const own: Partial<Record<Used, Record<string, string>>> = {
         "payout-svc": {
           RABBITMQ_URL: rabbit.url,
           REDIS_URL: redisUrl,
@@ -139,8 +140,23 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
         "vault-svc": { VAULT_ADDR: vault.url, VAULT_TOKEN_VAULT_SVC: vaultToken },
         "audit-svc": { AUDIT_ANCHOR_DIR: anchors },
       };
+      // On every address, so that the test's Prometheus, in a container, can
+      // scrape them: on Linux it reaches the host by the bridge's address.
+      return Object.fromEntries(USED.map((name) => [name, { HOST: "0.0.0.0", ...own[name] }]));
     },
   });
+  // Watched as the stack is watched, with the same alerts (§13.1, D49).
+  const prometheus = await startPrometheus([
+    ...USED.map((name) => ({ job: name, address: new URL(services.urlOf(name)).host })),
+    { job: "rabbitmq", address: rabbit.metrics },
+    {
+      job: "rabbitmq-queues",
+      address: rabbit.metrics,
+      path: "/metrics/detailed",
+      params: { family: ["queue_coarse_metrics"] },
+    },
+    { job: "redpanda", address: kafka.metrics, path: "/public_metrics" },
+  ]);
   const poolOf = (name: Used) =>
     createPool({ url: services.databaseOf(name), applicationName: "chaos", max: 4 });
   // To look, and to put people and money there before anything starts.
@@ -174,6 +190,7 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
     ...services,
     kafka,
     rabbit,
+    prometheus,
     db,
     ask,
     /** Every phone and account number there is, to look for where none may be. */
@@ -332,12 +349,23 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
       return Object.fromEntries(rows.map(({ status, count }) => [status, count]));
     },
 
+    /** Why the payments of a batch that wait for a person do, and how many. */
+    async reviews(batchId: string): Promise<Record<string, number>> {
+      const { rows } = await db["payout-svc"].query<{ reason: string | null; count: number }>(
+        `SELECT reason, count(*)::integer AS count FROM transfers
+          WHERE batch_id = $1 AND status = 'manual_review' GROUP BY reason`,
+        [batchId],
+      );
+      return Object.fromEntries(rows.map(({ reason, count }) => [reason ?? "none", count]));
+    },
+
     async close(): Promise<void> {
       services.stop();
       await Promise.all(Object.values(db).map((pool) => pool.end()));
       await Promise.all([
         kafka.stop(),
         rabbit.stop(),
+        prometheus.stop(),
         vault.stop(),
         rm(anchors, { recursive: true, force: true }),
       ]);

@@ -1,6 +1,7 @@
 // Everything goes wrong at once (§13): every rail misbehaves in every way the
 // simulator knows, and services and brokers die in the middle of a batch.
 // Afterwards nobody may be paid twice, and nobody may be forgotten.
+import { readFileSync, readdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { Settings } from "../../rail-simulator/src/settings.ts";
@@ -36,9 +37,11 @@ const CHAOS: Settings = {
 };
 
 let platform: Platform;
+let began: Date;
 
 beforeAll(async () => {
   platform = await startPlatform({ pgUrl: inject("pgUrl"), redisUrl: inject("redisUrl") });
+  began = new Date();
   await platform.fillFloats();
   const all = (["KE", "UG", "TZ", "MW", "BW"] as const).flatMap(railsOf);
   await platform.misbehave(all, CHAOS);
@@ -197,6 +200,9 @@ describe("in the end", () => {
     const { booked = 0, manual_review: review = 0, ...rest } = progress;
     expect(rest).toEqual({});
     expect(booked + review).toBe(PEOPLE);
+    process.stdout.write(
+      `${which.name}: ${String(review)} for a person, ${JSON.stringify(await platform.reviews(batch.batchId))}\n`,
+    );
     // Numbers nobody has, and what failed three times: a few, never most.
     expect(review).toBeLessThan(PEOPLE / 5);
     const { status } = await platform.ask(
@@ -243,6 +249,65 @@ describe("in the end", () => {
     expect(await platform.ask("auditor", "audit-svc", "GET", "/audit/verify")).toMatchObject({
       status: "intact",
     });
+  });
+
+  it("showed on every dashboard, and fired the alerts it should, and no money alert", async () => {
+    // Not in this platform: recon-svc and donation-svc.
+    const elsewhere = new Set(["uplifta-reconciliation", "Donation API p95, our own time"]);
+    const folder = new URL("../../../infra/grafana/dashboards/", import.meta.url);
+    const empty: string[] = [];
+    for (const file of readdirSync(folder).filter((name) => name.endsWith(".json"))) {
+      const { uid, panels } = JSON.parse(readFileSync(new URL(file, folder), "utf8")) as {
+        uid: string;
+        panels: { title: string; targets: { expr: string }[] }[];
+      };
+      if (elsewhere.has(uid)) continue;
+      for (const { title, targets } of panels) {
+        if (elsewhere.has(title)) continue;
+        for (const { expr } of targets) {
+          const series = await platform.prometheus.queryRange(
+            expr.replaceAll("$rail", ".+"),
+            began,
+            30,
+          );
+          const seen = series.some(({ values }) => values.some(([, value]) => value !== "NaN"));
+          if (!seen) empty.push(`${uid}: ${title}`);
+        }
+      }
+    }
+    expect(empty).toEqual([]);
+
+    const fired = await platform.prometheus.fired(began);
+    const names = new Set(fired.map(({ alertname }) => alertname));
+    const seenAlerts = new Set(
+      fired.map(({ alertname, job, rail, queue }) =>
+        [alertname, job ?? rail ?? queue].filter(Boolean).join(" "),
+      ),
+    );
+    process.stdout.write(`alerts the chaos run fired:\n  ${[...seenAlerts].sort().join("\n  ")}\n`);
+    // Every service that was killed was seen to start again.
+    const restarted = new Set(
+      fired.filter(({ alertname }) => alertname === "ServiceRestarted").map(({ job }) => job),
+    );
+    for (const name of [
+      "payout-svc",
+      "ledger-svc",
+      "registry-svc",
+      "vault-svc",
+      "audit-svc",
+      "rail-simulator",
+    ]) {
+      expect(restarted, name).toContain(name);
+    }
+    // Nobody was paid twice, and the books and the audit trail were never in doubt.
+    for (const name of [
+      "DoublePayment",
+      "LedgerBooksWrong",
+      "AuditChainBroken",
+      "NightlyCheckLate",
+    ]) {
+      expect(names, name).not.toContain(name);
+    }
   });
 
   it("no service stopped by itself, and no log holds anybody's number", async () => {
