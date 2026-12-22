@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import "@uplifta/test-utils";
 import {
+  ALERTMANAGER_IMAGE,
+  PROMETHEUS_IMAGE,
   POSTGRES_IMAGE,
   MAILPIT_IMAGE,
   REDIS_IMAGE,
@@ -232,5 +234,7 @@ describe("test images", () => {
     expect(compose).toContain(`image: ${MAILPIT_IMAGE}`);
     expect(compose).toContain(`image: ${REDPANDA_IMAGE}`);
     expect(compose).toContain(`image: ${VAULT_IMAGE}`);
+    expect(compose).toContain(`image: ${PROMETHEUS_IMAGE}`);
+    expect(compose).toContain(`image: ${ALERTMANAGER_IMAGE}`);
   });
 });

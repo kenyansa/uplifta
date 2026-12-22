@@ -1,5 +1,7 @@
 export {
+  ALERTMANAGER_IMAGE,
   MAILPIT_IMAGE,
+  PROMETHEUS_IMAGE,
   POSTGRES_IMAGE,
   REDIS_IMAGE,
   REDPANDA_IMAGE,
@@ -10,6 +12,7 @@ export {
   createTestDatabase,
   createTopics,
   readTopic,
+  runTool,
   startMailpit,
   startPostgres,
   startRabbitMq,

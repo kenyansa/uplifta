@@ -369,3 +369,34 @@ export async function readTopic(
   }
   return messages;
 }
+
+/**
+ * Runs a tool from an image once, with `folder` at /work, and gives back its
+ * exit code and everything it wrote, also when it fails: for promtool and amtool.
+ */
+export async function runTool(
+  image: string,
+  entrypoint: string,
+  args: string[],
+  folder: string,
+): Promise<{ code: number; output: string }> {
+  const client = await getContainerRuntimeClient();
+  await client.image.pull(ImageName.fromString(image));
+  const container = await client.container.dockerode.createContainer({
+    Image: image,
+    Entrypoint: [entrypoint],
+    Cmd: args,
+    WorkingDir: "/work",
+    // One stream, as written: no headers to take apart.
+    Tty: true,
+    HostConfig: { Binds: [`${folder}:/work:ro`] },
+  });
+  try {
+    await container.start();
+    const { StatusCode } = (await container.wait()) as { StatusCode: number };
+    const output = await container.logs({ stdout: true, stderr: true, follow: false });
+    return { code: StatusCode, output: output.toString("utf8") };
+  } finally {
+    await container.remove({ force: true });
+  }
+}
