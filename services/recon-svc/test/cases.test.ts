@@ -134,6 +134,17 @@ const audits = async () =>
     )
   ).rows;
 
+/** What Insights was told of cases (D45), in order. */
+const told = async () =>
+  (
+    await pool.query<{ status: string; resolution: string | null; version: number }>(
+      `SELECT payload->'payload'->>'status' AS status,
+              payload->'payload'->>'resolution' AS resolution,
+              (payload->>'aggregate_version')::int AS version
+         FROM outbox WHERE event_type = 'recon.case_changed' ORDER BY seq`,
+    )
+  ).rows;
+
 describe("a case", () => {
   it("is taken by one person, who owns it", async () => {
     const found = await paidTwice();
@@ -177,6 +188,11 @@ describe("a case", () => {
       "recon_case.explained",
     ]);
     expect(posts).toBe(0);
+    expect(await told()).toEqual([
+      { status: "open", resolution: null, version: 1 },
+      { status: "taken", resolution: null, version: 2 },
+      { status: "resolved", resolution: "explained", version: 3 },
+    ]);
   });
 
   it("is adjusted by two people, and the ledger stays balanced", async () => {
@@ -244,6 +260,10 @@ describe("a case", () => {
       "recon_adjustment.approved abel",
       "recon_case.adjusted abel",
     ]);
+    // A proposal changes nothing that Insights counts; the approval resolves it.
+    expect(
+      (await told()).map(({ status, resolution }) => `${status} ${String(resolution)}`),
+    ).toEqual(["open null", "taken null", "resolved adjusted"]);
   });
 
   it("stays with its owner when the ledger refuses, or the adjustment is rejected", async () => {

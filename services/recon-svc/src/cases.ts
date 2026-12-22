@@ -2,8 +2,9 @@
 // who owns it. It is settled by an explanation, or by an adjustment that its
 // owner proposes and another person approves. Every step is audited.
 import { recordAudit } from "@uplifta/audit-client";
-import { RAILS, uuidV7, type Rail } from "@uplifta/contracts";
+import { RAILS, ReconCaseChangedV1, createEvent, uuidV7, type Rail } from "@uplifta/contracts";
 import { withTransaction, type Pool, type Queryable } from "@uplifta/db";
+import { eventTraceId } from "@uplifta/logger";
 import {
   DONOR_CURRENCIES,
   convert,
@@ -14,6 +15,7 @@ import {
   type CurrencyCode,
   type Money,
 } from "@uplifta/money";
+import { enqueue } from "@uplifta/outbox";
 import { HttpProblem } from "@uplifta/service";
 import type { CaseKind } from "./match.ts";
 import { Refusal, type Ledger, type PostingLine, type Rate } from "./peers.ts";
@@ -183,6 +185,30 @@ const audited = (c: ReconCase) => ({
   resolution: c.resolution,
 });
 
+/** Tells Insights (D45): the kind, rail, day, amount and status, nothing else. */
+export async function announceCase(client: Queryable, found: ReconCase): Promise<void> {
+  await enqueue(
+    client,
+    ReconCaseChangedV1,
+    createEvent(ReconCaseChangedV1, {
+      producer: "recon-svc",
+      trace_id: eventTraceId(),
+      aggregate_id: found.id,
+      aggregate_version: found.version,
+      payload: {
+        case_id: found.id,
+        kind: found.kind,
+        rail: found.rail,
+        day: found.day,
+        amount: found.amount,
+        status: found.status,
+        due_at: found.dueAt.toISOString(),
+        resolution: found.resolution,
+      },
+    }),
+  );
+}
+
 const stale = () =>
   new HttpProblem(409, "case_changed", "The case changed since you saw it. Look at it again.");
 
@@ -214,6 +240,7 @@ export async function takeCase(
       before: audited(before),
       after: audited(after),
     });
+    await announceCase(client, after);
     return after;
   });
 }
@@ -257,6 +284,7 @@ export async function explainCase(
       after: audited(after),
       reason: input.reason,
     });
+    await announceCase(client, after);
     return after;
   });
 }
@@ -448,6 +476,7 @@ export async function decideAdjustment(
         after: audited(after),
         reason: found.reason,
       });
+      await announceCase(client, after);
     }
     return after;
   });

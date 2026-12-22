@@ -2,8 +2,11 @@
 // of the payment and the ledger's entry for it, and each payment of the day
 // against the statement. What does not agree opens a case (D38).
 import { recordAudit } from "@uplifta/audit-client";
-import { uuidV7, type Rail } from "@uplifta/contracts";
+import { ReconRunCompletedV1, createEvent, uuidV7, type Rail } from "@uplifta/contracts";
 import { withTransaction, type Pool, type PoolClient } from "@uplifta/db";
+import { eventTraceId } from "@uplifta/logger";
+import { enqueue } from "@uplifta/outbox";
+import { announceCase, caseById } from "./cases.ts";
 import { addWorkingDays } from "./working-days.ts";
 
 export const CASE_KINDS = [
@@ -156,6 +159,7 @@ async function open(
       before: null,
       after: { kind: one.kind, rail, day, subject: one.subject, due_at: due.toISOString() },
     });
+    await announceCase(client, await caseById(client, id));
   }
   return opened;
 }
@@ -296,12 +300,27 @@ export async function matchDay(
       matched,
       exceptions: found.length,
     };
-    await client.query(
+    const { rows } = await client.query<{ matchedAt: Date }>(
       `INSERT INTO day_matches (rail, day, items, matched, exceptions)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (rail, day) DO UPDATE SET items = EXCLUDED.items, matched = EXCLUDED.matched,
-         exceptions = EXCLUDED.exceptions, matched_at = now()`,
+         exceptions = EXCLUDED.exceptions, matched_at = now()
+       RETURNING matched_at AS "matchedAt"`,
       [rail, day, result.items, result.matched, result.exceptions],
+    );
+    // Insights' match rate (D45): matched again, the later run replaces the
+    // earlier, so its version is when it was matched.
+    const matchedAt = rows[0]?.matchedAt ?? new Date();
+    await enqueue(
+      client,
+      ReconRunCompletedV1,
+      createEvent(ReconRunCompletedV1, {
+        producer: "recon-svc",
+        trace_id: eventTraceId(),
+        aggregate_id: `${rail}:${day}`,
+        aggregate_version: matchedAt.getTime(),
+        payload: { ...result, matched_at: matchedAt.toISOString() },
+      }),
     );
     return { ...result, opened };
   });

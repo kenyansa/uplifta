@@ -138,6 +138,26 @@ describe("a day", () => {
       "SELECT count(*)::int AS n FROM outbox WHERE topic = 'audit.events'",
     );
     expect(audited.rows).toEqual([{ n: 8 }]);
+
+    // Insights hears of each case once, and of each run (D45): the later replaces the earlier.
+    const told = await pool.query<{ type: string; payload: Record<string, unknown> }>(
+      `SELECT event_type AS type, payload->'payload' AS payload FROM outbox
+        WHERE topic = 'recon.exceptions' ORDER BY seq`,
+    );
+    const types = told.rows.map(({ type }) => type);
+    expect(types.filter((type) => type === "recon.case_changed")).toHaveLength(8);
+    const runs = told.rows.filter(({ type }) => type === "recon.run_completed");
+    expect(runs.map(({ payload }) => payload)).toMatchObject([
+      { rail: "mpesa-ke", day: DAY, items: 10, matched: 1, exceptions: 8 },
+      { rail: "mpesa-ke", day: DAY, items: 10, matched: 1, exceptions: 8 },
+    ]);
+    expect(told.rows.at(0)?.payload).toMatchObject({
+      kind: expect.any(String) as string,
+      amount: { amount_minor: "300000", currency: "KES" },
+      status: "open",
+      resolution: null,
+    });
+    expect(Object.keys(told.rows.at(0)?.payload ?? {})).not.toContain("subject");
   });
 
   it("finds a payment paid twice, on two days, by two attempts", async () => {
