@@ -80,13 +80,15 @@ async function rabbitMqImage(): Promise<string> {
 export async function startRabbitMq(): Promise<
   Running & {
     url: string;
+    /** Where Prometheus finds its metrics, from the host: host:port. */
+    metrics: string;
     dropConnections(): Promise<void>;
     down(): Promise<void>;
     up(): Promise<void>;
   }
 > {
   const container = await new GenericContainer(await rabbitMqImage())
-    .withExposedPorts(5672)
+    .withExposedPorts(5672, 15692)
     .withWaitStrategy(Wait.forLogMessage("Server startup complete"))
     .withStartupTimeout(150_000)
     .start();
@@ -98,6 +100,7 @@ export async function startRabbitMq(): Promise<
   };
   return {
     url: `amqp://guest:guest@${container.getHost()}:${String(container.getMappedPort(5672))}`,
+    metrics: `${container.getHost()}:${String(container.getMappedPort(15692))}`,
     dropConnections: () => control("close_all_connections", "test"),
     down: () => control("stop_app"),
     up: async () => {
@@ -174,12 +177,19 @@ class SmallRedpandaContainer extends RedpandaContainer {
  * stay, and nobody answers on them.
  */
 export async function startRedpanda(): Promise<
-  Running & { brokers: string[]; pause(): Promise<void>; unpause(): Promise<void> }
+  Running & {
+    brokers: string[];
+    /** Where Prometheus finds its metrics, from the host: host:port. */
+    metrics: string;
+    pause(): Promise<void>;
+    unpause(): Promise<void>;
+  }
 > {
   const container = await new SmallRedpandaContainer(REDPANDA_IMAGE).start();
   const docker = (await getContainerRuntimeClient()).container.getById(container.getId());
   return {
     brokers: [container.getBootstrapServers()],
+    metrics: `${container.getHost()}:${String(container.getMappedPort(9644))}`,
     pause: async () => {
       await docker.pause();
     },

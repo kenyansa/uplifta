@@ -29,5 +29,11 @@ export {
   type PublicCallback,
   type PublicCallbacks,
 } from "./public-callbacks.ts";
+export {
+  startPrometheus,
+  type Sample,
+  type ScrapeTarget,
+  type TestPrometheus,
+} from "./prometheus.ts";
 export { registerTestTracing, type TestTracing } from "./tracing.ts";
 export { freePort, startServices, type ServiceOptions, type Services } from "./services.ts";
