@@ -9,6 +9,52 @@ export interface WireMoney {
   amount_minor: string;
   currency: CurrencyCode;
 }
+/** Insights' staff dashboard (§10, D47): figures only. */
+export interface Dashboard {
+  programmes: {
+    programme_id: string;
+    country: Country;
+    censused: number;
+    enrolled: number;
+    verified: number;
+    approved: number;
+    paid: number;
+    received: WireMoney;
+    delivered: WireMoney;
+    people_paid: number;
+    average_days_to_cash: number | null;
+    median_days_to_cash: number | null;
+  }[];
+  rails: {
+    rail: string;
+    paid: number;
+    failed: number;
+    pending: number;
+    success_rate: number | null;
+    reconciled_items: number;
+    matched_items: number;
+    match_rate: number | null;
+    open_recon_cases: number;
+    overdue_recon_cases: number;
+  }[];
+  fraud: {
+    country: Country;
+    open_cases: number;
+    paid: WireMoney;
+    lost: WireMoney;
+    rate: number | null;
+  }[];
+  money: {
+    by_currency: { currency: string; raised: WireMoney; fees: WireMoney }[];
+    received: WireMoney;
+    delivered: WireMoney;
+    fees_in_dollars: WireMoney;
+    cost_per_dollar: number | null;
+    fees_without_rate: string[];
+  };
+  updated_at: string | null;
+}
+
 export const toMoney = (wire: WireMoney): Money => fromMinor(wire.amount_minor, wire.currency);
 
 export interface Programme {
@@ -524,6 +570,7 @@ export const api = {
   reconCases: async (status: ReconStatus | "unresolved") =>
     (await call<{ cases: ReconCase[] }>(at("/recon/cases", { status, limit: 200 }))).cases,
   reconCase: (id: string) => call<ReconCase>(`/recon/cases/${part(id)}`),
+  dashboard: () => call<Dashboard>("/insights/dashboard"),
   grievances: async (filter: { status?: GrievanceStatus; beneficiary_id?: string }) =>
     (await call<{ grievances: Grievance[] }>(at("/grievances", filter))).grievances,
   grievance: (id: string) => call<Grievance>(`/grievances/${part(id)}`),

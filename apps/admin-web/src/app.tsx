@@ -6,6 +6,12 @@ import { BatchPage } from "./pages/batch.tsx";
 import { BatchesPage } from "./pages/batches.tsx";
 import { EntryPage } from "./pages/entry.tsx";
 import { HomePage } from "./pages/home.tsx";
+import {
+  InsightsMoneyPage,
+  InsightsPayoutsPage,
+  InsightsProgrammesPage,
+  InsightsRiskPage,
+} from "./pages/insights.tsx";
 import { LedgerPage } from "./pages/ledger.tsx";
 import { NewBatchPage } from "./pages/new-batch.tsx";
 import { ProgrammePage } from "./pages/programme.tsx";
@@ -191,6 +197,10 @@ const PAGES: readonly (readonly [string, PageLink["id"], ReactNode])[] = [
   ["pay/stops", "stops", <StopsPage key="" />],
   ["pay/reconciliation", "reconciliation", <ReconciliationPage key="" />],
   ["pay/reconciliation/:id", "reconciliation", <ReconCasePage key="" />],
+  ["insights/programmes", "insights-programmes", <InsightsProgrammesPage key="" />],
+  ["insights/payouts", "insights-payouts", <InsightsPayoutsPage key="" />],
+  ["insights/money", "insights-money", <InsightsMoneyPage key="" />],
+  ["insights/risk", "insights-risk", <InsightsRiskPage key="" />],
   ["trace/audit", "trail", <TrailPage key="" />],
   ["trace/ledger", "ledger", <LedgerPage key="" />],
   ["trace/ledger/accounts/:code", "ledger", <StatementPage key="" />],

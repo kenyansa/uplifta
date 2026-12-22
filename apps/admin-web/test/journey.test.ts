@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vi
 import { DEMO } from "../../../services/registry-svc/seed/people.ts";
 import { STATEMENT } from "../../field-app/src/text.ts";
 import { signedText } from "../../../services/registry-svc/src/agents.ts";
+import type { Dashboard } from "../src/api.ts";
 import { newId } from "../src/ids.ts";
 import { phoneOf } from "./phone.ts";
 import { callbackSecret } from "../../../services/notify-svc/src/channel.ts";
@@ -716,27 +717,28 @@ describe("each role", () => {
     const all = async (user: UserName) => menu(await enter(user));
     const pay = ["Payout batches", "Needs a person", "Kill switches"];
     const finance = [...pay, "Reconciliation"];
+    const insights = ["Programmes at a glance", "Payouts by provider", "Money", "Fraud"];
     expect(await all("maker")).toEqual([
       "Overview",
       "Programmes",
       ...finance,
       "Ledger",
-      "Insights",
+      ...insights,
     ]);
     expect(await all("manager")).toEqual([
       "Overview",
       "Programmes",
       "Registry",
       ...pay,
-      "Insights",
+      ...insights,
     ]);
-    expect(await all("officer")).toEqual(["Overview", "Programmes", "Registry", "Insights"]);
-    expect(await all("integrity")).toEqual(["Overview", "Grievances"]);
+    expect(await all("officer")).toEqual(["Overview", "Programmes", "Registry", ...insights]);
+    expect(await all("integrity")).toEqual(["Overview", "Grievances", ...insights]);
     expect(await all("admin")).toEqual([
       "Overview",
       "Programmes",
       "Kill switches",
-      "Insights",
+      ...insights,
       "Settings",
     ]);
     expect(await all("auditor")).toEqual([
@@ -748,7 +750,7 @@ describe("each role", () => {
       ...finance,
       "Audit trail",
       "Ledger",
-      "Insights",
+      ...insights,
     ]);
   });
 
@@ -1046,5 +1048,95 @@ describe("a beneficiary enrolled offline", () => {
       (transfer) => transfer.beneficiary_id === beneficiary,
     );
     expect(theirs?.status).toMatch(/^(confirmed|booked)$/);
+  });
+});
+
+describe("insights", () => {
+  interface Account {
+    code: string;
+    normal_side: "debit" | "credit";
+    balances: { amount_minor: string; currency: string }[];
+  }
+  interface Flow {
+    account_code: string;
+    currency: string;
+    debits: string;
+    credits: string;
+  }
+  /** The ledger's balances, and Insights' sums of its lines, on the ledger's side of each account. */
+  async function books() {
+    const ledger = (await ask("auditor", "GET", "/ledger/accounts")).body["accounts"] as Account[];
+    const flows = (await ask("auditor", "GET", "/insights/ledger-flows")).body[
+      "accounts"
+    ] as Flow[];
+    const side = new Map(ledger.map((a) => [a.code, a.normal_side]));
+    const theirs = new Map<string, bigint>();
+    for (const account of ledger) {
+      for (const { amount_minor, currency } of account.balances) {
+        if (BigInt(amount_minor) !== 0n)
+          theirs.set(`${account.code} ${currency}`, BigInt(amount_minor));
+      }
+    }
+    const ours = new Map<string, bigint>();
+    for (const flow of flows) {
+      const net = BigInt(flow.debits) - BigInt(flow.credits);
+      const balance = side.get(flow.account_code) === "credit" ? -net : net;
+      if (balance !== 0n) ours.set(`${flow.account_code} ${flow.currency}`, balance);
+    }
+    return { theirs, ours };
+  }
+
+  it("match the ledger's totals, account by account and programme by programme (PLAN 4.4)", async () => {
+    // Insights hears of each entry by Kafka, moments after the ledger posts it.
+    const same = (a: Map<string, bigint>, b: Map<string, bigint>) =>
+      a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
+    let last = await books();
+    for (
+      let tries = 0;
+      tries < 60 && !(last.theirs.size > 0 && same(last.ours, last.theirs));
+      tries++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      last = await books();
+    }
+    expect([...last.ours].sort()).toEqual([...last.theirs].sort());
+
+    // What a programme received, less what it delivered, is what its fund and reserve hold.
+    const dashboard = (await ask("auditor", "GET", "/insights/dashboard"))
+      .body as unknown as Dashboard;
+    expect(dashboard.programmes.length).toBeGreaterThan(0);
+    const delivered = dashboard.programmes.reduce(
+      (n, p) => n + BigInt(p.delivered.amount_minor),
+      0n,
+    );
+    expect(delivered).toBeGreaterThan(0n);
+    for (const programme of dashboard.programmes) {
+      const held = ["programme_fund", "payout_reserved"]
+        .map((kind) => last.theirs.get(`${kind}:${programme.programme_id} USD`) ?? 0n)
+        .reduce((a, b) => a + b, 0n);
+      expect(
+        BigInt(programme.received.amount_minor) - BigInt(programme.delivered.amount_minor),
+      ).toBe(held);
+    }
+    expect(BigInt(dashboard.money.delivered.amount_minor)).toBe(delivered);
+  });
+
+  it("shows every staff role the figures, and only those of their countries", async () => {
+    for (const [path, heading] of [
+      ["/insights/programmes", "Programmes at a glance"],
+      ["/insights/payouts", "Payouts by provider"],
+      ["/insights/money", "Money"],
+      ["/insights/risk", "Fraud"],
+    ] as const) {
+      const page = await enter("auditor", path);
+      await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+      await page.getByText("Up to date with what happened by").waitFor();
+      await checkAccess(page, `insights${path.replaceAll("/", "-")}`);
+    }
+    const officer = await enter("officer", "/insights/programmes");
+    await officer.getByText("Only the countries you work in are counted.").waitFor();
+    const theirs = (await ask("officer", "GET", "/insights/dashboard"))
+      .body as unknown as Dashboard;
+    expect(new Set(theirs.programmes.map((p) => p.country))).toEqual(new Set(["KE"]));
   });
 });

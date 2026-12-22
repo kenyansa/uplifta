@@ -33,7 +33,10 @@ export interface PageLink {
     | "ledger"
     | "registry"
     | "verify"
-    | "insights"
+    | "insights-programmes"
+    | "insights-payouts"
+    | "insights-money"
+    | "insights-risk"
     | "settings";
   path: string;
   roles: readonly string[];
@@ -93,7 +96,16 @@ export const MODULES: readonly Module[] = [
       { id: "ledger", path: "/trace/ledger", roles: [...FINANCE, "auditor"] },
     ],
   },
-  { id: "insights", pages: [{ id: "insights", path: "/insights", roles: STAFF, later: true }] },
+  {
+    id: "insights",
+    // Figures only, no personal data: every staff role (D47).
+    pages: [
+      { id: "insights-programmes", path: "/insights/programmes", roles: [...STAFF, ...INTEGRITY] },
+      { id: "insights-payouts", path: "/insights/payouts", roles: [...STAFF, ...INTEGRITY] },
+      { id: "insights-money", path: "/insights/money", roles: [...STAFF, ...INTEGRITY] },
+      { id: "insights-risk", path: "/insights/risk", roles: [...STAFF, ...INTEGRITY] },
+    ],
+  },
   { id: "admin", pages: [{ id: "settings", path: "/admin", roles: ["admin"], later: true }] },
 ];
 

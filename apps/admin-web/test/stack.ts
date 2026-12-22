@@ -133,6 +133,7 @@ export async function startStack(at: {
       "rail-simulator",
       "recon-svc",
       "notify-svc",
+      "insights-svc",
     ],
     all: SERVICE_NAMES,
     keys: auth,

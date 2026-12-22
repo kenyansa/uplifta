@@ -136,7 +136,16 @@ const PAGE_NAMES: Record<PageLink["id"], { name: string; about: string }> = {
     name: "Grievances",
     about: "What beneficiaries report by USSD and SMS, and what was done about it.",
   },
-  insights: { name: "Insights", about: "How programmes are doing." },
+  "insights-programmes": {
+    name: "Programmes at a glance",
+    about: "From census to cash, and how long it takes.",
+  },
+  "insights-payouts": {
+    name: "Payouts by provider",
+    about: "How many payments each provider made, and how many agree with its statements.",
+  },
+  "insights-money": { name: "Money", about: "Raised, delivered, and what it cost to deliver." },
+  "insights-risk": { name: "Fraud", about: "Open fraud cases, and what was lost to fraud." },
   settings: { name: "Settings", about: "Users, organisation and configuration." },
 };
 
@@ -421,6 +430,65 @@ export const text = {
     matchRun: "Match",
     matched: (m: { items: number; matched: number; opened: number }) =>
       `${String(m.matched)} of ${String(m.items)} agree; ${String(m.opened)} new case${m.opened === 1 ? "" : "s"}.`,
+  },
+  insights: {
+    updated: (at: string | null) =>
+      at === null
+        ? "Nothing has been heard yet."
+        : `Up to date with what happened by ${moment(at)}.`,
+    yourScope: "Only the countries you work in are counted.",
+    programme: "Programme",
+    country: "Country",
+    stages: {
+      censused: "Counted",
+      enrolled: "Enrolled",
+      verified: "Verified",
+      approved: "Approved",
+      paid: "Paid",
+    },
+    funnel: "From census to cash",
+    funnelOf: (name: string) => `From census to cash: ${name}`,
+    noProgrammes: "No programmes to show yet",
+    noProgrammesHint: "Figures appear once people are counted and enrolled.",
+    days: (n: number | null) =>
+      n === null ? "–" : `${n.toLocaleString(LOCALE)} day${n === 1 ? "" : "s"}`,
+    averageDays: "Approval to cash, on average",
+    medianDays: "Half were paid within",
+    peoplePaid: "Paid at least once",
+    received: "Received",
+    delivered: "Delivered",
+    rail: "Provider",
+    paidCount: "Paid",
+    failed: "Failed",
+    pending: "On their way",
+    success: "Paid, of those that ended",
+    successTitle: "Payments that reached people",
+    matched: "Agrees with the statement",
+    matchTitle: "Agrees with providers' statements, last 30 days",
+    openRecon: "Open exceptions",
+    overdue: "Overdue",
+    noRails: "No payments yet",
+    noGifts: "No gifts yet",
+    rate: (r: number | null) =>
+      r === null ? "–" : `${(Math.floor(r * 1000) / 10).toLocaleString(LOCALE)}%`,
+    raised: "Raised",
+    raisedHint: "Gifts received, before fees and refunds, in each currency.",
+    fees: "Fees",
+    feesInDollars: "Fees, in dollars",
+    costPerDollar: "Cost of delivering a dollar",
+    costHint:
+      "Fees, each currency at the rate its gifts were put into programmes, of what was delivered.",
+    cents: (r: number | null) =>
+      r === null ? "–" : `${(Math.round(r * 1000) / 10).toLocaleString(LOCALE)}¢`,
+    withoutRate: (currencies: readonly string[]) =>
+      `Not counted: fees in ${currencies.join(", ")}, which no gift was put into a programme from.`,
+    currency: "Currency",
+    openFraud: "Open fraud cases",
+    lost: "Lost to fraud",
+    lossRate: "Of everything paid",
+    lossTarget: "The target is under half a percent.",
+    paidOut: "Paid",
+    noFraud: "Nothing paid yet",
   },
   grievances: {
     title: "Grievances",
