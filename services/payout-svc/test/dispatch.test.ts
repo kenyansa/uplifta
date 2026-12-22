@@ -257,7 +257,9 @@ describe("kill switches", () => {
       const { status, body } = await stop(kind, subject);
       expect(status).toBe(200);
       const started = mpesa.orders.length;
-      await sleep(500);
+      // Those that looked at the switch before it was thrown may still reach the rail; on a
+      // busy machine their commit and call took longer than 500 ms once.
+      await sleep(2000);
       const sent = mpesa.orders.length;
       // Those that were past the switch when it was thrown: at most one for
       // each place at the rail.
@@ -690,5 +692,52 @@ describe("a copy that has to stop", () => {
     await sleep(ms);
     const stopped = await Promise.race([queue.close().then(() => "stopped"), sleep(5000, "hangs")]);
     expect(stopped).toBe("stopped");
+  });
+});
+
+describe("what Prometheus is told", () => {
+  /** The value of one series on /metrics, as Prometheus would read it. */
+  const scrape = async () => {
+    const { body } = await app.inject({ method: "GET", url: "/metrics" });
+    return (name: string, labels = "") => {
+      const line = body
+        .split("\n")
+        .find((one) => one.startsWith(`${name}{${labels}`) || one.startsWith(`${name} `));
+      return line === undefined ? undefined : Number(line.slice(line.lastIndexOf(" ") + 1));
+    };
+  };
+
+  it("counts payments by state and rail, and attempts by how they ended, from the database", async () => {
+    await funded(3);
+    await funded(2, { rail: "airtel-ke" });
+    airtel.answer = () => ({ state: "failed", code: "account_not_found" });
+    await round(await startCopy());
+    await settles({ confirmed: 3, manual_review: 2 });
+    await pool.query(
+      "INSERT INTO payout_stops (id, kind, subject, reason, stopped_by) VALUES ($1, 'rail', 'mtn-ug', 'test', 'amos')",
+      [uuidV7()],
+    );
+    const read = await scrape();
+    expect(read("payout_transfers", 'rail="mpesa-ke",status="confirmed"')).toBe(3);
+    expect(read("payout_transfers", 'rail="airtel-ke",status="manual_review"')).toBe(2);
+    // Every rail and state is there, at 0 where there is nothing.
+    expect(read("payout_transfers", 'rail="orange-bw",status="unknown"')).toBe(0);
+    expect(read("payout_attempts_ended", 'rail="mpesa-ke",outcome="confirmed"')).toBe(3);
+    expect(read("payout_attempts_ended", 'rail="airtel-ke",outcome="failed"')).toBe(2);
+    expect(read("payout_unknown_oldest_seconds", 'rail="mpesa-ke"')).toBe(0);
+    expect(read("payout_paid_more_than_once")).toBe(0);
+    expect(read("payout_stops_active", 'kind="rail"')).toBe(1);
+  });
+
+  it("says how long an unknown outcome has waited", async () => {
+    await funded(1);
+    mpesa.answer = () => Promise.reject(new RailUnclear("the rail did not answer"));
+    await round(await startCopy());
+    await settles({ unknown: 1 });
+    await pool.query(
+      "UPDATE transfer_attempts SET submitted_at = now() - interval '40 minutes' WHERE status = 'unknown'",
+    );
+    const read = await scrape();
+    expect(read("payout_unknown_oldest_seconds", 'rail="mpesa-ke"')).toBeGreaterThan(2399);
   });
 });

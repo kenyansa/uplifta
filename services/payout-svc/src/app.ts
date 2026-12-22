@@ -16,6 +16,7 @@ import {
   type Rail,
 } from "@uplifta/contracts";
 import type { Pool } from "@uplifta/db";
+import { registerPayoutMetrics } from "./metrics.ts";
 import { money, type CurrencyCode } from "@uplifta/money";
 import type { Logger } from "@uplifta/logger";
 import { CallbackRefused, RailUnclear, type PayoutRail } from "@uplifta/rails";
@@ -295,6 +296,7 @@ export function buildApp(dependencies: Dependencies): App {
     authenticate,
     checks: { postgres: () => pool.query("SELECT 1"), ...dependencies.checks },
   });
+  registerPayoutMetrics(app.metrics, pool);
   const scopeOf = ({ country, programmeId }: Batch | Cycle | Transfer) => ({
     country,
     programmeId,
