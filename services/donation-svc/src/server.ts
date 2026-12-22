@@ -1,3 +1,4 @@
+import { timed } from "./metrics.ts";
 import { fileURLToPath } from "node:url";
 import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createRelay, kafkaPublisher, outboxMigrations } from "@uplifta/outbox";
@@ -83,7 +84,7 @@ export function refundWindowFrom(env: NodeJS.ProcessEnv): number {
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "donation-svc", port: 4001 });
   const authenticate = authenticatorFor(config);
-  const gateways = { paypal: payPalFrom(process.env), daraja: darajaFrom(process.env) };
+  const gateways = timed({ paypal: payPalFrom(process.env), daraja: darajaFrom(process.env) });
   const refundWindowHours = refundWindowFrom(process.env);
   const sealer = sealerFrom("DONATION_SEALING_KEY", "receipt-email");
   const fingerprints = sealerFrom("DONATION_SEALING_KEY", "fingerprint");

@@ -15,7 +15,7 @@ export {
   type ServiceConfigOptions,
 } from "./config.ts";
 export { startDaily, untilHour } from "./daily.ts";
-export { HttpProblem } from "./problem.ts";
+export { HttpProblem, routeOf } from "./problem.ts";
 export { startRounds } from "./rounds.ts";
 export { runService, type RunOptions, type StartContext } from "./run.ts";
 export type { FieldError, ZodTypeProvider } from "./zod.ts";

@@ -1,6 +1,7 @@
 import type { Authenticate } from "@uplifta/auth";
 import { createApp, type App } from "@uplifta/service";
 import type { Engine } from "./donations.ts";
+import { registerDonationMetrics } from "./metrics.ts";
 import { registerRoutes } from "./routes.ts";
 
 export interface Dependencies extends Engine {
@@ -18,6 +19,7 @@ export function buildApp({ version, authenticate, payPalClientId, ...engine }: D
     authenticate,
     checks: { postgres: () => engine.pool.query("SELECT 1") },
   });
+  registerDonationMetrics(app);
   registerRoutes(app, engine, payPalClientId);
   return app;
 }
