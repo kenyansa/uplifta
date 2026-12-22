@@ -95,7 +95,14 @@ function compose(args: string[], options: { capture?: boolean } = {}): string {
 const TOPIC_PARTITIONS = 3;
 
 /** Every Kafka consumer, by name. Each needs a dead-letter topic, `dlq.<consumer>`. */
-const CONSUMERS = ["audit-svc", "ledger-svc", "notify-svc", "recon-svc", "risk-svc"];
+const CONSUMERS = [
+  "audit-svc",
+  "insights-svc",
+  "ledger-svc",
+  "notify-svc",
+  "recon-svc",
+  "risk-svc",
+];
 
 const TOPICS = [...EVENT_TOPICS, ...CONSUMERS.map((consumer) => `dlq.${consumer}`)];
 
@@ -108,12 +115,29 @@ function existingTopics(): Set<string> {
 
 /**
  * Creates the event topics (spec §12) and the dead-letter topics. Nothing creates topics on the
- * fly: the outbox relay fails on an unknown one, so a typo cannot go unseen.
+ * fly: the outbox relay fails on an unknown one, so a typo cannot go unseen. Event topics keep
+ * every event, as replays need (ADR-0014): Redpanda would delete them after a week.
  */
 function createTopics(): void {
   const existing = existingTopics();
   const missing = TOPICS.filter((topic) => !existing.has(topic));
-  if (missing.length === 0) return;
+  if (missing.length > 0) {
+    compose(
+      [
+        "exec",
+        "-T",
+        "redpanda",
+        "rpk",
+        "topic",
+        "create",
+        "-p",
+        String(TOPIC_PARTITIONS),
+        ...missing,
+      ],
+      { capture: true },
+    );
+    print(`Created ${String(missing.length)} Kafka topics.`);
+  }
   compose(
     [
       "exec",
@@ -121,14 +145,13 @@ function createTopics(): void {
       "redpanda",
       "rpk",
       "topic",
-      "create",
-      "-p",
-      String(TOPIC_PARTITIONS),
-      ...missing,
+      "alter-config",
+      ...EVENT_TOPICS,
+      "--set",
+      "retention.ms=-1",
     ],
     { capture: true },
   );
-  print(`Created ${String(missing.length)} Kafka topics.`);
 }
 
 /**
