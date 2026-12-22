@@ -1,0 +1,10 @@
+[
+  {
+    "targets": [
+      "host.docker.internal:4010"
+    ],
+    "labels": {
+      "job": "insights-svc"
+    }
+  }
+]
