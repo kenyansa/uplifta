@@ -165,9 +165,14 @@ In our sandbox rail, a beneficiary with the number `+256 770 123 450` to `463` i
 2. Under **Settings → API key**, create a key and copy it to `AFRICASTALKING_API_KEY`.
 3. Leave `AFRICASTALKING_USERNAME` as `sandbox`. It is the same for everyone.
 
-- **Callbacks:** the USSD URL and the SMS delivery-report URL are set in the dashboard, so they must be changed there for every new tunnel address.
+- **Callbacks:** set in the dashboard, so they must be changed there for every new tunnel address. `npm run tunnel` prints the two that beneficiaries need (PLAN 4.3); they hold a secret, made from `BENEFICIARY_CALLBACK_SECRET`, because Africa's Talking signs nothing.
+- **The beneficiary's USSD menu:**
+  1. Run `npm run infra:up` and `npm run dev`, then `npm run tunnel`.
+  2. In the sandbox app, under **USSD → Create Channel**, pick a free channel number and paste the **USSD callback** address. The code to dial is `*384*` and your number, like `*384*12345#`; put it in `.env` as `BENEFICIARY_USSD_CODE`, so that payment messages name it.
+  3. Under **SMS → SMS Callback URLs → Incoming Messages**, paste the **Incoming SMS** address. Text messages to the sandbox's short code become grievances.
+  4. Open the simulator, enter the phone of a beneficiary of the demo, and dial the code. The demo's made-up numbers are refused by the simulator, so use `+254708374149`: in the demo it is a Kenyan's payout number.
 - **To see the messages:** open <https://simulator.africastalking.com:1517>, enter `+254708374149` (or your `SMS_SANDBOX_PHONE`) and choose SMS (unconfirmed: the page could not be reached from the command line). Set `SMS_PROVIDER=africastalking` in `.env` first; without it, messages go to Mailpit.
-- **Limits:** messages reach the simulator in the dashboard, not real phones.
+- **Limits:** messages reach the simulator in the dashboard, not real phones. A USSD session lasts about 20 seconds per screen; our answers take one call to the registry, and one more to file.
 - **What it did** (seen on 2026-12-17):
   - Nearly everything is HTTP 201, refusals too. `statusCode` in the answer tells: 101 is sent, 403 a number that cannot be.
   - An empty message or a missing number is HTTP 400, a wrong key or user 401, both in plain text.

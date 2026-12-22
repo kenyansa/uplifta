@@ -13,6 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, setEnvValue } from "./lib/local-env.ts";
 import { registerPayPalWebhook } from "./lib/paypal-webhook.ts";
 import { isPublished, tunnelUrl } from "./lib/tunnel.ts";
+import { callbackPaths } from "../services/notify-svc/src/callback-secret.ts";
 
 const IMAGE = "cloudflare/cloudflared:2026.12.0";
 const VARIABLE = "PUBLIC_CALLBACK_BASE_URL";
@@ -64,6 +65,18 @@ async function tellPayPal(url: string): Promise<void> {
   }
 }
 
+/** Its dashboard has to be told by hand (docs/sandboxes.md). The addresses hold a secret. */
+function showAfricasTalking(url: string): void {
+  const secret = parseEnv(readFileSync(envFile, "utf8")).get("BENEFICIARY_CALLBACK_SECRET") ?? "";
+  if (secret === "") return;
+  const paths = callbackPaths(secret);
+  process.stdout.write(
+    "For Africa's Talking's dashboard (keep them to yourself: they are the only proof):\n" +
+      `  USSD callback:    ${url}${paths.ussd}\n` +
+      `  Incoming SMS:     ${url}${paths.sms}\n`,
+  );
+}
+
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   process.stderr.write("usage: npm run tunnel [-- <port>]\n");
   process.exitCode = 1;
@@ -100,6 +113,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
         `Saved as ${VARIABLE} in .env. Restart services to pick it up. Ctrl+C to stop.\n`,
     );
     void tellPayPal(url);
+    if (port === GATEWAY_PORT) showAfricasTalking(url);
   });
 
   let stopping = false;

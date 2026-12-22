@@ -2,7 +2,7 @@
 // KYB-7): the USSD menu, and text messages sent to us. Neither keeps the
 // caller's number: registry-svc is told it once, to find whose it is.
 // Not signed, so the address holds a secret, as for Daraja's (PLAN 2.7).
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import type { Pool } from "@uplifta/db";
 import { money, type CurrencyCode } from "@uplifta/money";
 import { HttpProblem, type App, type ZodTypeProvider } from "@uplifta/service";
@@ -12,9 +12,9 @@ import { NotOurCountry, type Caller, type Grievances } from "./people.ts";
 import type { SendSms } from "./sms.ts";
 import { TEXTS, languageOf, smsFiled, smsGrievance, ussd, type Facts } from "./ussd.ts";
 
-/** The secret part of an address: `cbs_`, so that the logger hides it. */
-export const callbackSecret = (secret: string, channel: "ussd" | "sms"): string =>
-  `cbs_${createHmac("sha256", secret).update(`uplifta beneficiary ${channel}`).digest("hex")}`;
+import { callbackSecret } from "./callback-secret.ts";
+
+export { callbackSecret } from "./callback-secret.ts";
 
 export interface ChannelOptions {
   pool: Pool;
