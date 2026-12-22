@@ -430,6 +430,29 @@ export interface DayMatch {
   opened: number;
 }
 
+export type GrievanceKind =
+  "not_received" | "wrong_person" | "money_taken" | "staff_misconduct" | "other";
+export type GrievanceStatus = "open" | "taken" | "resolved";
+/** What registry-svc lets this person see (D41): `complete` false is its existence only. */
+export interface Grievance {
+  grievance_id: string;
+  number: string;
+  channel: "ussd" | "sms";
+  country: Country;
+  kind: GrievanceKind;
+  status: GrievanceStatus;
+  beneficiary_id: string | null;
+  words_token: string | null;
+  holding: boolean;
+  owner: string | null;
+  resolution: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  filed_at: string;
+  version: number;
+  complete: boolean;
+}
+
 async function call<T>(path: string, change?: Sent): Promise<T> {
   const token = await accessToken();
   let response = await send(token, path, change);
@@ -501,6 +524,15 @@ export const api = {
   reconCases: async (status: ReconStatus | "unresolved") =>
     (await call<{ cases: ReconCase[] }>(at("/recon/cases", { status, limit: 200 }))).cases,
   reconCase: (id: string) => call<ReconCase>(`/recon/cases/${part(id)}`),
+  grievances: async (filter: { status?: GrievanceStatus; beneficiary_id?: string }) =>
+    (await call<{ grievances: Grievance[] }>(at("/grievances", filter))).grievances,
+  grievance: (id: string) => call<Grievance>(`/grievances/${part(id)}`),
+  takeGrievance: (id: string, version: number, key: string) =>
+    call<Grievance>(`/grievances/${part(id)}/take`, { key, body: { version } }),
+  holdForGrievance: (id: string, said: { version: number; reason: string }, key: string) =>
+    call<Grievance>(`/grievances/${part(id)}/hold`, { key, body: said }),
+  resolveGrievance: (id: string, said: { version: number; resolution: string }, key: string) =>
+    call<Grievance>(`/grievances/${part(id)}/resolve`, { key, body: said }),
   reconReport: () => call<ReconReport>("/recon/report"),
   takeCase: (id: string, version: number, key: string) =>
     call<ReconCase>(`/recon/cases/${part(id)}/take`, { key, body: { version } }),

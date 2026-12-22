@@ -8,6 +8,9 @@ import type {
   Outcome,
   PersonStatus,
   ReconKind,
+  Grievance,
+  GrievanceKind,
+  GrievanceStatus,
   ReconStatus,
   StopKind,
   TransferStatus,
@@ -34,6 +37,7 @@ export const ROLE_NAMES: Record<string, string> = {
   finance_approver: "Finance (approves)",
   risk_analyst: "Risk analyst",
   auditor: "Auditor",
+  integrity_officer: "Integrity officer",
   admin: "Administrator",
 };
 
@@ -109,6 +113,7 @@ const MODULE_NAMES: Record<Module["id"], string> = {
   programmes: "Programmes",
   registry: "Registry",
   verify: "Verify",
+  beneficiary: "Beneficiary",
   pay: "Pay",
   insights: "Insights",
   trace: "Trace",
@@ -127,6 +132,10 @@ const PAGE_NAMES: Record<PageLink["id"], { name: string; about: string }> = {
   ledger: { name: "Ledger", about: "Every account, and every entry behind its balance." },
   registry: { name: "Registry", about: "People, their households and their records." },
   verify: { name: "Verify", about: "Checks by a second person, duplicates and fraud cases." },
+  grievances: {
+    name: "Grievances",
+    about: "What beneficiaries report by USSD and SMS, and what was done about it.",
+  },
   insights: { name: "Insights", about: "How programmes are doing." },
   settings: { name: "Settings", about: "Users, organisation and configuration." },
 };
@@ -172,6 +181,12 @@ export const text = {
     notFound: "We could not find this.",
     other: "Something went wrong on our side. Try again in a moment.",
     codes: {
+      grievance_open:
+        "A grievance about this person is still open. Resolve it before releasing them.",
+      already_holding: "Their payouts are already paused for this grievance.",
+      nobody_to_hold: "This grievance is linked to nobody, so there are no payouts to pause.",
+      not_payable: "This person is not being paid, so there is nothing to pause.",
+      grievance_not_found: "There is no such grievance, or it is not yours to see.",
       own_batch: "You made this batch, so somebody else must approve it.",
       admins_cannot_approve: "Administrators cannot approve payments.",
       batch_changed: "The batch has changed. Look at it again before you approve it.",
@@ -406,6 +421,50 @@ export const text = {
     matchRun: "Match",
     matched: (m: { items: number; matched: number; opened: number }) =>
       `${String(m.matched)} of ${String(m.items)} agree; ${String(m.opened)} new case${m.opened === 1 ? "" : "s"}.`,
+  },
+  grievances: {
+    title: "Grievances",
+    lead: "What beneficiaries report by USSD or text message. One about a payment pauses that person's payouts until somebody looks into it.",
+    integrityLead:
+      "Allegations against staff and agents. Nobody else sees them: not the other teams, not administrators. Auditors see only that they exist.",
+    auditorLead:
+      "Every grievance is listed, with what happened to it. Allegations against staff show only that they exist.",
+    queue: "Grievances, oldest first",
+    show: { open: "Open", taken: "Being looked into", resolved: "Resolved" },
+    empty: "No grievances here",
+    emptyHint: "They arrive from the USSD menu and text messages.",
+    number: "Number",
+    kind: "About",
+    channel: "By",
+    country: "Country",
+    filed: "Filed",
+    holding: "Payouts",
+    paused: "Paused",
+    owner: "Taken by",
+    nobody: "Nobody yet",
+  },
+  grievance: {
+    name: (number: string) => `Grievance ${number}`,
+    restricted: "Restricted: only integrity officers see more than that this exists.",
+    person: "Beneficiary",
+    nobody: "Nobody we know: the number is no beneficiary's",
+    words: "What they said",
+    noWords: "They gave no words",
+    wordsLabel: "What they said",
+    resolution: "Resolution",
+    resolvedBy: "Resolved by",
+    take: "Take it",
+    takeLead: "Whoever takes a grievance looks into it, and resolves it.",
+    hold: "Pause their payouts",
+    holdLead:
+      "Pause this person's payouts until this grievance is resolved. Payments already with a provider still finish.",
+    holdWhy: "Why pause their payouts",
+    holdDo: "Pause payouts",
+    resolve: "Resolve",
+    resolveLead:
+      "Say what was found and done. Their payouts start again if nothing else holds them.",
+    resolveWhy: "What was found, and what was done",
+    resolveDo: "Resolve it",
   },
   reconCase: {
     name: (id: string) => `Case ${id}`,
@@ -800,6 +859,23 @@ export const RECON_STATUS: Record<ReconStatus, { tone: Tone; label: string }> = 
   open: { tone: "attention", label: "Open" },
   taken: { tone: "progress", label: "Being settled" },
   resolved: { tone: "success", label: "Settled" },
+};
+
+export const GRIEVANCE_KIND: Record<GrievanceKind, string> = {
+  not_received: "Money did not come",
+  wrong_person: "Paid to someone else",
+  money_taken: "Someone took their money",
+  staff_misconduct: "A staff member or agent",
+  other: "Something else",
+};
+export const GRIEVANCE_STATUS: Record<GrievanceStatus, { tone: Tone; label: string }> = {
+  open: { tone: "attention", label: "Open" },
+  taken: { tone: "progress", label: "Being looked into" },
+  resolved: { tone: "success", label: "Resolved" },
+};
+export const CHANNEL_NAMES: Record<Grievance["channel"], string> = {
+  ussd: "USSD",
+  sms: "Text message",
 };
 
 export function messageFor(error: unknown): string {

@@ -16,6 +16,11 @@ export const READ_REGISTRY = [
   "auditor",
 ];
 
+/** Who looks into grievances about payments, and everything else but staff (registry-svc). */
+export const GRIEVANCE_HANDLERS = ["verifier", "risk_analyst"];
+/** Allegations against staff: nobody else, admins included (D41). */
+export const INTEGRITY = ["integrity_officer"];
+
 export interface PageLink {
   id:
     | "programmes"
@@ -23,6 +28,7 @@ export interface PageLink {
     | "reviews"
     | "stops"
     | "reconciliation"
+    | "grievances"
     | "trail"
     | "ledger"
     | "registry"
@@ -35,7 +41,7 @@ export interface PageLink {
   later?: true;
 }
 export interface Module {
-  id: "programmes" | "registry" | "verify" | "pay" | "insights" | "trace" | "admin";
+  id: "programmes" | "registry" | "verify" | "beneficiary" | "pay" | "insights" | "trace" | "admin";
   pages: readonly PageLink[];
 }
 
@@ -58,6 +64,16 @@ export const MODULES: readonly Module[] = [
         id: "verify",
         path: "/verify",
         roles: ["verifier", "risk_analyst", "auditor"],
+      },
+    ],
+  },
+  {
+    id: "beneficiary",
+    pages: [
+      {
+        id: "grievances",
+        path: "/beneficiary/grievances",
+        roles: [...GRIEVANCE_HANDLERS, ...INTEGRITY, "auditor"],
       },
     ],
   },

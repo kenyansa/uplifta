@@ -13,6 +13,7 @@ import { money } from "@uplifta/money";
 import {
   createTopics,
   freePort,
+  startMailpit,
   startRabbitMq,
   startServices,
   startVault,
@@ -76,9 +77,17 @@ export const USERS = {
     programmes: ["*"],
   },
   auditor: { id: "1a000000-0000-4000-8000-00000000001a", roles: ["auditor"], ...everywhere },
+  integrity: {
+    id: "1e000000-0000-4000-8000-00000000001e",
+    roles: ["integrity_officer"],
+    ...everywhere,
+  },
   admin: { id: "1b000000-0000-4000-8000-00000000001b", roles: ["admin"], ...everywhere },
 } as const;
 export type UserName = keyof typeof USERS;
+
+/** In the addresses Africa's Talking calls back (notify-svc). */
+export const CALLBACK_SECRET = "a secret in africa's talking's callbacks";
 
 export interface Stack {
   site: string;
@@ -96,11 +105,13 @@ export async function startStack(at: {
   const { pgUrl, redisUrl, brokers } = at;
   const sitePort = await freePort();
   const site = `http://localhost:${String(sitePort)}`;
-  const [signIn, rabbit, vault, anchors] = await Promise.all([
+  const [signIn, rabbit, vault, anchors, mailpit] = await Promise.all([
     startSignInServer(site, USERS),
     startRabbitMq(),
     startVault(),
     mkdtemp(join(tmpdir(), "admin-web-anchors-")),
+    // notify-svc's text messages, as on a developer's machine.
+    startMailpit(),
     createTopics(brokers, [...TOPICS, ...SERVICE_NAMES.map((name) => `dlq.${name}`)]),
   ]);
   const { auth } = signIn;
@@ -121,6 +132,7 @@ export async function startStack(at: {
       "audit-svc",
       "rail-simulator",
       "recon-svc",
+      "notify-svc",
     ],
     all: SERVICE_NAMES,
     keys: auth,
@@ -142,6 +154,7 @@ export async function startStack(at: {
         "rail-simulator": { RAIL_SIMULATOR_SECRET: secret, RAIL_CALLBACK_BASE_URL: callbacks },
         "vault-svc": { VAULT_ADDR: vault.url, VAULT_TOKEN_VAULT_SVC: vaultToken },
         "audit-svc": { AUDIT_ANCHOR_DIR: anchors },
+        "notify-svc": { SMTP_URL: mailpit.smtpUrl, BENEFICIARY_CALLBACK_SECRET: CALLBACK_SECRET },
       };
     },
   });
@@ -172,7 +185,12 @@ export async function startStack(at: {
       await server.close();
       services.stop();
       signIn.close();
-      await Promise.all([rabbit.stop(), vault.stop(), rm(anchors, { recursive: true })]);
+      await Promise.all([
+        rabbit.stop(),
+        vault.stop(),
+        mailpit.stop(),
+        rm(anchors, { recursive: true }),
+      ]);
     },
   };
 }

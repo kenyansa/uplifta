@@ -14,7 +14,8 @@ import { STATEMENT } from "../../field-app/src/text.ts";
 import { signedText } from "../../../services/registry-svc/src/agents.ts";
 import { newId } from "../src/ids.ts";
 import { phoneOf } from "./phone.ts";
-import { USERS, startStack, type Stack, type UserName } from "./stack.ts";
+import { callbackSecret } from "../../../services/notify-svc/src/channel.ts";
+import { CALLBACK_SECRET, USERS, startStack, type Stack, type UserName } from "./stack.ts";
 
 type Axe = typeof axeCore;
 const PHONE = { width: 375, height: 740 };
@@ -610,6 +611,102 @@ describe("reconciliation", () => {
   });
 });
 
+describe("a grievance", () => {
+  /** As Africa's Talking calls us: the gateway, then notify-svc. */
+  const callback = async (channel: "ussd" | "sms", form: Record<string, string>) => {
+    const path = channel === "ussd" ? "ussd" : "sms";
+    const response = await fetch(
+      `${stack.site}/api/beneficiary-channel/${path}/${callbackSecret(CALLBACK_SECRET, channel)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(form).toString(),
+      },
+    );
+    return { status: response.status, text: await response.text() };
+  };
+  // A Kenyan whom the first journey paid.
+  const person = DEMO[0]?.people.filter(({ status }) => status === "approved").at(-1);
+  const phone = `+254${(person?.phone ?? "").replace(/^0/, "")}`;
+  const session = crypto.randomUUID();
+  const dial = (text: string) =>
+    callback("ussd", { sessionId: session, serviceCode: "*384*1#", phoneNumber: phone, text });
+
+  it("checks the last payment, is filed by USSD, pauses payouts and is resolved in Admin", async () => {
+    // In Swahili, the language of their record.
+    expect((await dial("")).text).toMatch(/^CON Uplifta\n1\. Hali yangu/);
+    await expect
+      .poll(async () => (await dial("2")).text, { timeout: 30_000 })
+      .toMatch(/^END Malipo yako ya mwisho: KES [\d,]+ tarehe \d\d\/\d\d\/\d{4}\.$/);
+    expect((await dial("3*1")).text).toMatch(/^CON Tueleze/);
+    const filed = await dial("3*1*Pesa ya Desemba haikufika");
+    expect(filed.text).toMatch(/^END Asante\. Namba yako ni G[A-Z2-9]{6}\. .*yamesimamishwa/);
+    const number = /G[A-Z2-9]{6}/.exec(filed.text)?.[0] ?? "";
+    // Its payouts are paused at once (D42): it is on hold, which payouts respect.
+    expect((await dial("1")).text).toMatch(/^END Malipo yako yamesimamishwa/);
+
+    const verifier = await enter("verifier", "/beneficiary/grievances");
+    await verifier.getByRole("link", { name: number }).click();
+    await verifier.getByRole("heading", { name: `Grievance ${number}` }).waitFor();
+    await verifier.getByText("Paused", { exact: true }).first().waitFor();
+    await checkAccess(verifier, "grievance");
+    await verifier.getByRole("button", { name: "Take it" }).click();
+    await verifier.getByRole("heading", { name: "Resolve" }).waitFor();
+    await verifier.getByRole("button", { name: "Reveal: What they said" }).click();
+    await verifier.getByLabel("Why do you need to see it?").fill("To look into the grievance");
+    await verifier.getByRole("button", { name: "Reveal", exact: true }).click();
+    await verifier.getByText("Pesa ya Desemba haikufika").waitFor();
+
+    const before = await ask("verifier", "GET", `/beneficiaries/${person?.id ?? ""}`);
+    expect(before.body).toMatchObject({ status: "on_hold" });
+    await verifier
+      .getByLabel("What was found, and what was done")
+      .fill("The provider confirmed the payment arrived late");
+    await verifier.getByRole("button", { name: "Resolve it" }).click();
+    await verifier.getByText("Resolved", { exact: true }).first().waitFor();
+    const after = await ask("verifier", "GET", `/beneficiaries/${person?.id ?? ""}`);
+    expect(after.body).toMatchObject({ status: "approved" });
+  });
+
+  it("about staff, by SMS, is seen only by integrity officers", async () => {
+    const sent = await callback("sms", {
+      id: `ATXid_${crypto.randomUUID()}`,
+      from: phone,
+      to: "12345",
+      text: "4 The agent asked me for 500 shillings",
+      date: "2026-12-21 10:00:00",
+    });
+    expect(sent.status).toBe(200);
+    const { body } = await ask("integrity", "GET", "/grievances?status=open");
+    const [allegation] = body["grievances"] as { grievance_id: string; number: string }[];
+    // Who filed it is theirs to know, and nobody else's.
+    expect(allegation).toMatchObject({ kind: "staff_misconduct", beneficiary_id: person?.id });
+    const id = allegation?.grievance_id ?? "";
+
+    const integrity = await enter("integrity", "/beneficiary/grievances");
+    await integrity.getByRole("link", { name: allegation?.number ?? "" }).click();
+    await integrity.getByRole("button", { name: "Take it" }).click();
+    await integrity.getByRole("button", { name: "Reveal: What they said" }).click();
+    await integrity.getByLabel("Why do you need to see it?").fill("To look into the allegation");
+    await integrity.getByRole("button", { name: "Reveal", exact: true }).click();
+    await integrity.getByText("The agent asked me for 500 shillings").waitFor();
+    await checkAccess(integrity, "allegation");
+
+    // Nobody else, past the app too (D41).
+    for (const user of ["verifier", "risk", "admin"] as const) {
+      expect([403, 404], user).toContain((await ask(user, "GET", `/grievances/${id}`)).status);
+    }
+    expect((await ask("auditor", "GET", `/grievances/${id}`)).body).toMatchObject({
+      complete: false,
+      words_token: null,
+      owner: null,
+    });
+    const auditor = await enter("auditor", `/beneficiary/grievances/${id}`);
+    await auditor.getByText("Restricted: only integrity officers").waitFor();
+    expect(await auditor.getByRole("button", { name: /Take|Reveal/ }).count()).toBe(0);
+  });
+});
+
 describe("each role", () => {
   const menu = async (page: Page) =>
     (await page.getByRole("navigation", { name: "Modules" }).getByRole("link").allInnerTexts()).map(
@@ -634,6 +731,7 @@ describe("each role", () => {
       "Insights",
     ]);
     expect(await all("officer")).toEqual(["Overview", "Programmes", "Registry", "Insights"]);
+    expect(await all("integrity")).toEqual(["Overview", "Grievances"]);
     expect(await all("admin")).toEqual([
       "Overview",
       "Programmes",
@@ -646,6 +744,7 @@ describe("each role", () => {
       "Programmes",
       "Registry",
       "Verify",
+      "Grievances",
       ...finance,
       "Audit trail",
       "Ledger",

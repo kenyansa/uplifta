@@ -10,6 +10,8 @@ import { LedgerPage } from "./pages/ledger.tsx";
 import { NewBatchPage } from "./pages/new-batch.tsx";
 import { ProgrammePage } from "./pages/programme.tsx";
 import { ProgrammesPage } from "./pages/programmes.tsx";
+import { GrievancePage } from "./pages/grievance.tsx";
+import { GrievancesPage } from "./pages/grievances.tsx";
 import { ReconCasePage } from "./pages/recon-case.tsx";
 import { ReconciliationPage } from "./pages/reconciliation.tsx";
 import { ReviewsPage } from "./pages/reviews.tsx";
@@ -179,6 +181,8 @@ const PAGES: readonly (readonly [string, PageLink["id"], ReactNode])[] = [
   ["verify", "verify", <VerifyPage key="" />],
   ["registry/duplicates/:id/:other", "registry", <ComparePage key="" />],
   ["verify/cases/:id", "verify", <CasePage key="" />],
+  ["beneficiary/grievances", "grievances", <GrievancesPage key="" />],
+  ["beneficiary/grievances/:id", "grievances", <GrievancePage key="" />],
   ["pay/batches", "batches", <BatchesPage key="" />],
   ["pay/batches/new", "batches", <NewBatchPage key="" />],
   ["pay/batches/:id", "batches", <BatchPage key="" />],
