@@ -20,7 +20,7 @@
     "build": "turbo run build",
     "typecheck": "tsc -p tsconfig.json && turbo run typecheck",
     "lint": "npm run lint:services && npm run lint:apps && npm run lint:packages && npm run lint:rest && prettier --check .",
-    "lint:services": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js services --max-warnings=0",
+    "lint:services": "node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js services --max-warnings=0",
     "lint:apps": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js apps --max-warnings=0",
     "lint:packages": "node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js packages --max-warnings=0",
     "lint:rest": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . --ignore-pattern 'services/**' --ignore-pattern 'apps/**' --ignore-pattern 'packages/**' --max-warnings=0",
