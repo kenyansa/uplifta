@@ -76,6 +76,10 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D41 | 2026-12-21 | **Allegations against staff are read only by a new role, `integrity_officer`**: nobody else, admins included. Auditors see only that one exists. |
 | D42 | 2026-12-21 | **A grievance about a payment freezes the beneficiary's payouts when it is filed** ("not received", "paid to someone else", "someone took my money"), until a person reviews it. Other kinds freeze only if staff decide. |
 | D43 | 2026-12-21 | **Anyone may file by USSD or SMS.** A number the registry knows, by the vault's blind index, is linked to its beneficiary and may see their status and last payment; an unknown one may still file, linked to nobody, and sees nothing. |
+| D44 | 2026-12-22 | **Insights' money figures come from the ledger's lines** (`ledger.entry.posted`, ADR-0014), so dashboards match the ledger; counts, the funnel and times come from domain events. A donor sees what each programme received of their own gifts, never a beneficiary. |
+| D45 | 2026-12-22 | **Risk and recon publish events for Insights**: `risk.case_changed` on `risk.decisions`, `recon.case_changed` and `recon.run_completed` on `recon.exceptions`. Ids, kinds, statuses and counts only. |
+| D46 | 2026-12-22 | **Public figures resting on fewer than 10 beneficiaries are hidden**, and so is any figure from which a hidden one could be worked out. Public figures are per country and in all, never finer. |
+| D47 | 2026-12-22 | **Staff dashboards are a new Admin module, Insights**, open to every staff role within their scopes: figures only, no personal data. |
 
 ---
 

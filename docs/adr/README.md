@@ -23,3 +23,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0011](0011-staff-read-personal-data-through-the-gateway.md) | Let staff read personal data through the gateway, which keeps no copy          | Accepted |
 | [ADR-0012](0012-reconciliation-keeps-its-own-copy.md)            | Reconcile from recon-svc's own copy of events, and resolve by maker-checker    | Accepted |
 | [ADR-0013](0013-grievances-are-kept-by-the-registry.md)          | Grievances are kept by the registry, and allegations against staff by one role | Accepted |
+| [ADR-0014](0014-insights-are-read-models-of-events.md)           | Insights are read models of events, with money from the ledger's lines         | Accepted |
