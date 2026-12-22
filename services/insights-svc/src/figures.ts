@@ -38,16 +38,18 @@ export const ratio = (part: bigint, whole: bigint): number | null =>
 export interface ProgrammeMoney {
   programmeId: string;
   country: string;
-  /** Gifts put into the programme, less those taken back out for refunds. */
+  /** Put into its fund (gifts allocated, or any other funding), less refunds taken back out. */
   received: Money;
   /** What left its reserve for a rail's float: paid to beneficiaries. */
   delivered: Money;
 }
 
 /**
- * By programme, in dollars, from the ledger's own lines: what came in by
- * allocation less what went back, and what was paid. A release, which also
- * closes a reservation, goes back to the fund and is not counted as paid.
+ * By programme, in dollars, from the ledger's own lines: what came into its
+ * fund, less what refunds took back out, and what was paid. Money coming back
+ * from its own reserve (a release, which also closes a reservation) is
+ * neither received nor paid. So received less delivered is always what its
+ * fund and reserve hold.
  */
 export async function programmeMoney(db: Queryable, scope: Scope = ALL): Promise<ProgrammeMoney[]> {
   const { rows } = await db.query<{
@@ -62,7 +64,7 @@ export async function programmeMoney(db: Queryable, scope: Scope = ALL): Promise
          FROM ledger_flows
         WHERE currency = $1 AND split_part(account_code, ':', 1) IN ('programme_fund', 'payout_reserved'))
      SELECT p.programme_id AS "programmeId", p.country,
-            coalesce(sum(f.credits) FILTER (WHERE f.account = 'programme_fund' AND f.posting_kind = 'allocated'), 0)
+            coalesce(sum(f.credits) FILTER (WHERE f.account = 'programme_fund' AND f.posting_kind <> 'reservation_closed'), 0)
               - coalesce(sum(f.debits) FILTER (WHERE f.account = 'programme_fund' AND f.posting_kind = 'deallocated'), 0)
               AS received,
             coalesce(sum(f.debits) FILTER (WHERE f.account = 'payout_reserved' AND f.posting_kind = 'reservation_closed'), 0)

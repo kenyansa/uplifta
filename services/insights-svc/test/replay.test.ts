@@ -37,6 +37,7 @@ async function consume(db: Pool, brokers: string[], expected: number): Promise<v
     pool: db,
     registry: insightsEvents,
     handler: take,
+    deadLetterTopic: "dlq.insights-svc",
     logger,
   });
   await consumer.start();
@@ -59,7 +60,7 @@ async function consume(db: Pool, brokers: string[], expected: number): Promise<v
 
 it("builds the same models again from the start of every topic", async () => {
   const brokers = inject("kafkaBrokers");
-  await createTopics(brokers, [...TOPICS, "dlq.insights-svc", "dlq.insights-svc-g2"]);
+  await createTopics(brokers, [...TOPICS, "dlq.insights-svc"]);
   const url = await createTestDatabase(inject("pgUrl"), "insights_svc");
   await migrate({ url, sets: migrationSets });
   pool = createPool({ url, applicationName: "insights-replay-test" });

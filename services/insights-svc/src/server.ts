@@ -43,6 +43,8 @@ export async function start(telemetry: Telemetry): Promise<void> {
       // A figure missed would be wrong until the next rebuild: never give up.
       const consumer = createKafkaConsumer({
         consumer: await consumerName(pool),
+        // One for every generation: infra:up makes no topic for a rebuild's new name.
+        deadLetterTopic: "dlq.insights-svc",
         brokers: config.kafkaBrokers,
         topics: TOPICS,
         pool,
