@@ -461,7 +461,9 @@ describe("recon.case_changed v1", () => {
   });
 
   it("is in a payout currency, on a known rail, and keeps the owner and reason to itself", () => {
-    expect(parse({ ...reconCase, amount: { amount_minor: "100", currency: "GBP" } }).success).toBe(false);
+    expect(parse({ ...reconCase, amount: { amount_minor: "100", currency: "GBP" } }).success).toBe(
+      false,
+    );
     expect(parse({ ...reconCase, rail: "paypal" }).success).toBe(false);
     expect(parse({ ...reconCase, owner: "finance-1" }).success).toBe(false);
     expect(parse({ ...reconCase, reason: "Known delay" }).success).toBe(false);
