@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>The demo is asleep · Uplifta</title>
+    <link rel="stylesheet" href="/asleep.css" />
+  </head>
+  <body>
+    <main>
+      <img src="/asleep-logo.svg" alt="Uplifta. Empowering lives. Enabling change." />
+      <h1>The demo is asleep</h1>
+      <p>
+        Uplifta is a demonstration that runs only while somebody is showing it, so that it costs
+        almost nothing. Nothing is broken, and no real money is ever moved.
+      </p>
+      %{ if recording_url != "" ~}
+      <p><a href="${recording_url}">Watch the recording</a></p>
+      %{ endif ~}
+    </main>
+  </body>
+</html>

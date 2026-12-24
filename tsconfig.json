@@ -6,5 +6,6 @@
     "checkJs": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "*.js", "*.mjs", "scripts/**/*.ts"]
+  "exclude": ["**/node_modules", "**/.terraform"],
+  "include": ["*.ts", "*.js", "*.mjs", "scripts/**/*.ts", "infra/aws/**/*.mjs", "infra/aws/**/*.js"]
 }

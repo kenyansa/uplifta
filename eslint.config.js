@@ -14,6 +14,7 @@ export default defineConfig(
       "**/build/**",
       "**/coverage/**",
       "**/.turbo/**",
+      "**/.terraform/**",
       "**/playwright-report/**",
     ],
   },

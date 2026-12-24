@@ -1,0 +1,46 @@
+/* Brand colours from §11.2. The apps' own styles are not here to share. */
+body {
+  margin: 0;
+  background: #f5f6f0;
+  color: #123c35;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+main {
+  box-sizing: border-box;
+  max-width: 36rem;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+img {
+  width: 100%;
+  max-width: 18rem;
+  margin-bottom: 2rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+a {
+  display: inline-block;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.5rem;
+  background: #d7f36a;
+  color: #123c35;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a:focus-visible {
+  outline: 3px solid #123c35;
+  outline-offset: 2px;
+}

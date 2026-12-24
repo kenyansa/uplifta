@@ -1,0 +1,3 @@
+# Copy to demo.auto.tfvars, which is never committed.
+alert_email = "you@example.com"
+# recording_url = "https://..."

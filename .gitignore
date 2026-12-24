@@ -28,6 +28,7 @@ test-results/
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+*.plan
 
 # logs and OS / editor noise
 *.log
