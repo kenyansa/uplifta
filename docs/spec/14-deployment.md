@@ -15,7 +15,7 @@ Managed Kafka, managed RabbitMQ, RDS and NAT gateways bill by the hour whether o
 | Need | How | Cost |
 |---|---|---|
 | Web apps (Connect, Admin, Field) | S3 + CloudFront | Free tier at demo traffic; can stay up permanently |
-| Backend, Postgres, Redpanda, RabbitMQ, Redis, Vault, Keycloak | **One EC2 instance running the same Docker Compose stack**, public subnet, locked-down security group, Caddy for HTTPS | Billed only while running; **started for a demo, stopped after** |
+| Backend, Postgres, Redpanda, RabbitMQ, Redis, Vault, Keycloak | **One EC2 instance running the same Docker Compose stack**, public subnet, security group open to CloudFront only. HTTPS ends at CloudFront (VPC origin, D51, ADR-0015); Caddy passes requests to the gateway and Keycloak | Billed only while running; **started for a demo, stopped after** |
 | Keys / secrets | SSM Parameter Store (standard tier) and one KMS key | Pennies a month |
 | Audit anchor | S3 with Object Lock | Pennies a month |
 | Logs | CloudWatch, short retention | Free tier at demo volume |

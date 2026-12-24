@@ -24,4 +24,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0012](0012-reconciliation-keeps-its-own-copy.md)            | Reconcile from recon-svc's own copy of events, and resolve by maker-checker    | Accepted |
 | [ADR-0013](0013-grievances-are-kept-by-the-registry.md)          | Grievances are kept by the registry, and allegations against staff by one role | Accepted |
 | [ADR-0014](0014-insights-are-read-models-of-events.md)           | Insights are read models of events, with money from the ledger's lines         | Accepted |
-| [ADR-0015](0015-cloudfront-reaches-the-demo-from-inside.md)      | On AWS, CloudFront reaches the demo from inside its network                    | Proposed |
+| [ADR-0015](0015-cloudfront-reaches-the-demo-from-inside.md)      | On AWS, CloudFront reaches the demo from inside its network                    | Accepted |

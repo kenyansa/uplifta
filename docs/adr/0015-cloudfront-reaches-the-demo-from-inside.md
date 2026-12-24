@@ -1,6 +1,6 @@
 # ADR-0015: On AWS, CloudFront reaches the demo from inside its network
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25
 - **Spec:** CLAUDE.md §14.2, D12
 
