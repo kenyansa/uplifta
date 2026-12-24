@@ -5,7 +5,7 @@ Keeps programmes, their payment cycles and their beneficiaries (spec §9). Runs 
 ```sh
 npm run dev -w @uplifta/registry-svc   # needs `npm run infra:up`
 npm test -- --project registry-svc     # needs Docker
-npm run seed:demo                      # the demo's programmes, people and rail floats; needs `npm run dev`
+npm run seed:demo                      # the demo's programmes, census, rail floats and gifts; needs `npm run dev`
 ```
 
 | Path                                                          | Who                                                                              | What                                                                          |
@@ -136,7 +136,7 @@ After each enrollment and each new payout number, `src/duplicates.ts` has `vault
 - **A person decides.** Nobody is merged or rejected for a score. Only the newcomer is set aside; whoever was here first goes on being paid, and the pair shows for both.
 - **The same check tells `risk-svc`** who enrolled them, whom else at exactly that point, and what was noticed about their number (§9.4). It sends ids and findings, never a place or a name.
 - **No answer is not a no.** If `vault-svc` is down, the check is tried again every few seconds, and until it is done they are neither verified nor released (`duplicates_not_checked`).
-- **Whoever was already past verification** when this came, and the seed's people, were not looked at.
+- **Whoever was already past verification** when this came, and the 57 people whom the seed approves directly, were not looked at.
 
 ## Eligibility (KYB-6)
 
@@ -167,6 +167,7 @@ Rules are data (`src/eligibility.ts`). All of a programme's rules have to hold:
 - **Whoever does not fit** stays `verified`, and is decided about again the next time.
 - **Being eligible is not being approved.** A programme manager still approves each person.
 
+- **The seed's census goes through all this** (`seed/villages.ts`): 500 households, 93 of them enrolled by the service's own code. Ten were planted: somebody enrolled twice with one ID card, three written another way, two families with one phone, and five made up by one officer (`officer-siaya-4`) at one spot, at night, all on one phone. The seed marks none of them. The registry sets aside nine of the ten and `risk-svc` opens a case about the officer with all five; `test/villages.test.ts` proves that nobody else stands out.
 - **Only the seed makes approved beneficiaries without all this.** It writes to the database directly, is not part of the service's build, and refuses to run in production.
 - **A cycle pays** those who are `approved` or `active` and have a payout number in use, at the moment it is asked. `payout-svc` keeps its own copy in the batch. Whoever is approved later can be in another batch of the same cycle.
 - **Amounts** are in whole units of the country's own money.

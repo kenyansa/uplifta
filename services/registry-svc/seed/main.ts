@@ -5,7 +5,7 @@ import { serviceConfig, serviceTokens } from "@uplifta/service";
 import { httpLedger } from "../src/ledger.ts";
 import { migrationSets } from "../src/server.ts";
 import { httpVault } from "../src/vault.ts";
-import { seedRegistry } from "./seed.ts";
+import { seedRegistry, seedVillages, type SeedDependencies } from "./seed.ts";
 
 if (process.env["NODE_ENV"] === "production") {
   throw new Error("The demo's people are approved without any check: never in production.");
@@ -15,11 +15,13 @@ const tokens = serviceTokens("registry-svc");
 const pool = createPool({ url: config.databaseUrl, applicationName: "seed-demo" });
 try {
   await migrate({ url: config.databaseUrl, sets: migrationSets });
-  const added = await seedRegistry({
+  const stores: SeedDependencies = {
     pool,
     vault: httpVault({
       baseUrl: "http://127.0.0.1:4006",
       token: () => tokens.for("vault-svc"),
+      // A busy laptop answers late, and nobody waits for this one.
+      timeoutMs: 60_000,
     }),
     ledger: httpLedger({
       baseUrl: "http://127.0.0.1:4002",
@@ -43,14 +45,18 @@ try {
       if (!response.ok) throw new Error(`rail-simulator answered ${String(response.status)}`);
     },
     logger: createLogger({ service: "seed-demo" }),
-  });
+  };
+  const added = await seedRegistry(stores);
+  const counted = await seedVillages(stores);
   const { rows } = await pool.query<{ name: string; approved: number; ready: boolean }>(
     `SELECT p.name, p.accounts_opened_at IS NOT NULL AS ready,
             (count(b.id) FILTER (WHERE b.status = 'approved'))::integer AS approved
        FROM programmes p LEFT JOIN beneficiaries b ON b.programme_id = p.id
       GROUP BY p.id ORDER BY p.created_at`,
   );
-  process.stdout.write(`Added ${String(added)} beneficiaries.\n`);
+  process.stdout.write(
+    `Added ${String(added)} beneficiaries, and counted ${String(counted)} households.\n`,
+  );
   for (const { name, approved, ready } of rows) {
     process.stdout.write(
       `  ${name}: ${String(approved)} approved${ready ? "" : " (the ledger has not opened its accounts yet)"}\n`,
