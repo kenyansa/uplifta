@@ -3,6 +3,12 @@
 // that all of it was rewritten with new hashes. An anchor shows both.
 import { mkdir, open, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { z } from "zod";
 
 export interface Anchor {
@@ -24,22 +30,28 @@ const stored = z.strictObject({
   anchored_at: z.iso.datetime(),
 });
 const FILE = /^\d{19}\.json$/;
+const nameOf = (seq: bigint) => `${seq.toString().padStart(19, "0")}.json`;
+const write = ({ seq, hash, anchoredAt }: Anchor) =>
+  `${JSON.stringify({ seq: seq.toString(), hash, anchored_at: anchoredAt })}\n`;
+const parse = (text: string): Anchor => {
+  const anchor = stored.parse(JSON.parse(text));
+  return { seq: BigInt(anchor.seq), hash: anchor.hash, anchoredAt: anchor.anchored_at };
+};
 
 /**
  * One read-only file per anchor. For the local stack: whoever can write to
- * the directory can still remove them. On AWS, S3 Object Lock takes this
- * place (PLAN 5.2).
+ * the directory can still remove them. On AWS, `s3AnchorStore` takes this
+ * place.
  */
 export function fileAnchorStore(directory: string): AnchorStore {
   return {
-    async save({ seq, hash, anchoredAt }) {
+    async save(anchor) {
       await mkdir(directory, { recursive: true });
-      const name = `${seq.toString().padStart(19, "0")}.json`;
+      const name = nameOf(anchor.seq);
       // "wx" fails if the file exists: an anchor is never overwritten.
       const file = await open(join(directory, name), "wx", 0o444);
       try {
-        const body = { seq: seq.toString(), hash, anchored_at: anchoredAt };
-        await file.writeFile(`${JSON.stringify(body)}\n`);
+        await file.writeFile(write(anchor));
         await file.sync();
       } finally {
         await file.close();
@@ -54,9 +66,60 @@ export function fileAnchorStore(directory: string): AnchorStore {
         names
           .filter((name) => FILE.test(name))
           .sort()
-          .map(async (name) => {
-            const anchor = stored.parse(JSON.parse(await readFile(join(directory, name), "utf8")));
-            return { seq: BigInt(anchor.seq), hash: anchor.hash, anchoredAt: anchor.anchored_at };
+          .map(async (name) => parse(await readFile(join(directory, name), "utf8"))),
+      );
+    },
+  };
+}
+
+/**
+ * One object per anchor, in a bucket whose Object Lock keeps each for a set
+ * time, whoever asks to delete it (infra/aws/demo/anchors.tf). `prefix` names
+ * the chain: a new machine starts a new one, and must not be held against the
+ * anchors of the old.
+ */
+export function s3AnchorStore(options: {
+  bucket: string;
+  prefix: string;
+  client?: Pick<S3Client, "send">;
+}): AnchorStore {
+  const { bucket: Bucket, client = new S3Client() } = options;
+  const prefix = `${options.prefix}/`;
+  return {
+    async save(anchor) {
+      // "*" refuses to write where something is: an anchor is never overwritten.
+      await client.send(
+        new PutObjectCommand({
+          Bucket,
+          Key: `${prefix}${nameOf(anchor.seq)}`,
+          Body: write(anchor),
+          ContentType: "application/json",
+          IfNoneMatch: "*",
+        }),
+      );
+    },
+    async list() {
+      const keys: string[] = [];
+      let ContinuationToken: string | undefined;
+      do {
+        const page = await client.send(
+          new ListObjectsV2Command({
+            Bucket,
+            Prefix: prefix,
+            ...(ContinuationToken === undefined ? {} : { ContinuationToken }),
+          }),
+        );
+        keys.push(...(page.Contents ?? []).map(({ Key = "" }) => Key));
+        ContinuationToken = page.NextContinuationToken;
+      } while (ContinuationToken !== undefined);
+      return Promise.all(
+        keys
+          .filter((key) => FILE.test(key.slice(prefix.length)))
+          .sort()
+          .map(async (Key) => {
+            const { Body } = await client.send(new GetObjectCommand({ Bucket, Key }));
+            if (Body === undefined) throw new Error(`the anchor ${Key} is empty`);
+            return parse(await Body.transformToString());
           }),
       );
     },

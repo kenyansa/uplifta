@@ -34,7 +34,7 @@ Each row's `hash` is SHA-256 of the hash before it and the row's canonical JSON,
 
 **Anchors.** A chain alone cannot show that its newest rows were deleted, or that all of it was rewritten with new hashes. So every day at 02:00 UTC, and at start, the service verifies the chain and saves its last hash outside the database. A broken chain is never anchored. Rows newer than the last anchor do not have this protection yet.
 
-Locally, anchors are files in `.data/audit-anchors` (`AUDIT_ANCHOR_DIR` changes it), which `infra:reset` deletes along with the chain. Someone who can write there can remove them, so watch that `checked_anchors` does not fall. On AWS they go to S3 with Object Lock, where nobody can (PLAN 5.2).
+Locally, anchors are files in `.data/audit-anchors` (`AUDIT_ANCHOR_DIR` changes it), which `infra:reset` deletes along with the chain. Someone who can write there can remove them, so watch that `checked_anchors` does not fall. On AWS they go to S3 with Object Lock, where nobody can: set `AUDIT_ANCHOR_BUCKET`, and `AUDIT_ANCHOR_PREFIX` to a name for this chain.
 
 The metric `audit_chain_intact` should always be 1.
 

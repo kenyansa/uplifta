@@ -4,7 +4,7 @@ import { createPool, migrate, type MigrationSet } from "@uplifta/db";
 import { createKafkaConsumer, inboxMigrations } from "@uplifta/inbox";
 import { authenticatorFor, runService, serviceConfig, startDaily } from "@uplifta/service";
 import type { Telemetry } from "@uplifta/service/telemetry";
-import { fileAnchorStore } from "./anchors.ts";
+import { fileAnchorStore, s3AnchorStore, type AnchorStore } from "./anchors.ts";
 import { buildApp } from "./app.ts";
 import { appendToChain } from "./chain.ts";
 import { createNightly } from "./nightly.ts";
@@ -16,20 +16,30 @@ export const migrationSets: readonly MigrationSet[] = [
 
 const NIGHTLY_HOUR_UTC = 2;
 
-/** AUDIT_ANCHOR_DIR, or .data/audit-anchors in the repository outside production. */
-function anchorDirectory(): string {
-  const directory = process.env["AUDIT_ANCHOR_DIR"]?.trim() ?? "";
-  if (directory !== "") return directory;
-  if (process.env["NODE_ENV"] === "production") {
-    throw new Error("Missing environment for audit-svc: AUDIT_ANCHOR_DIR");
+/**
+ * AUDIT_ANCHOR_BUCKET with AUDIT_ANCHOR_PREFIX, or AUDIT_ANCHOR_DIR, or outside
+ * production .data/audit-anchors in the repository.
+ */
+export function anchorsFrom(env: NodeJS.ProcessEnv): AnchorStore {
+  const get = (name: string) => env[name]?.trim() ?? "";
+  const bucket = get("AUDIT_ANCHOR_BUCKET");
+  if (bucket !== "") {
+    const prefix = get("AUDIT_ANCHOR_PREFIX");
+    if (prefix === "") throw new Error("Missing environment for audit-svc: AUDIT_ANCHOR_PREFIX");
+    return s3AnchorStore({ bucket, prefix });
   }
-  return fileURLToPath(new URL("../../../.data/audit-anchors", import.meta.url));
+  const directory = get("AUDIT_ANCHOR_DIR");
+  if (directory !== "") return fileAnchorStore(directory);
+  if (env["NODE_ENV"] === "production") {
+    throw new Error("Missing environment for audit-svc: AUDIT_ANCHOR_BUCKET or AUDIT_ANCHOR_DIR");
+  }
+  return fileAnchorStore(fileURLToPath(new URL("../../../.data/audit-anchors", import.meta.url)));
 }
 
 export async function start(telemetry: Telemetry): Promise<void> {
   const config = serviceConfig({ service: "audit-svc", port: 4008, separateOwner: true });
   const authenticate = authenticatorFor(config);
-  const anchors = fileAnchorStore(anchorDirectory());
+  const anchors = anchorsFrom(process.env);
   await runService({
     ...config,
     telemetry,
