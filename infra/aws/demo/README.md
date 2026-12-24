@@ -2,7 +2,7 @@
 
 Uplifta on AWS for close to nothing (§14.2, D12): the web apps are always up, and one instance runs the whole backend while somebody shows the demo. Sandboxes and simulators only, as everywhere.
 
-**Written and checked, never applied.** Still missing for a working demo (PLAN 5.2): the services' images and a Compose file for the instance, Caddy's configuration, audit anchors in S3, and `npm run aws:up` / `aws:down`. Until then an apply gives three apps that say the demo is asleep.
+**Written and checked, never applied.** Whether AWS takes all of it is known only after the first `terraform apply` (PLAN 5.2).
 
 ```
 browser ── CloudFront ──┬── S3: Connect, Admin, Field (or the "asleep" page)
@@ -17,6 +17,35 @@ browser ── CloudFront ──┬── S3: Connect, Admin, Field (or the "asl
 | `keys.tf`                           | One KMS key, and the settings the instance reads from SSM                                                            |
 | `anchors.tf`                        | Audit anchors, which nobody can delete early                                                                         |
 | `keeper.tf`, `keeper/`, `budget.tf` | What limits the cost                                                                                                 |
+| `images.tf`                         | Where our own images are kept                                                                                        |
+| `stack/`                            | What runs on the instance: one image for our services, Compose, Caddy, `start.sh`                                    |
+
+## Use it
+
+You need Terraform for the first step only, Docker for `aws:deploy`, and your own AWS credentials in the environment or in `~/.aws`. Another region than `eu-west-1`: set `AWS_REGION`.
+
+```sh
+npm run aws:secrets   # once, and when a key changes: sandbox keys from .env, encrypted
+npm run aws:deploy    # builds the current commit; uploads images and web apps
+npm run aws:up        # starts the instance, waits until all is ready, wakes the apps
+npm run aws:down      # stops it
+npm run aws:status
+```
+
+- **The first `aws:up` also seeds the demo.** Later ones keep the data: it is on the instance's disk.
+- **Sign in** to Admin as on your machine: a role, `DEMO_USER_PASSWORD`, and the code of `npm run -s token -- code`. `aws:secrets` copies both. All other passwords are made on the instance and stay there.
+- **Emails and SMS end in Mailpit** on the instance, donors' sign-in links too. With the AWS command line and its Session Manager plugin, this opens it on <http://localhost:18025>:
+
+  ```sh
+  aws ssm start-session --target <instance id> --document-name AWS-StartPortForwardingSession \
+    --parameters portNumber=18025,localPortNumber=18025
+  ```
+
+- **Logs** of our services: CloudWatch, `/uplifta/demo/stack`, for 7 days. Grafana and the rest of the observability stack are left out: 8 GB is not enough for them as well.
+
+### How the instance starts
+
+`aws:up` sends `stack/start.sh` through Session Manager, so it is always the one in your checkout. It takes the release and its settings, runs the same `infra:up` as on a developer's machine, then starts our services. They share the host's network and listen on 127.0.0.1 only; each gets its own secrets and nobody else's. Only Caddy listens to CloudFront.
 
 ## What limits the cost
 

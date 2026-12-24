@@ -1,0 +1,26 @@
+# Only what is named here goes into the image. Above all, no .env.
+*
+!package.json
+!package-lock.json
+!.nvmrc
+!.env.example
+!packages
+!services
+!scripts
+!infra
+!apps/*/package.json
+
+**/node_modules
+**/dist
+**/.turbo
+**/test
+**/*.test.ts
+**/.env
+**/.env.*
+!.env.example
+**/.terraform
+**/*.tfstate*
+**/*.tfvars
+**/*.plan
+**/*.pem
+**/*.key

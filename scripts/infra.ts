@@ -32,7 +32,12 @@ import { checkVault, openVault, provisionVault, rotateKey } from "./lib/vault.ts
 
 const root = join(import.meta.dirname, "..");
 const envFile = join(root, ".env");
-const composeFile = join(root, "infra", "docker-compose.yml");
+/** On the AWS demo's instance a second file changes the first (infra/aws/demo/stack). */
+const overlay = process.env["UPLIFTA_COMPOSE_OVERLAY"]?.trim() ?? "";
+const composeFiles = [
+  join(root, "infra", "docker-compose.yml"),
+  ...(overlay === "" ? [] : [join(root, overlay)]),
+].flatMap((file) => ["-f", file]);
 const databases = parseDatabases(
   readFileSync(join(root, "infra", "postgres", "databases.txt"), "utf8"),
 );
@@ -80,11 +85,11 @@ function ensureLocalSecrets(): Map<string, string> {
 }
 
 function compose(args: string[], options: { capture?: boolean } = {}): string {
-  const result = spawnSync(
-    "docker",
-    ["compose", "--env-file", envFile, "-f", composeFile, ...args],
-    { cwd: root, encoding: "utf8", stdio: options.capture ? "pipe" : "inherit" },
-  );
+  const result = spawnSync("docker", ["compose", "--env-file", envFile, ...composeFiles, ...args], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: options.capture ? "pipe" : "inherit",
+  });
   if (result.status !== 0) {
     if (options.capture) process.stderr.write(result.stderr);
     throw new Error(`docker compose ${args.join(" ")} failed (exit ${String(result.status)})`);
@@ -179,6 +184,11 @@ async function provisionRealm(env: Map<string, string>): Promise<void> {
     { url: KEYCLOAK_URL, password: env.get("KEYCLOAK_ADMIN_PASSWORD") ?? "" },
     readFileSync(join(root, "infra", "keycloak", "uplifta-realm.json"), "utf8"),
     demoSecrets(env),
+    {
+      connect: env.get("CONNECT_URL") ?? "",
+      admin: env.get("ADMIN_URL") ?? "",
+      field: env.get("FIELD_URL") ?? "",
+    },
   );
   if (outcome === "kept") {
     print(

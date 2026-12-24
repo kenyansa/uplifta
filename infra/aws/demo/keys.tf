@@ -15,6 +15,13 @@ locals {
     auth-url      = "https://${aws_cloudfront_distribution.auth.domain_name}"
     anchor-bucket = aws_s3_bucket.anchors.bucket
     kms-key       = aws_kms_key.main.arn
+    instance-id   = aws_instance.stack.id
+    images        = aws_ecr_repository.images.repository_url
+    log-group     = aws_cloudwatch_log_group.stack.name
+
+    connect-bucket = aws_s3_bucket.site["connect"].bucket
+    admin-bucket   = aws_s3_bucket.site["admin"].bucket
+    field-bucket   = aws_s3_bucket.site["field"].bucket
   }
 }
 

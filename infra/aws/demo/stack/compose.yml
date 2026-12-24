@@ -1,0 +1,257 @@
+# Over infra/docker-compose.yml, on the AWS demo's instance (start.sh). Paths
+# start from infra/, as in that file.
+#
+# Our services share the host's network, so that they find Postgres, Kafka and
+# each other where they do on a developer's machine: on 127.0.0.1. Only Caddy
+# listens to the outside. Each service gets its own secrets and nobody else's.
+
+x-service: &service
+  image: ${UPLIFTA_IMAGE:-uplifta/app}
+  profiles: [services]
+  network_mode: host
+  restart: unless-stopped
+  init: true
+  mem_limit: 256m
+  healthcheck: &healthcheck
+    interval: 60s
+    timeout: 10s
+    start_period: 240s
+    start_interval: 5s
+
+x-common: &common
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  # There is no collector here: logs go to CloudWatch, by Docker's log driver.
+  OTEL_SDK_DISABLED: "true"
+  SERVICE_PUBLIC_KEYS: ${SERVICE_PUBLIC_KEYS:-}
+
+services:
+  # Built and pushed by `npm run aws:deploy`, not on the instance.
+  rabbitmq:
+    build: !reset null
+    image: ${UPLIFTA_RABBITMQ_IMAGE:-uplifta/rabbitmq:4.2.9-delayed-4.2.0}
+
+  keycloak:
+    command: ["start"]
+    environment:
+      KC_HOSTNAME: ${AUTH_URL:-http://localhost:8180}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_CACHE: local
+
+  # Left out: 8 GB is not enough for them as well (§14.2).
+  redpanda-console: { profiles: [observability] }
+  otel-collector: { profiles: [observability] }
+  prometheus: { profiles: [observability] }
+  alertmanager: { profiles: [observability] }
+  loki: { profiles: [observability] }
+  tempo: { profiles: [observability] }
+  grafana: { profiles: [observability] }
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles: [services]
+    network_mode: host
+    restart: unless-stopped
+    volumes: ["./aws/demo/stack/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 60s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+    mem_limit: 64m
+
+  api-gateway:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/api-gateway/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_API_GATEWAY: ${PG_PASSWORD_API_GATEWAY:-}
+      SERVICE_PRIVATE_KEY_API_GATEWAY: ${SERVICE_PRIVATE_KEY_API_GATEWAY:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      AUTH_ISSUER: ${AUTH_ISSUER:-}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4000"]
+
+  donation-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/donation-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_DONATION_SVC: ${PG_PASSWORD_DONATION_SVC:-}
+      SERVICE_PRIVATE_KEY_DONATION_SVC: ${SERVICE_PRIVATE_KEY_DONATION_SVC:-}
+      DONATION_SEALING_KEY: ${DONATION_SEALING_KEY:-}
+      PUBLIC_CALLBACK_BASE_URL: ${PUBLIC_CALLBACK_BASE_URL:-}
+      REFUND_WINDOW_HOURS: ${REFUND_WINDOW_HOURS:-}
+      PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
+      PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
+      PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
+      DARAJA_CONSUMER_KEY: ${DARAJA_CONSUMER_KEY:-}
+      DARAJA_CONSUMER_SECRET: ${DARAJA_CONSUMER_SECRET:-}
+      DARAJA_INITIATOR_NAME: ${DARAJA_INITIATOR_NAME:-}
+      DARAJA_INITIATOR_PASSWORD: ${DARAJA_INITIATOR_PASSWORD:-}
+      DARAJA_SHORTCODE: ${DARAJA_SHORTCODE:-}
+      DARAJA_PASSKEY: ${DARAJA_PASSKEY:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4001"]
+
+  ledger-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/ledger-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_LEDGER_SVC: ${PG_PASSWORD_LEDGER_SVC:-}
+      SERVICE_PRIVATE_KEY_LEDGER_SVC: ${SERVICE_PRIVATE_KEY_LEDGER_SVC:-}
+      PG_PASSWORD_LEDGER_SVC_OWNER: ${PG_PASSWORD_LEDGER_SVC_OWNER:-}
+      FX_PROVIDER: ${FX_PROVIDER:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4002"]
+
+  risk-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/risk-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_RISK_SVC: ${PG_PASSWORD_RISK_SVC:-}
+      SERVICE_PRIVATE_KEY_RISK_SVC: ${SERVICE_PRIVATE_KEY_RISK_SVC:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4003"]
+
+  payout-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/payout-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_PAYOUT_SVC: ${PG_PASSWORD_PAYOUT_SVC:-}
+      SERVICE_PRIVATE_KEY_PAYOUT_SVC: ${SERVICE_PRIVATE_KEY_PAYOUT_SVC:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
+      RAIL_SIMULATOR_SECRET: ${RAIL_SIMULATOR_SECRET:-}
+      PUBLIC_CALLBACK_BASE_URL: ${PUBLIC_CALLBACK_BASE_URL:-}
+      PAYOUT_SECOND_APPROVER_ABOVE_USD: ${PAYOUT_SECOND_APPROVER_ABOVE_USD:-}
+      PAYOUT_REVIEW_AFTER_MINUTES: ${PAYOUT_REVIEW_AFTER_MINUTES:-}
+      PAYOUT_SANDBOXES: ${PAYOUT_SANDBOXES:-}
+      DARAJA_CONSUMER_KEY: ${DARAJA_CONSUMER_KEY:-}
+      DARAJA_CONSUMER_SECRET: ${DARAJA_CONSUMER_SECRET:-}
+      DARAJA_INITIATOR_NAME: ${DARAJA_INITIATOR_NAME:-}
+      DARAJA_INITIATOR_PASSWORD: ${DARAJA_INITIATOR_PASSWORD:-}
+      DARAJA_B2C_SHORTCODE: ${DARAJA_B2C_SHORTCODE:-}
+      MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY: ${MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY:-}
+      MTN_MOMO_API_USER: ${MTN_MOMO_API_USER:-}
+      MTN_MOMO_API_KEY: ${MTN_MOMO_API_KEY:-}
+      VODACOM_MPESA_API_KEY: ${VODACOM_MPESA_API_KEY:-}
+      VODACOM_MPESA_PUBLIC_KEY: ${VODACOM_MPESA_PUBLIC_KEY:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4004"]
+
+  registry-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/registry-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_REGISTRY_SVC: ${PG_PASSWORD_REGISTRY_SVC:-}
+      SERVICE_PRIVATE_KEY_REGISTRY_SVC: ${SERVICE_PRIVATE_KEY_REGISTRY_SVC:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4005"]
+
+  vault-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/vault-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_VAULT_SVC: ${PG_PASSWORD_VAULT_SVC:-}
+      SERVICE_PRIVATE_KEY_VAULT_SVC: ${SERVICE_PRIVATE_KEY_VAULT_SVC:-}
+      VAULT_TOKEN_VAULT_SVC: ${VAULT_TOKEN_VAULT_SVC:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4006"]
+
+  recon-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/recon-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_RECON_SVC: ${PG_PASSWORD_RECON_SVC:-}
+      SERVICE_PRIVATE_KEY_RECON_SVC: ${SERVICE_PRIVATE_KEY_RECON_SVC:-}
+      PAYOUT_SANDBOXES: ${PAYOUT_SANDBOXES:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4007"]
+
+  audit-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/audit-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_AUDIT_SVC: ${PG_PASSWORD_AUDIT_SVC:-}
+      SERVICE_PRIVATE_KEY_AUDIT_SVC: ${SERVICE_PRIVATE_KEY_AUDIT_SVC:-}
+      PG_PASSWORD_AUDIT_SVC_OWNER: ${PG_PASSWORD_AUDIT_SVC_OWNER:-}
+      AUDIT_ANCHOR_BUCKET: ${AUDIT_ANCHOR_BUCKET:-}
+      AUDIT_ANCHOR_PREFIX: ${AUDIT_ANCHOR_PREFIX:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4008"]
+
+  notify-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/notify-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_NOTIFY_SVC: ${PG_PASSWORD_NOTIFY_SVC:-}
+      SERVICE_PRIVATE_KEY_NOTIFY_SVC: ${SERVICE_PRIVATE_KEY_NOTIFY_SVC:-}
+      CONNECT_URL: ${CONNECT_URL:-}
+      BENEFICIARY_CALLBACK_SECRET: ${BENEFICIARY_CALLBACK_SECRET:-}
+      BENEFICIARY_HELP_NUMBER: ${BENEFICIARY_HELP_NUMBER:-}
+      BENEFICIARY_USSD_CODE: ${BENEFICIARY_USSD_CODE:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      SMS_SANDBOX_PHONE: ${SMS_SANDBOX_PHONE:-}
+      AFRICASTALKING_USERNAME: ${AFRICASTALKING_USERNAME:-}
+      AFRICASTALKING_API_KEY: ${AFRICASTALKING_API_KEY:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4009"]
+
+  insights-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/insights-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_INSIGHTS_SVC: ${PG_PASSWORD_INSIGHTS_SVC:-}
+      SERVICE_PRIVATE_KEY_INSIGHTS_SVC: ${SERVICE_PRIVATE_KEY_INSIGHTS_SVC:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4010"]
+
+  rail-simulator:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/rail-simulator/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_RAIL_SIMULATOR: ${PG_PASSWORD_RAIL_SIMULATOR:-}
+      SERVICE_PRIVATE_KEY_RAIL_SIMULATOR: ${SERVICE_PRIVATE_KEY_RAIL_SIMULATOR:-}
+      RAIL_SIMULATOR_SECRET: ${RAIL_SIMULATOR_SECRET:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4011"]
+
+  signin-svc:
+    <<: *service
+    command: ["node", "--conditions=@uplifta/source", "services/signin-svc/src/main.ts"]
+    environment:
+      <<: *common
+      PG_PASSWORD_SIGNIN_SVC: ${PG_PASSWORD_SIGNIN_SVC:-}
+      SERVICE_PRIVATE_KEY_SIGNIN_SVC: ${SERVICE_PRIVATE_KEY_SIGNIN_SVC:-}
+      SIGNIN_SEALING_KEY: ${SIGNIN_SEALING_KEY:-}
+      CONNECT_URL: ${CONNECT_URL:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "scripts/ready.ts", "4012"]

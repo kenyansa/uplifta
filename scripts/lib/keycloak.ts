@@ -9,12 +9,31 @@ export interface DemoSecrets {
   otpSecret: string;
 }
 
+/** Where the apps are, if not on this machine. Keycloak sends people nowhere else. */
+export interface AppAddresses {
+  connect: string;
+  admin: string;
+  field: string;
+}
+
+/** As the realm's file has them. */
+const LOCAL_APPS: AppAddresses = {
+  connect: "http://localhost:5171",
+  admin: "http://localhost:5172",
+  field: "http://localhost:5173",
+};
+
 /** The realm's file with its secrets filled in. It must then have no placeholder left. */
 export function renderRealm(
   file: string,
   secrets: DemoSecrets,
+  apps: AppAddresses = LOCAL_APPS,
 ): { realm: string; users: { id: string }[] } {
+  const at = (app: keyof AppAddresses) => (apps[app] === "" ? LOCAL_APPS[app] : apps[app]);
   const filled = file
+    .replaceAll(LOCAL_APPS.connect, at("connect"))
+    .replaceAll(LOCAL_APPS.admin, at("admin"))
+    .replaceAll(LOCAL_APPS.field, at("field"))
     .replaceAll("${DEMO_USER_PASSWORD}", secrets.password)
     .replaceAll("${DEMO_USER_OTP_SECRET}", secrets.otpSecret);
   if (filled.includes("${")) throw new Error("the Keycloak realm has an unknown placeholder");
@@ -67,8 +86,9 @@ export async function applyRealm(
   admin: KeycloakAdmin,
   file: string,
   secrets: DemoSecrets,
+  apps?: AppAddresses,
 ): Promise<RealmOutcome> {
-  const rendered = renderRealm(file, secrets);
+  const rendered = renderRealm(file, secrets, apps);
   // Of the rendered text, so that new secrets in .env reach the realm too.
   const revision = createHash("sha256").update(JSON.stringify(rendered)).digest("hex");
   const realm = { ...rendered, attributes: { [REVISION]: revision } };

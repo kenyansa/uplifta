@@ -49,11 +49,18 @@
     "infra:down": "node --conditions=@uplifta/source scripts/infra.ts down",
     "infra:reset": "node --conditions=@uplifta/source scripts/infra.ts reset",
     "infra:rotate-key": "node --conditions=@uplifta/source scripts/infra.ts rotate-key",
-    "infra:check": "node --conditions=@uplifta/source scripts/infra.ts check"
+    "infra:check": "node --conditions=@uplifta/source scripts/infra.ts check",
+    "aws:secrets": "node scripts/aws.ts secrets",
+    "aws:deploy": "node scripts/aws.ts deploy",
+    "aws:up": "node scripts/aws.ts up",
+    "aws:down": "node scripts/aws.ts down",
+    "aws:status": "node scripts/aws.ts status"
   },
   "devDependencies": {
     "@aws-sdk/client-ec2": "3.1197.0",
+    "@aws-sdk/client-ecr": "3.1197.0",
     "@aws-sdk/client-s3": "3.1197.0",
+    "@aws-sdk/client-ssm": "3.1197.0",
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",

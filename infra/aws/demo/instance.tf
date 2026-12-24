@@ -57,6 +57,18 @@ data "aws_iam_policy_document" "instance" {
   }
 
   statement {
+    sid       = "SignInToRegistry"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "PullImages"
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+    resources = [aws_ecr_repository.images.arn]
+  }
+
+  statement {
     sid       = "WriteLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
     resources = ["${aws_cloudwatch_log_group.stack.arn}:*"]
@@ -89,8 +101,9 @@ resource "aws_instance" "stack" {
 
   metadata_options {
     http_tokens = "required"
-    # Two, so that containers get the role: audit-svc writes anchors with it.
-    http_put_response_hop_limit = 2
+    # Only the host and what shares its network can use the role: our services
+    # do (audit-svc writes anchors), Postgres, Keycloak and the others do not.
+    http_put_response_hop_limit = 1
   }
 
   root_block_device {
