@@ -144,7 +144,7 @@ The first `infra:up` writes a git-ignored `.env` with random local passwords, ke
 ```sh
 npm run sandbox:check   # which sandboxes accept your keys; never prints a key
 npm run dev             # every service and app, with reload on change
-npm run seed:demo       # in another terminal: programmes, beneficiaries, donors and funds
+npm run seed:demo       # in another terminal: programmes, 500 households, donors and funds
 ```
 
 | Open                         | Address                  | Sign in as                                                                                           |
@@ -226,7 +226,7 @@ logo/        the only logo used anywhere
 
 Phases 0 to 4 are done: foundations, money in, money out, knowing the beneficiary with the field app, and closing the loop with reconciliation, more rails, the beneficiary channel, Insights and operations dashboards.
 
-Phase 5, ship and show, is next: the full demo seed (about 500 households, planted duplicates and an insider-fraud pattern), an AWS demo profile switched on only for short sessions, a production-shaped Terraform profile, a deploy pipeline, a security pass with a threat model, and an architecture write-up with screenshots and a recording.
+Phase 5, ship and show, has begun with the full demo seed: 500 households, planted duplicates and an insider-fraud pattern for the services to find. Next are an AWS demo profile switched on only for short sessions, a production-shaped Terraform profile, a deploy pipeline, a security pass with a threat model, and an architecture write-up with screenshots and a recording.
 
 **Known limits** (details in [PLAN.md](PLAN.md)):
 

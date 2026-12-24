@@ -46,3 +46,17 @@ Staff sign in at <http://localhost:5172> with `DEMO_USER_PASSWORD` from `.env` a
 | 9   | `auditor`                                     | Audit trail of the batch, Check the chain                                                                    | Who did what, and that no row was touched                                                                              |
 
 Afterwards, set both back to 0. `npm run demo` does that by itself.
+
+## What the seed holds
+
+`npm run seed:demo` can be run again: what is there stays, and what was cut short is finished.
+
+| What                                                                          | Where to see it                                                              |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 30 approved people in Siaya and 20 in Malawi, whom a first batch pays         | Programmes                                                                   |
+| 500 counted households, 93 of them enrolled and most waiting for a `verifier` | Registry, Verify                                                             |
+| Three duplicates in Siaya and one in Malawi, and two families with one phone  | Verify, Duplicates                                                           |
+| Five made-up families of one officer, `officer-siaya-4`                       | Verify, Fraud cases, as `risk-analyst`                                       |
+| 16 gifts in eight currencies: for Siaya, for Malawi, and to be allocated      | Insights; the last as `finance-maker`, API `/api/ledger/allocations/waiting` |
+
+The gifts never went to a gateway, so they cannot be refunded.
