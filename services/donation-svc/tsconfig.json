@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src", "test", "vitest.config.ts", "vitest.sandbox.config.ts"]
+  "include": ["src", "seed", "test", "vitest.config.ts", "vitest.sandbox.config.ts"]
 }
