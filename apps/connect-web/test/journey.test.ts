@@ -321,6 +321,43 @@ describe("anyone", () => {
     expect(answer.status).toBe(200);
     expect(await answer.json()).toMatchObject({ smallest_group: 10 });
   });
+
+  it("sees every figure of our impact inside its box, however large", async () => {
+    const page = await visit();
+    const usd = (amount_minor: string) => ({ amount_minor, currency: "USD" });
+    const figures = {
+      raised: usd("1234567890"),
+      delivered: usd("710980"),
+      beneficiaries: 123_456,
+      average_days_to_cash: 12.5,
+    };
+    await page.route(/\/insights\/impact$/, (route) =>
+      route.fulfill({
+        json: {
+          ...figures,
+          countries: 5,
+          fraud_loss_rate: 0.0123,
+          smallest_group: 10,
+          updated_at: "2026-12-25T06:00:00.000Z",
+          by_country: [{ country: "KE", ...figures }],
+        },
+      }),
+    );
+    await page.goto(`${stack.site}/impact`);
+    await page.getByText("Put into programmes").first().waitFor();
+    for (const width of [320, 375, 640, 768, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const spilling = await page
+        .locator("dd")
+        .evaluateAll((all) =>
+          all.filter((dd) => dd.scrollWidth > dd.clientWidth).map((dd) => dd.textContent),
+        );
+      expect(spilling, `at ${String(width)} pixels`).toEqual([]);
+      // Nor may a box grow past the page to hold its figure.
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(wide, `the page at ${String(width)} pixels`).toBeLessThanOrEqual(width);
+    }
+  });
 });
 
 describe("a donor", () => {

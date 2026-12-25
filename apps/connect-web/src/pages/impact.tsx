@@ -11,8 +11,18 @@ const words = text.impact;
 
 /** A headline figure: large, with what it is under it. */
 const Figure = ({ value, label }: { value: string; label: string }) => (
-  <div className="flex flex-col gap-1 rounded-3xl border border-forest/15 bg-white p-6">
-    <dd className="order-1 text-4xl font-extrabold tabular-nums sm:text-5xl">{value}</dd>
+  <div className="flex min-w-0 flex-col gap-1 rounded-3xl border border-forest/15 bg-white p-6">
+    <dd className="order-1 text-3xl font-extrabold tabular-nums">{value}</dd>
+    <dt className="order-2 text-forest/80">{label}</dt>
+  </div>
+);
+
+/** An amount may reach millions and must stay on one line, so its size follows its box. */
+const Amount = ({ value, label }: { value: string; label: string }) => (
+  <div className="flex min-w-0 flex-col gap-1 rounded-3xl border border-forest/15 bg-white p-6 sm:col-span-2">
+    <dd className="@container order-1 font-extrabold tabular-nums">
+      <span className="block text-[clamp(1.25rem,9cqi,2.5rem)] leading-tight">{value}</span>
+    </dd>
     <dt className="order-2 text-forest/80">{label}</dt>
   </div>
 );
@@ -22,9 +32,9 @@ function Figures({ impact }: { impact: Impact }) {
   const money = (m: Impact["delivered"]) => (m === null ? hidden : format(toMoney(m)));
   return (
     <>
-      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Figure value={format(toMoney(impact.raised))} label={words.raised} />
-        <Figure value={money(impact.delivered)} label={words.delivered} />
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Amount value={format(toMoney(impact.raised))} label={words.raised} />
+        <Amount value={money(impact.delivered)} label={words.delivered} />
         <Figure
           value={impact.beneficiaries === null ? hidden : impact.beneficiaries.toLocaleString()}
           label={words.families}
