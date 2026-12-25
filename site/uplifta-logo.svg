@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="uplifta-logo-title">
+  <title id="uplifta-logo-title">Uplifta</title>
+  <defs>
+    <!-- Right ribbon: the deep body of the U -->
+    <linearGradient id="upl-right" x1="200" y1="30" x2="90" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F9150"/>
+      <stop offset="0.5" stop-color="#166842"/>
+      <stop offset="1" stop-color="#123C35"/>
+    </linearGradient>
+    <!-- Left ribbon: the bright, rising side -->
+    <linearGradient id="upl-left" x1="40" y1="30" x2="150" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C2EA62"/>
+      <stop offset="0.5" stop-color="#5DBB45"/>
+      <stop offset="1" stop-color="#2C9A4E"/>
+    </linearGradient>
+    <!-- Arrow: green, lighter at the tip -->
+    <linearGradient id="upl-arrow" x1="120" y1="60" x2="120" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3DAA5C"/>
+      <stop offset="1" stop-color="#1B6E48"/>
+    </linearGradient>
+    <!-- Soft shade where the left ribbon folds over the right -->
+    <filter id="upl-fold" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="3" dy="2" stdDeviation="3" flood-color="#0B2A24" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Arrow: progress, rising out of the U. The round stroke softens every point. -->
+  <path fill="url(#upl-arrow)" stroke="url(#upl-arrow)" stroke-width="10" stroke-linejoin="round"
+        d="M120 68 L143 95 H127 V196 H113 V95 H97 Z"/>
+
+  <!-- Right ribbon: the full U. Inner top corners of both legs are rounded. -->
+  <path fill="url(#upl-right)"
+        d="M30 34 A4 4 0 0 1 34 30 H54 A16 16 0 0 1 70 46 V128 A50 50 0 0 0 170 128 V46
+           A16 16 0 0 1 186 30 H206 A4 4 0 0 1 210 34 V128 A90 90 0 0 1 30 128 Z"/>
+
+  <!-- Left ribbon: sweeps down and folds into the right -->
+  <path fill="url(#upl-left)" filter="url(#upl-fold)"
+        d="M30 34 A4 4 0 0 1 34 30 H54 A16 16 0 0 1 70 46 V128 A50 50 0 0 0 155.36 163.36
+           A20 20 0 0 0 183.64 191.64 A90 90 0 0 1 30 128 Z"/>
+</svg>

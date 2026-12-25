@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Uplifta: a direct cash transfer platform</title>
+    <meta
+      name="description"
+      content="A portfolio project: donors give in their own currency, and verified families in five African countries receive cash, paid exactly once. Watch the demo and read the code."
+    />
+    <meta property="og:title" content="Uplifta: cash for families, paid exactly once" />
+    <meta
+      property="og:description"
+      content="A direct cash transfer platform, built as a portfolio project. Sandboxes only."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#123c35" />
+    <link rel="icon" href="uplifta-logo.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="fonts/plus-jakarta-sans.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <style>
+      @font-face {
+        font-family: "Plus Jakarta Sans";
+        src: url("fonts/plus-jakarta-sans.woff2") format("woff2");
+        font-weight: 200 800;
+        font-display: swap;
+      }
+      /* The brand's tokens, docs/spec/11-brand.md. */
+      :root {
+        color-scheme: light;
+        --forest: #123c35;
+        --lime: #d7f36a;
+        --ivory: #f5f6f0;
+        --sage: #347d69;
+        --line: rgb(18 60 53 / 0.16);
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 24px;
+      }
+      body {
+        margin: 0;
+        background: var(--ivory);
+        color: var(--forest);
+        font:
+          17px/1.6 "Plus Jakarta Sans",
+          ui-sans-serif,
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      img,
+      video {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      ul,
+      dl,
+      dd,
+      figure {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      h1 {
+        font-size: clamp(38px, 5.4vw, 64px);
+        font-weight: 800;
+      }
+      h2 {
+        font-size: clamp(29px, 3.6vw, 42px);
+        font-weight: 800;
+      }
+      h3 {
+        font-size: clamp(22px, 2.3vw, 28px);
+        font-weight: 700;
+      }
+      p {
+        max-width: 62ch;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--sage);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+      .dark :focus-visible {
+        outline-color: var(--lime);
+      }
+      .wrap {
+        width: min(1200px, 100% - 40px);
+        margin-inline: auto;
+      }
+      .band {
+        padding-block: clamp(56px, 8vw, 112px);
+      }
+      .dark {
+        background: var(--forest);
+        color: var(--ivory);
+      }
+      .white {
+        background: #fff;
+      }
+      .notice {
+        background: var(--forest);
+        color: var(--ivory);
+        padding: 8px 20px;
+        font-size: 15px;
+        text-align: center;
+      }
+      .notice p {
+        max-width: none;
+      }
+      .skip {
+        position: absolute;
+        left: -999px;
+      }
+      .skip:focus {
+        left: 12px;
+        top: 12px;
+        z-index: 1;
+        padding: 12px;
+        background: #fff;
+      }
+
+      header .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 28px;
+        padding-block: 14px;
+      }
+      header img {
+        width: 186px;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 24px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      nav a {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        text-decoration: none;
+      }
+      nav a:hover {
+        text-decoration: underline;
+      }
+
+      .hero {
+        overflow: clip;
+        padding-block: clamp(48px, 6vw, 88px);
+      }
+      .hero .wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: clamp(32px, 5vw, 72px);
+        align-items: center;
+      }
+      .hero p {
+        margin-top: 22px;
+        font-size: 19px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 32px;
+      }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 50px;
+        padding: 0 26px;
+        border: 2px solid var(--lime);
+        border-radius: 99px;
+        background: var(--lime);
+        color: var(--forest);
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .button.quiet {
+        border-color: var(--ivory);
+        background: none;
+        color: var(--ivory);
+      }
+      .button:hover {
+        text-decoration: underline;
+      }
+      /* The admin app on a screen, and the field app in front of it. */
+      .scene {
+        position: relative;
+        padding: 0 0 7% 9%;
+      }
+      .scene .screen {
+        width: 118%;
+        max-width: none;
+        border-radius: 14px;
+        box-shadow: 0 0 0 2px rgb(245 246 240 / 0.35);
+      }
+      .scene .phone {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 27%;
+      }
+      .phone {
+        border: 7px solid #0b2823;
+        border-radius: 28px;
+        background: #0b2823;
+        overflow: hidden;
+      }
+      .phone img {
+        width: 100%;
+        border-radius: 20px;
+      }
+
+      .head {
+        display: grid;
+        gap: 16px;
+        margin-bottom: clamp(28px, 4vw, 48px);
+      }
+      .screen {
+        border-radius: 16px;
+        box-shadow: 0 0 0 1px var(--line);
+      }
+      video {
+        width: 100%;
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 0 0 1px var(--line);
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 20px 32px;
+        margin-top: 32px;
+        padding: 0;
+        list-style: none;
+        font-size: 16px;
+      }
+      .steps b {
+        display: block;
+        font-size: 18px;
+      }
+
+      .risk {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: clamp(24px, 5vw, 72px);
+        align-items: center;
+      }
+      .risk + .risk {
+        margin-top: clamp(56px, 8vw, 104px);
+      }
+      .risk:nth-of-type(even) {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      }
+      .risk:nth-of-type(even) .words {
+        order: 2;
+      }
+      .words {
+        display: grid;
+        gap: 14px;
+      }
+
+      .field {
+        display: grid;
+        grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+        gap: clamp(32px, 6vw, 96px);
+        align-items: center;
+      }
+      .field .phone {
+        width: min(300px, 80%);
+        margin-inline: auto;
+      }
+      .plain {
+        display: grid;
+        gap: 12px;
+        margin-top: 24px;
+        padding: 0;
+        list-style: none;
+      }
+      .plain li {
+        padding-top: 12px;
+        border-top: 1px solid rgb(245 246 240 / 0.28);
+      }
+
+      .map {
+        display: grid;
+        gap: 10px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 150px minmax(0, 1fr);
+        gap: 8px 24px;
+        align-items: center;
+      }
+      .row > b {
+        font-size: 16px;
+      }
+      .cells {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .cells > span {
+        flex: 1 1 140px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 0 0 1px var(--line);
+        font-size: 15px;
+        line-height: 1.4;
+      }
+      .cells strong {
+        display: block;
+        font-size: 16px;
+      }
+      .cells .key {
+        background: var(--forest);
+        color: var(--ivory);
+      }
+      .cells .hot {
+        background: var(--lime);
+      }
+      .arrow {
+        margin-left: 174px;
+        color: var(--sage);
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .numbers {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 40px 48px;
+      }
+      .numbers div {
+        display: flex;
+        flex-direction: column;
+      }
+      .numbers dd {
+        order: -1;
+        color: var(--lime);
+        font-size: clamp(44px, 6vw, 72px);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+      .limits {
+        margin-top: clamp(48px, 6vw, 80px);
+        padding-top: 32px;
+        border-top: 1px solid rgb(245 246 240 / 0.28);
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+        gap: 20px 48px;
+      }
+      .limits ul {
+        display: grid;
+        gap: 10px;
+        padding-left: 20px;
+      }
+
+      .shots {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 40px 32px;
+        align-items: start;
+      }
+      figure img {
+        width: 100%;
+        aspect-ratio: 1600 / 855;
+        object-fit: cover;
+        object-position: top;
+      }
+      figcaption {
+        margin-top: 14px;
+        font-size: 16px;
+      }
+
+      .end {
+        background: var(--lime);
+      }
+      .end .wrap {
+        display: grid;
+        gap: 18px;
+      }
+      .end .button {
+        border-color: var(--forest);
+        background: var(--forest);
+        color: var(--ivory);
+      }
+      .end .button.quiet {
+        background: none;
+        color: var(--forest);
+      }
+      .end .actions {
+        margin-top: 10px;
+      }
+      footer {
+        padding-block: 28px;
+        font-size: 15px;
+      }
+
+      @media (max-width: 860px) {
+        .hero .wrap,
+        .risk,
+        .risk:nth-of-type(even),
+        .field,
+        .limits {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .risk:nth-of-type(even) .words {
+          order: 0;
+        }
+        .scene .screen {
+          width: 100%;
+        }
+        .steps,
+        .numbers {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .arrow {
+          margin-left: 0;
+        }
+      }
+      @media (max-width: 560px) {
+        nav {
+          gap: 0 20px;
+        }
+        /* The button below the title goes there too. */
+        nav a:last-child {
+          display: none;
+        }
+        .steps,
+        .numbers,
+        .shots {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .phone {
+          border-width: 5px;
+          border-radius: 20px;
+        }
+        .phone img {
+          border-radius: 14px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header>
+      <div class="notice">
+        <p>A portfolio project. No real money moves, and everybody shown is made up.</p>
+      </div>
+      <div class="wrap">
+        <img
+          src="uplifta-logo-full.svg"
+          alt="Uplifta: Empowering lives. Enabling change."
+          width="186"
+          height="62"
+        />
+        <nav aria-label="On this page">
+          <a href="#demo">Demo</a>
+          <a href="#safety">Safety</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#results">Results</a>
+          <a href="https://github.com/kenyansa/uplifta">Code</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="content">
+      <section class="hero dark">
+        <div class="wrap">
+          <div>
+            <h1>Cash for families, paid exactly once</h1>
+            <p>
+              Uplifta is a direct cash transfer platform, modelled on charities such as
+              GiveDirectly. Donors give in their own currency. Verified families in Kenya, Uganda,
+              Tanzania, Malawi and Botswana receive it on mobile money or in a bank account.
+            </p>
+            <div class="actions">
+              <a class="button" href="#demo">Watch the demo</a>
+              <a class="button quiet" href="https://github.com/kenyansa/uplifta">Read the code</a>
+            </div>
+          </div>
+          <div class="scene">
+            <img
+              class="screen"
+              src="images/batch.webp"
+              width="1600"
+              height="1075"
+              alt="The admin app: a completed payout batch, 30 of 30 families paid, with two approvals."
+            />
+            <div class="phone">
+              <img
+                src="images/field.webp"
+                width="780"
+                height="1688"
+                alt="The field app on a phone without a network, counting a household."
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="demo">
+        <div class="wrap">
+          <div class="head">
+            <h2>Follow £50 from Britain to Siaya, Kenya</h2>
+            <p>
+              Two and a half minutes, recorded in one go by an automated run through a real browser.
+              It has captions and no sound.
+            </p>
+          </div>
+          <video
+            controls
+            playsinline
+            preload="none"
+            width="1280"
+            height="800"
+            poster="images/donate.webp"
+            aria-label="Demo: a gift of £50, from the donor to 30 paid families"
+          >
+            <source src="demo.webm" type="video/webm" />
+            <a href="demo.webm">Download the demo video</a>
+          </video>
+          <ul class="steps">
+            <li><b>A donor gives</b> £50 by card, through PayPal’s sandbox.</li>
+            <li><b>Three people agree</b> One prepares the batch, two others approve it.</li>
+            <li>
+              <b>30 families are paid</b> 20 through Safaricom’s M-Pesa sandbox, 10 through a
+              simulated Airtel that never answers.
+            </li>
+            <li><b>An auditor checks</b> that no row of the audit log was touched.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="band white" id="safety">
+        <div class="wrap">
+          <div class="head">
+            <h2>Three ways a payment goes wrong, and what stops them</h2>
+          </div>
+          <article class="risk">
+            <div class="words">
+              <h3>The provider takes the money and never answers</h3>
+              <p>
+                A time-out is not a failure. Uplifta asks the provider about the payment, by our own
+                reference, before it sends anything again. Here Airtel lost its answer: asked once,
+                one attempt, one payment. If nobody can tell, a person decides.
+              </p>
+            </div>
+            <img
+              class="screen"
+              src="images/payment.webp"
+              width="1600"
+              height="925"
+              loading="lazy"
+              alt="One payment of KES 3,000 with a single attempt, asked about once, then paid and booked."
+            />
+          </article>
+          <article class="risk">
+            <div class="words">
+              <h3>One person enrolls twice</h3>
+              <p>
+                Names, IDs and phone numbers are encrypted in a vault, and other services hold only
+                tokens. The vault compares records and gives back a score. Staff see the pair side
+                by side, reveal a detail only with a reason, and every reveal is audited.
+              </p>
+            </div>
+            <img
+              class="screen"
+              src="images/duplicate.webp"
+              width="1600"
+              height="1419"
+              loading="lazy"
+              alt="Two enrollments side by side, one flagged as a possible duplicate, with personal details hidden."
+            />
+          </article>
+          <article class="risk">
+            <div class="words">
+              <h3>Somebody on the inside invents families</h3>
+              <p>
+                Whoever enrolls a family can never verify it, and no member of staff can set a
+                payout number. The demo data has one dishonest officer. The platform found them by
+                itself: five families at one point, sharing phone numbers.
+              </p>
+            </div>
+            <img
+              class="screen"
+              src="images/fraud-case.webp"
+              width="1600"
+              height="1327"
+              loading="lazy"
+              alt="A fraud case about a field officer, with the signals that opened it and their scores."
+            />
+          </article>
+        </div>
+      </section>
+
+      <section class="band dark">
+        <div class="wrap field">
+          <div>
+            <h2>Enrollment works where the network does not</h2>
+            <ul class="plain">
+              <li>Field officers count and enroll families offline, in English or Swahili.</li>
+              <li>Records are encrypted on the phone and open only with the officer’s PIN.</li>
+              <li>
+                When the network returns, both sides sync. In a test, 200 households were cut off
+                halfway, and none was lost or sent twice.
+              </li>
+              <li>It is a web app of 127 KB of JavaScript, for low-end Android phones.</li>
+            </ul>
+          </div>
+          <div class="phone">
+            <img
+              src="images/field.webp"
+              width="780"
+              height="1688"
+              loading="lazy"
+              alt="Counting a household without a network: consent signed, name, people and place filled in."
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="architecture">
+        <div class="wrap">
+          <div class="head">
+            <h2>Thirteen services, split where trust or failure differs</h2>
+            <p>
+              Each has its own Postgres database, and none reads another’s. They are written in
+              strict TypeScript on Node.js, with three React apps in front.
+            </p>
+          </div>
+          <div class="map">
+            <div class="row">
+              <b>Who uses it</b>
+              <div class="cells">
+                <span><strong>Connect</strong>donors</span>
+                <span><strong>Admin</strong>staff, by role</span>
+                <span><strong>Field app</strong>officers, offline</span>
+                <span><strong>USSD and SMS</strong>beneficiaries, by notify</span>
+              </div>
+            </div>
+            <p class="arrow">↓ every request from the apps</p>
+            <div class="row">
+              <b>One way in</b>
+              <div class="cells">
+                <span class="key">
+                  <strong>api-gateway</strong>checks who is asking, limits rates, requires an
+                  idempotency key
+                </span>
+              </div>
+            </div>
+            <p class="arrow">↓ HTTP for questions</p>
+            <div class="row">
+              <b>Money</b>
+              <div class="cells">
+                <span class="hot"><strong>ledger</strong>double entry, append-only</span>
+                <span><strong>donation</strong>cards and M-Pesa</span>
+                <span><strong>payout</strong>the payment saga</span>
+                <span><strong>recon</strong>statements against books</span>
+              </div>
+            </div>
+            <div class="row">
+              <b>People</b>
+              <div class="cells">
+                <span><strong>registry</strong>beneficiaries, sync</span>
+                <span class="hot"><strong>vault</strong>the only holder of keys</span>
+                <span><strong>risk</strong>fails closed for payouts</span>
+                <span><strong>sign-in</strong>donors, by emailed link</span>
+                <span><strong>notify</strong>SMS, USSD, email</span>
+              </div>
+            </div>
+            <div class="row">
+              <b>Oversight</b>
+              <div class="cells">
+                <span><strong>audit</strong>a hash-chained log</span>
+                <span><strong>insights</strong>dashboards from events</span>
+              </div>
+            </div>
+            <p class="arrow">↓ events and commands, never lost between database and queue</p>
+            <div class="row">
+              <b>In between</b>
+              <div class="cells">
+                <span class="key"><strong>Kafka</strong>what happened, and can be replayed</span>
+                <span class="key">
+                  <strong>RabbitMQ</strong>what must be done next, one queue per provider
+                </span>
+              </div>
+            </div>
+            <p class="arrow">↓ at each provider’s own pace</p>
+            <div class="row">
+              <b>Outside</b>
+              <div class="cells">
+                <span><strong>Real sandboxes</strong>PayPal, Safaricom, MTN, Vodacom</span>
+                <span><strong>rail-simulator</strong>the others, and every kind of failure</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band dark" id="results">
+        <div class="wrap">
+          <div class="head">
+            <h2>What was measured</h2>
+            <p>
+              On a four-core development machine, against simulated providers and made-up people.
+            </p>
+          </div>
+          <dl class="numbers">
+            <div>
+              <dt>
+                paid twice, across six batches of 200 with services, Kafka and RabbitMQ killed or
+                frozen halfway
+              </dt>
+              <dd>0</dd>
+            </div>
+            <div>
+              <dt>payments in one batch, each paid and booked once, in 4.6 minutes</dt>
+              <dd>3,000</dd>
+            </div>
+            <div>
+              <dt>
+                of 240 planted duplicates found among 1,000 people; 90.8% of those named were right
+              </dt>
+              <dd>94.2%</dd>
+            </div>
+          </dl>
+          <div class="limits">
+            <h3>What is not proven yet</h3>
+            <ul>
+              <li>
+                Sending reaches about 11 payments a second over three providers. The target is 50
+                for each.
+              </li>
+              <li>A batch of 100,000 has not been shown to complete.</li>
+              <li>Airtel is simulated until its sandbox keys arrive.</li>
+              <li>The AWS setup is written in Terraform and checked in CI, but never deployed.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="band">
+        <div class="wrap">
+          <div class="head">
+            <h2>More screens</h2>
+          </div>
+          <div class="shots">
+            <figure>
+              <img
+                class="screen"
+                src="images/donate.webp"
+                width="1600"
+                height="855"
+                loading="lazy"
+                alt="The donors' home page: Give cash. Families decide."
+              />
+              <figcaption>
+                Donors give once or monthly, in GBP, USD, EUR, JPY, KES and more.
+              </figcaption>
+            </figure>
+            <figure>
+              <img
+                class="screen"
+                src="images/programme.webp"
+                width="1600"
+                height="1510"
+                loading="lazy"
+                alt="A programme in Siaya: its fund, people by status, target area and eligibility rules."
+              />
+              <figcaption>A programme, with its fund, its people and who is eligible.</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="screen"
+                src="images/batch.webp"
+                width="1600"
+                height="1075"
+                loading="lazy"
+                alt="A payout batch with its six stages, amounts, exchange rate and approvals."
+              />
+              <figcaption>A batch: who prepared it, who approved it, and at what rate.</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="screen"
+                src="images/audit.webp"
+                width="1600"
+                height="1075"
+                loading="lazy"
+                alt="The audit trail: every change, who made it and to which record."
+              />
+              <figcaption>The audit trail, which shows if any row was changed.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="band end">
+        <div class="wrap">
+          <h2>Read how it was built</h2>
+          <p>
+            The repository holds the code, about 2,100 tests, the specification and the reasoning
+            behind each architecture decision.
+          </p>
+          <div class="actions">
+            <a class="button" href="https://github.com/kenyansa/uplifta">Code on GitHub</a>
+            <a
+              class="button quiet"
+              href="https://github.com/kenyansa/uplifta/blob/main/docs/adr/README.md"
+              >Architecture decisions</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>
+          Built by Justine Kenyansa. Uplifta is not affiliated with GiveDirectly or any other
+          organisation.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
