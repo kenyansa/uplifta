@@ -8,6 +8,8 @@
 
 # Uplifta
 
+**[Watch the 2½-minute demo and see the project page](https://kenyansa.github.io/uplifta/)**
+
 A direct cash transfer platform, modelled on charities such as GiveDirectly. Donors give in their own currency. Verified families in Kenya, Uganda, Tanzania, Malawi and Botswana receive the cash on mobile money or in a bank account.
 
 > [!IMPORTANT]
@@ -15,9 +17,14 @@ A direct cash transfer platform, modelled on charities such as GiveDirectly. Don
 
 The hard part of a platform like this is not taking a card payment. It is making sure that a family **is paid, is paid once, and is paid to the right number**, when the telco times out, a service dies in the middle of a batch, or someone on the inside tries to divert the money. Most of this repository exists to make those three failures impossible, or at least loud.
 
+<p align="center">
+  <a href="https://kenyansa.github.io/uplifta/#demo"><img src="site/images/batch.webp" alt="The admin app: a completed payout batch, 30 of 30 families paid, with two approvals" width="800"></a>
+</p>
+
 ## Contents
 
 - [What it does](#what-it-does)
+- [Screens](#screens)
 - [How money moves](#how-money-moves)
 - [Architecture](#architecture)
 - [Safety by design](#safety-by-design)
@@ -45,6 +52,21 @@ Uplifta is one platform with modules by role. It has three web apps, and a USSD 
 | **Trace**       | Auditors                 | A hash-chained audit log, chain verification, ledger explorer                                                                                               | `apps/admin-web`                                 |
 | **Field**       | Field officers           | An offline-first PWA for census, enrollment, consent and photos, encrypted on the phone, with two-way sync                                                  | `apps/field-app`                                 |
 | **Beneficiary** | Beneficiaries            | A USSD menu and SMS in English or Swahili: status, last payment, grievances                                                                                 | `services/notify-svc` (Africa's Talking sandbox) |
+
+## Screens
+
+Everybody shown is made up, and staff see personal details only after giving a reason.
+
+|                                                                                                                                |                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ![The donors' home page](site/images/donate.webp)<br>**Connect:** a donor gives in their own currency                          | ![One payment with a single attempt](site/images/payment.webp)<br>**Pay:** Airtel never answered, so it was asked before anything was sent again |
+| ![Two enrollments side by side](site/images/duplicate.webp)<br>**Registry:** a possible duplicate, side by side                | ![A fraud case about a field officer](site/images/fraud-case.webp)<br>**Verify:** an officer who invented five families                          |
+| ![A programme and its target area](site/images/programme.webp)<br>**Programmes:** the fund, the people, the area and the rules | ![The audit trail](site/images/audit.webp)<br>**Trace:** who did what, in a hash-chained log                                                     |
+
+<p align="center">
+  <img src="site/images/field.webp" alt="The field app without a network, counting a household" width="280"><br>
+  <b>Field:</b> counting a household without a network
+</p>
 
 ## How money moves
 
@@ -210,6 +232,7 @@ packages/    money, contracts (events and their frozen schemas), db, outbox, inb
 infra/       Docker Compose, Postgres, Kafka, RabbitMQ, Keycloak, Grafana and alerts
 docs/        spec/, adr/, runbooks/, sandboxes.md, demo-script.md
 scripts/     infra, demo, tunnel, token, sandbox checks, new:service
+site/        the project page, published with GitHub Pages
 templates/   the template for a new service (npm run new:service -- <name>)
 logo/        the only logo used anywhere
 ```
@@ -218,7 +241,7 @@ logo/        the only logo used anywhere
 
 - [CLAUDE.md](CLAUDE.md): the rules that apply to every change, the decisions log and the index of the spec.
 - [docs/spec/](docs/spec/): the full specification, by section (context, product, cross-cutting rules, donations, ledger, payouts, beneficiaries, insights, brand, events, targets, deployment, demo).
-- [docs/adr/](docs/adr/README.md): fourteen architecture decision records.
+- [docs/adr/](docs/adr/README.md): fifteen architecture decision records.
 - [PLAN.md](PLAN.md): the delivery plan, step by step, with what each step proved and what it left open.
 - Each service, app and most packages has a README with its API, how it works and its limits, for example [ledger-svc](services/ledger-svc/README.md), [payout-svc](services/payout-svc/README.md) and [vault-svc](services/vault-svc/README.md).
 
