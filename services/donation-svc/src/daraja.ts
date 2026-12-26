@@ -183,6 +183,7 @@ export function daraja(options: DarajaOptions): PaymentGateway {
     try {
       const response = await fetch(baseUrl + path, {
         ...init,
+        redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
       return { status: response.status, text: await response.text() };

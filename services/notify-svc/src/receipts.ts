@@ -25,6 +25,7 @@ export function httpReceipts(options: {
   return async (donationId) => {
     const response = await fetch(`${options.baseUrl}/donations/${donationId}/receipt`, {
       headers: { authorization: `Bearer ${await options.token()}` },
+      redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`donation-svc answered HTTP ${String(response.status)}`);

@@ -40,6 +40,7 @@ export function vaultKeys({ address, token, timeoutMs = 3000 }: Options): Keys {
         method,
         headers: { "x-vault-token": token },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
       status = response.status;

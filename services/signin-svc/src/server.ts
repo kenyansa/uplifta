@@ -48,6 +48,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         "content-type": "application/json",
       },
       body: JSON.stringify({ email, link }),
+      redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`notify-svc answered HTTP ${String(response.status)}`);
