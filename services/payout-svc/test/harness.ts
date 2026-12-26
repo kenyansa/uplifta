@@ -7,7 +7,7 @@ import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger, type Logger } from "@uplifta/logger";
 import { money, type FxRate } from "@uplifta/money";
 import { simulatedRail, type PayoutOrder, type PayoutRail } from "@uplifta/rails";
-import type { App } from "@uplifta/service";
+import { startRounds, type App } from "@uplifta/service";
 import { createTestDatabase, startRabbitMq } from "@uplifta/test-utils";
 import { connect } from "amqplib";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, inject, vi } from "vitest";
@@ -192,6 +192,7 @@ beforeEach(async () => {
   lines.length = 0;
 });
 afterEach(async () => {
+  await stopLooking();
   await Promise.all(queues.splice(0).map((queue) => queue.close()));
 });
 
@@ -270,6 +271,15 @@ export const round = (queue: Pick<CommandQueue, "publish">, window?: number) =>
     callbackWithinS: () => patience.callbackWithinS,
     ...(window === undefined ? {} : { window }),
   });
+let rounds: ReturnType<typeof startRounds> | undefined;
+/** Looks again and again, as the service does: what was put off goes out when it is due. */
+export const keepLooking = (queue: CommandQueue) => {
+  rounds = startRounds(100, () => round(queue));
+};
+export const stopLooking = async () => {
+  await rounds?.stop();
+  rounds = undefined;
+};
 export const statuses = async (batchId?: string) => {
   const { rows } = await pool.query<{ status: string; count: number }>(
     `SELECT status, count(*)::integer AS count FROM transfers

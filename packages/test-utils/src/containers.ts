@@ -3,8 +3,7 @@
 // Start them once per test project in a Vitest globalSetup, hand the
 // addresses to the tests with `provide`, and give each test file its own
 // database with `createTestDatabase`, so files never share state.
-import { createHash, randomBytes } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedpandaContainer } from "@testcontainers/redpanda";
@@ -13,6 +12,7 @@ import { GenericContainer, ImageName, Wait, getContainerRuntimeClient } from "te
 import {
   MAILPIT_IMAGE,
   POSTGRES_IMAGE,
+  RABBITMQ_IMAGE,
   REDIS_IMAGE,
   REDPANDA_IMAGE,
   VAULT_IMAGE,
@@ -52,28 +52,7 @@ export async function startRedis(): Promise<Running & { url: string }> {
 }
 
 /**
- * The stack's own RabbitMQ image, named after what it is made of. Built only
- * if it is not there: a build always asks Docker Hub and GitHub for news,
- * and the tests would wait whenever the network does.
- */
-async function rabbitMqImage(): Promise<string> {
-  const folder = fileURLToPath(new URL("../../../infra/rabbitmq/", import.meta.url));
-  const hash = createHash("sha256");
-  for (const file of (await readdir(folder)).sort()) {
-    hash.update(`${file}\n`).update(await readFile(`${folder}${file}`));
-  }
-  const name = `uplifta/rabbitmq:test-${hash.digest("hex").slice(0, 12)}`;
-  const { image } = await getContainerRuntimeClient();
-  if (!(await image.exists(ImageName.fromString(name)))) {
-    await GenericContainer.fromDockerfile(folder)
-      .withBuildkit()
-      .build(name, { deleteOnExit: false });
-  }
-  return name;
-}
-
-/**
- * Starts the stack's own RabbitMQ, which has the delayed-message plugin.
+ * Starts RabbitMQ as the local stack has it.
  * `dropConnections` cuts everybody off, as a broken network would. `down`
  * ends the broker but not its container, so that `up` finds the same port.
  */
@@ -83,11 +62,19 @@ export async function startRabbitMq(): Promise<
     /** Where Prometheus finds its metrics, from the host: host:port. */
     metrics: string;
     dropConnections(): Promise<void>;
+    /** Loses all it holds, as with a new disk. */
+    reset(): Promise<void>;
     down(): Promise<void>;
     up(): Promise<void>;
   }
 > {
-  const container = await new GenericContainer(await rabbitMqImage())
+  const container = await new GenericContainer(RABBITMQ_IMAGE)
+    .withCopyFilesToContainer([
+      {
+        source: fileURLToPath(new URL("../../../infra/rabbitmq/rabbitmq.conf", import.meta.url)),
+        target: "/etc/rabbitmq/conf.d/20-uplifta.conf",
+      },
+    ])
     .withExposedPorts(5672, 15692)
     .withWaitStrategy(Wait.forLogMessage("Server startup complete"))
     .withStartupTimeout(150_000)
@@ -102,6 +89,12 @@ export async function startRabbitMq(): Promise<
     url: `amqp://guest:guest@${container.getHost()}:${String(container.getMappedPort(5672))}`,
     metrics: `${container.getHost()}:${String(container.getMappedPort(15692))}`,
     dropConnections: () => control("close_all_connections", "test"),
+    reset: async () => {
+      await control("stop_app");
+      await control("reset");
+      await control("start_app");
+      await control("await_startup");
+    },
     down: () => control("stop_app"),
     up: async () => {
       await control("start_app");

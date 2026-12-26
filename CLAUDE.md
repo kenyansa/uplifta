@@ -85,6 +85,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D50 | 2026-12-22 | **Alerts cover money and operations** (§13.1): books, audit chain and nightly checks; a payment paid twice; rails failing, payments stuck, dead letters, backlogs, restarts, errors, latency against §13, and reconciliation. |
 | D51 | 2026-12-25 | **On AWS, HTTPS ends at CloudFront, which reaches the demo's instance from inside its network** (a VPC origin, ADR-0015), instead of Caddy with a certificate: we have no domain. Caddy only passes requests on. If AWS refuses it at the first apply, the fallback is to buy a domain. |
 | D52 | 2026-12-26 | **Each service signs in to Kafka and RabbitMQ and writes only its own topics** (ADR-0016), locally and on AWS, by one table in `packages/contracts`. `audit.events` has nine writers, so one could still write in another's name; left open for now. |
+| D53 | 2026-12-26 | **Postgres keeps the time of a payout's retries, not RabbitMQ** (ADR-0017): its delayed-message plugin is no longer maintained and Amazon MQ does not offer it. RabbitMQ gets a command only when it is due, and is the official image. |
 
 ---
 
@@ -138,7 +139,7 @@ A small set of services, split only where a **trust or failure boundary** justif
 | Backend framework | Fastify + Zod (typed, schema-first contracts). |
 | Database | PostgreSQL 16. Migrations with node-pg-migrate or Drizzle. Raw SQL allowed (and expected) in the ledger. |
 | Event backbone | **Kafka** (Redpanda locally), the replayable log of *what happened*: domain events, outbox relay, audit stream, read-model rebuilds. |
-| Work queues | **RabbitMQ**, the queue of *what must be done next*: payout commands, one queue per rail, per-rail rate limits, delayed retries, dead-letter queues. |
+| Work queues | **RabbitMQ**, the queue of *what must be done next*: payout commands, one queue per rail, per-rail rate limits, dead-letter queues. The time of a retry is kept in Postgres (D53). |
 | Cache / locks / rate limits | Redis. |
 | Frontend | React 19 + Vite + TypeScript + **Tailwind CSS** (brand tokens in §11); TanStack Query; React Router. |
 | Offline field app | React PWA, IndexedDB (Dexie), service worker, background sync. |

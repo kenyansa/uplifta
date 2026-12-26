@@ -313,6 +313,32 @@ describe("the sweeper", () => {
     await expect.poll(asks).toBe(1);
   });
 
+  it("waits longer each time before it asks again, whoever asks", async () => {
+    mpesa.answer = unclear;
+    mpesa.say = unclear;
+    await funded(1);
+    await round(await startCopy());
+    await settles({ unknown: 1 });
+    const wait = async () =>
+      (
+        await pool.query<{ tries: number; seconds: number }>(
+          `SELECT ask_tries AS tries, extract(epoch FROM ask_at - now())::float AS seconds
+             FROM transfer_attempts`,
+        )
+      ).rows[0];
+    for (const tries of [1, 2, 3]) {
+      // Another copy each time: the count is not in anybody's memory.
+      await pool.query("UPDATE transfer_attempts SET ask_at = now()");
+      await round(await startCopy());
+      await expect.poll(async () => (await wait())?.tries).toBe(tries);
+      const longest = 30 * 2 ** (tries - 1);
+      const { seconds = 0 } = (await wait()) ?? {};
+      expect(seconds).toBeGreaterThan(longest / 2 - 5);
+      expect(seconds).toBeLessThanOrEqual(longest);
+    }
+    expect(mpesa.orders).toHaveLength(1);
+  });
+
   it("a kill switch does not keep us from asking, only from sending", async () => {
     await funded(2);
     mpesa.answer = unclear;

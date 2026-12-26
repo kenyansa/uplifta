@@ -30,6 +30,7 @@ import {
   call,
   depth,
   funded,
+  keepLooking,
   lines,
   logger,
   mpesa,
@@ -44,9 +45,20 @@ import {
   settles,
   startCopy,
   statuses,
+  stopLooking,
   vault,
   type Who,
 } from "./harness.ts";
+
+/** Whether an attempt waits for a later time, and how often it was put off. */
+const waits = async (id: string | undefined) => {
+  const { rows } = await pool.query<{ later: boolean; unpublished: boolean; tries: number }>(
+    `SELECT due_at > now() AS later, published_at IS NULL AS unpublished, tries
+       FROM transfer_attempts WHERE id = $1`,
+    [id],
+  );
+  return rows[0];
+};
 
 describe("a funded batch", () => {
   it("is paid on every rail, each person once, and every step is told and audited", async () => {
@@ -100,7 +112,7 @@ describe("a funded batch", () => {
     const { rows } = await pool.query<{ id: string }>("SELECT id FROM transfer_attempts");
     expect(rows).toHaveLength(60);
     for (const { id } of rows) {
-      await copies[0].publish("mpesa-ke", { attemptId: id, tries: 0 });
+      await copies[0].publish("mpesa-ke", { attemptId: id });
     }
     await settles({ confirmed: 60 });
     await sleep(300);
@@ -118,7 +130,7 @@ describe("a funded batch", () => {
     });
     const work = createWorker({ pool, logger, rails, registry, vault, pace, reviewAfterMs: 1 });
     const handled = await Promise.all(
-      [...ids, ...ids].map((attemptId) => work("mpesa-ke", { attemptId, tries: 0 })),
+      [...ids, ...ids].map((attemptId) => work("mpesa-ke", { attemptId })),
     );
     // The other one stands aside: it does not run into the database's checks.
     expect(handled).toEqual(Array(20).fill("done"));
@@ -363,7 +375,7 @@ describe("when something goes wrong", () => {
     await round(queue);
     await settles({ unknown: 1 });
     const { attempt_id } = await onlyOne();
-    await queue.publish("mpesa-ke", { attemptId: attempt_id, tries: 0 });
+    await queue.publish("mpesa-ke", { attemptId: attempt_id });
     for (let n = 0; n < 3; n++) await round(queue);
     await sleep(500);
     expect(mpesa.orders).toHaveLength(1);
@@ -385,7 +397,7 @@ describe("when something goes wrong", () => {
     await funded(1);
     const paid = mpesa.answer;
     mpesa.answer = (order) => (mpesa.orders.length < 3 ? { state: "not_sent" } : paid(order));
-    await round(await startCopy());
+    keepLooking(await startCopy());
     await settles({ confirmed: 1 });
     expect(mpesa.orders).toHaveLength(3);
     expect(new Set(mpesa.orders.map(({ reference }) => reference)).size).toBe(1);
@@ -394,7 +406,7 @@ describe("when something goes wrong", () => {
   it("waits while the registry or Redis is down, and then goes on", async () => {
     await funded(2);
     registry.down = true;
-    await round(await startCopy());
+    keepLooking(await startCopy());
     await sleep(700);
     expect(mpesa.orders).toEqual([]);
     expect(await statuses()).toEqual({ funds_reserved: 2 });
@@ -411,6 +423,7 @@ describe("when something goes wrong", () => {
       pace: gone,
       reviewAfterMs: 1,
     });
+    await stopLooking();
     const { transfers } = await funded(1);
     await round({ publish: () => Promise.resolve() });
     const { rows } = await pool.query<{ id: string }>(
@@ -419,9 +432,9 @@ describe("when something goes wrong", () => {
     );
     const handled = await work("mpesa-ke", {
       attemptId: rows[0]?.id ?? "",
-      tries: 0,
     });
-    expect(handled).toMatchObject({ again: expect.any(Number) as number });
+    expect(handled).toBe("done");
+    expect(await waits(rows[0]?.id)).toEqual({ later: true, unpublished: true, tries: 1 });
     expect(mpesa.orders).toHaveLength(2);
     gone.close();
   });
@@ -454,6 +467,22 @@ describe("when something goes wrong", () => {
     expect(mpesa.orders).toEqual([]);
   });
 
+  it("a command from before the times were kept in Postgres is still understood", async () => {
+    await funded(1);
+    await round({ publish: () => Promise.resolve() });
+    const { attempt_id } = await onlyOne();
+    await startCopy();
+    const connection = await connect(broker.url);
+    const channel = await connection.createConfirmChannel();
+    channel.sendToQueue(
+      queueOf("mpesa-ke"),
+      Buffer.from(JSON.stringify({ attempt_id, tries: 3, ask: false })),
+    );
+    await channel.waitForConfirms();
+    await connection.close();
+    await settles({ confirmed: 1 });
+  });
+
   it("a command that cannot be read does not hold the others up", async () => {
     const connection = await connect(broker.url);
     const channel = await connection.createChannel();
@@ -481,6 +510,68 @@ describe("when something goes wrong", () => {
     expect(await statuses()).toEqual({ unknown: 1 });
     expect(mpesa.orders).toHaveLength(1);
     queues.splice(0); // Its worker waits for ever.
+  });
+
+  it("one that was put off is not sent before its time, and each time waits longer", async () => {
+    await funded(1);
+    registry.down = true;
+    const queue = await startCopy();
+    await round(queue);
+    const id = (await onlyOne()).attempt_id;
+    const putOff = async (tries: number) => {
+      await expect.poll(() => waits(id)).toEqual({ later: true, unpublished: true, tries });
+    };
+    await putOff(1);
+    await round(queue);
+    await sleep(300);
+    await putOff(1);
+    for (const tries of [2, 3, 4]) {
+      await pool.query("UPDATE transfer_attempts SET due_at = now()");
+      await round(queue);
+      await putOff(tries);
+    }
+    const { rows } = await pool.query<{ seconds: number }>(
+      "SELECT extract(epoch FROM due_at - now())::float AS seconds FROM transfer_attempts",
+    );
+    // The fourth wait: 16 seconds, less at most half.
+    expect(rows[0]?.seconds).toBeGreaterThan(6);
+    registry.down = false;
+    await pool.query("UPDATE transfer_attempts SET due_at = now()");
+    await round(queue);
+    await settles({ confirmed: 1 });
+    expect(mpesa.orders).toHaveLength(1);
+  });
+
+  it("those put off count as in hand: an outage does not claim the whole batch", async () => {
+    await funded(30);
+    registry.down = true;
+    const queue = await startCopy();
+    for (let n = 0; n < 4; n++) {
+      await round(queue, 5);
+      await sleep(150);
+    }
+    expect(await statuses()).toEqual({ funds_reserved: 5, pending: 25 });
+  });
+
+  it("RabbitMQ loses everything while payments wait, and each is still paid once", async () => {
+    await funded(12);
+    registry.down = true;
+    const queue = await startCopy();
+    await round(queue);
+    const waiting = async () =>
+      (
+        await pool.query<{ count: number }>(
+          "SELECT count(*)::integer AS count FROM transfer_attempts WHERE tries > 0 AND published_at IS NULL",
+        )
+      ).rows[0]?.count;
+    await expect.poll(waiting).toBe(12);
+    // Every queue and exchange, as after the loss of its disk.
+    await broker.reset();
+    registry.down = false;
+    await pool.query("UPDATE transfer_attempts SET due_at = now()");
+    keepLooking(queue);
+    await settles({ confirmed: 12 });
+    expect(mpesa.orders).toHaveLength(12);
   });
 
   it("a command that RabbitMQ lost is sent again", async () => {

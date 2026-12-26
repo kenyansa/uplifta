@@ -7,3 +7,4 @@ export const VAULT_IMAGE = "hashicorp/vault:2.2.2";
 export const MAILPIT_IMAGE = "axllent/mailpit:v1.35.1";
 export const PROMETHEUS_IMAGE = "prom/prometheus:v3.17.0";
 export const ALERTMANAGER_IMAGE = "prom/alertmanager:v0.29.0";
+export const RABBITMQ_IMAGE = "rabbitmq:4.2.9-management-alpine";

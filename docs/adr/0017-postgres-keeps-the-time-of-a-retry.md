@@ -1,6 +1,6 @@
 # ADR-0017: Postgres keeps the time of a retry, not RabbitMQ
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 - **Spec:** CLAUDE.md §4, §8.3, §8.4, §14.2; replaces the delayed-message exchange of ADR-0002, and leaves the rest of it as it is
 
@@ -31,8 +31,9 @@ The rules of ADR-0005 do not change: a payment with an unknown outcome is asked 
 - One write fewer can go wrong: today the time is saved in Postgres and sent to RabbitMQ, and the two can disagree.
 - A retry can start up to half a second late, and more when many are due at once, because the dispatcher takes a limited number in each round. Against waits of seconds to minutes that does not matter.
 - Retries now depend on the dispatcher running. It already has to run for anything to be paid.
-- The dispatcher's query needs an index on what is due.
-- Commands waiting in the old exchange during the change are lost to RabbitMQ. The existing sweep finds them after ten minutes.
+- Payments that were put off still count among the 300 a rail may have in hand, or an outage would have the dispatcher claim a whole batch.
+- Commands waiting in the old exchange during the change are lost to RabbitMQ. The migration has those payments sent again when they are due, and questions to a rail are found by the existing sweep.
+- A RabbitMQ volume from before keeps the old exchange. It is not used, and RabbitMQ 4.2 starts with it and only warns; delete it before going to 4.3.
 - The tests for retries and unknown outcomes and the chaos suite must pass again, with a new one: RabbitMQ loses everything while payments wait, and each is still paid once.
 
 ## Alternatives considered

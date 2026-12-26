@@ -124,8 +124,8 @@ async function askAbout(
   );
   for (const { id } of overdue.rows) await makeUnknown(pool, id);
 
-  // The worker asks again by itself. Should that command be lost, we come
-  // back to it here.
+  // The worker says when to ask again. Should the command be lost, we come
+  // back to it after ten minutes.
   const due = await pool.query<{ id: string }>(
     `UPDATE transfer_attempts SET ask_at = now() + interval '10 minutes'
       WHERE id IN (SELECT id FROM transfer_attempts
@@ -136,7 +136,7 @@ async function askAbout(
   );
   const ids = due.rows.map(({ id }) => id);
   const sent = await Promise.allSettled(
-    ids.map((attemptId) => commands.publish(rail, { attemptId, tries: 0, ask: true })),
+    ids.map((attemptId) => commands.publish(rail, { attemptId, ask: true })),
   );
   const failed = ids.filter((_, n) => sent[n]?.status === "rejected");
   if (failed.length === 0) return;
@@ -151,17 +151,20 @@ async function fillQueue(
   { pool, commands, window = WINDOW }: DispatchDependencies,
   rail: Rail,
 ): Promise<void> {
+  // Those put off count too: while the registry is down, say, we would claim
+  // the whole batch otherwise.
   const { rows } = await pool.query<{ waiting: number }>(
     `SELECT count(*)::integer AS waiting FROM transfer_attempts
-      WHERE rail = $1 AND status = 'queued' AND published_at IS NOT NULL`,
+      WHERE rail = $1 AND status = 'queued' AND (published_at IS NOT NULL OR due_at > now())`,
     [rail],
   );
   let room = window - (rows[0]?.waiting ?? 0);
-  // First those that were parked by a stop, or that a crash kept from RabbitMQ.
+  // First those put off until now, parked by a stop, or kept from RabbitMQ by a crash.
   const unsent = await pool.query<{ id: string }>(
     `SELECT a.id FROM transfer_attempts a JOIN transfers t ON t.id = a.transfer_id
        JOIN payout_batches b ON b.id = t.batch_id
-      WHERE a.rail = $1 AND a.status = 'queued' AND a.published_at IS NULL AND NOT ${STOPPED}
+      WHERE a.rail = $1 AND a.status = 'queued' AND a.published_at IS NULL
+        AND a.due_at <= now() AND NOT ${STOPPED}
       ORDER BY a.due_at, a.id LIMIT $2`,
     [rail, Math.max(room, 0)],
   );
@@ -224,7 +227,7 @@ async function publishAll(
     [ids],
   );
   const sent = await Promise.allSettled(
-    ids.map((attemptId) => commands.publish(rail, { attemptId, tries: 0 })),
+    ids.map((attemptId) => commands.publish(rail, { attemptId })),
   );
   const failed = ids.filter((_, n) => sent[n]?.status === "rejected");
   if (failed.length === 0) return;
@@ -288,14 +291,15 @@ export function createWorker(dependencies: WorkerDependencies) {
     return place;
   };
 
+  /** The dispatcher sends a new command when it is due (ADR-0017). */
   const putOff = async (attemptId: string, tries: number): Promise<Handled> => {
-    const again = backoffMs(tries);
     await pool.query(
-      `UPDATE transfer_attempts SET due_at = now() + $2 * interval '1 millisecond'
+      `UPDATE transfer_attempts SET published_at = NULL, tries = tries + 1,
+              due_at = now() + $2 * interval '1 millisecond'
         WHERE id = $1 AND status = 'queued'`,
-      [attemptId, again],
+      [attemptId, backoffMs(tries)],
     );
-    return { again };
+    return "done";
   };
 
   /** It never left, and will not by itself: a person decides. */
@@ -365,7 +369,7 @@ export function createWorker(dependencies: WorkerDependencies) {
     });
 
   /** Asks the rail what became of a payment. Never sends one. */
-  async function ask(rail: Rail, attemptId: string, tries: number): Promise<Handled> {
+  async function ask(rail: Rail, attemptId: string): Promise<Handled> {
     const about = { rail, attempt_id: attemptId };
     const found = await attemptById(pool, attemptId);
     const to = rails.get(rail);
@@ -373,7 +377,7 @@ export function createWorker(dependencies: WorkerDependencies) {
       logger.error(about, "a question about a payment we do not know");
       return "dead";
     }
-    const { submittedAt, askAt, reference, account } = found.attempt;
+    const { submittedAt, askAt, askTries: tries, reference, account } = found.attempt;
     // Settled since.
     if (askAt === null || submittedAt === null) return "done";
     try {
@@ -405,21 +409,20 @@ export function createWorker(dependencies: WorkerDependencies) {
       });
       return "done";
     }
-    const again = askAgainMs(tries);
     await pool.query(
-      `UPDATE transfer_attempts SET ask_at = now() + $2 * interval '1 millisecond'
-              + interval '10 minutes'
+      `UPDATE transfer_attempts SET ask_tries = ask_tries + 1,
+              ask_at = now() + $2 * interval '1 millisecond'
         WHERE id = $1 AND ask_at IS NOT NULL`,
-      [attemptId, again],
+      [attemptId, askAgainMs(tries)],
     );
-    return { again };
+    return "done";
   }
 
   return async function handle(
     rail: Rail,
-    { attemptId, tries, ask: asking = false }: Command,
+    { attemptId, ask: asking = false }: Command,
   ): Promise<Handled> {
-    if (asking) return ask(rail, attemptId, tries);
+    if (asking) return ask(rail, attemptId);
     const about = { rail, attempt_id: attemptId };
     const found = await attemptById(pool, attemptId);
     const to = rails.get(rail);
@@ -429,7 +432,7 @@ export function createWorker(dependencies: WorkerDependencies) {
     }
     const { transfer, attempt } = found;
     if (attempt.status !== "queued") return "done";
-    const { reference } = attempt;
+    const { reference, tries } = attempt;
 
     const cannot = (error: unknown): Promise<Handled> => {
       if (error instanceof Refusal) {

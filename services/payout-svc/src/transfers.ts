@@ -70,6 +70,9 @@ export interface Attempt {
   askAt: Date | null;
   /** How often it was asked. */
   asks: number;
+  /** How often sending it, and asking about it, were put off. */
+  tries: number;
+  askTries: number;
 }
 
 type Row = Omit<Transfer, "amount"> & {
@@ -106,6 +109,8 @@ type AttemptRow = Row & {
   failureCode: string | null;
   askAt: Date | null;
   asks: number;
+  tries: number;
+  askTries: number;
 };
 export interface Pair {
   transfer: Transfer;
@@ -123,7 +128,8 @@ async function readAttempt(
   const { rows } = await db.query<AttemptRow>(
     `SELECT ${TRANSFER}, a.id AS "attemptId", a.number, a.reference, a.status AS "attemptStatus",
             a.submitted_at AS "submittedAt", a.account, a.rail_id AS "railId",
-            a.failure_code AS "failureCode", a.ask_at AS "askAt", a.asks
+            a.failure_code AS "failureCode", a.ask_at AS "askAt", a.asks,
+            a.tries, a.ask_tries AS "askTries"
        FROM transfer_attempts a JOIN transfers t ON t.id = a.transfer_id
        JOIN payout_batches b ON b.id = t.batch_id
       WHERE ${where} ${lock}`,
@@ -131,7 +137,7 @@ async function readAttempt(
   );
   if (rows[0] === undefined) return undefined;
   const { attemptId, number, reference, attemptStatus, submittedAt, railId, ...more } = rows[0];
-  const { failureCode, askAt, asks, account, ...row } = more;
+  const { failureCode, askAt, asks, tries, askTries, account, ...row } = more;
   return {
     transfer: toTransfer(row),
     attempt: {
@@ -147,6 +153,8 @@ async function readAttempt(
       failureCode,
       askAt,
       asks,
+      tries,
+      askTries,
     },
   };
 }

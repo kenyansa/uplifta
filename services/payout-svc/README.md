@@ -80,7 +80,7 @@ pending ─▶ funds_reserved ─▶ risk_cleared ─▶ submitted ─▶ accept
 ```
 
 1. **The dispatcher** looks twice a second. For each rail it claims payments with `SKIP LOCKED`, saves an attempt for each with the reference the rail will know it by, and sends RabbitMQ a command that holds only the attempt's id. At most 300 commands wait for a rail; the rest wait here.
-2. **A worker** asks the registry whether this person is still to be paid at this number (if not: `failed`, `payee_changed`), reads the number from the vault, and waits for a free place and for the rail's pace, which all copies of the service share through Redis. Until here nothing has left, so whatever is down, the command is put off for 2 seconds to 5 minutes and tried again.
+2. **A worker** asks the registry whether this person is still to be paid at this number (if not: `failed`, `payee_changed`), reads the number from the vault, and waits for a free place and for the rail's pace, which all copies of the service share through Redis. Until here nothing has left, so whatever is down, the payment is put off for 2 seconds to 5 minutes: the time is saved with the attempt, and the dispatcher sends a new command once it is due (ADR-0017). Those put off count among the 300.
 3. **One transaction** looks at the kill switches and moves the attempt from `queued` to `submitted`. Only who made that move may call the rail, so commands may come twice.
 4. **The answer**, or a callback, ends it. No clear answer is `unknown`, never `failed`, and nobody sends it again.
 

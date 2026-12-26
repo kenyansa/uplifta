@@ -1,6 +1,6 @@
 // Commands over RabbitMQ (ADR-0002): one queue for each rail, so that a slow
-// one holds nobody else up; a delayed exchange for what has to be tried again
-// later; and for each rail a dead-letter queue.
+// one holds nobody else up, and one for its dead letters. A command here is to
+// be carried out now: what has to wait, waits in Postgres (ADR-0017).
 import { context } from "@opentelemetry/api";
 import type { Rail } from "@uplifta/contracts";
 import { contextFromAmqpHeaders, injectAmqpHeaders, type Logger } from "@uplifta/logger";
@@ -8,25 +8,23 @@ import { connect, type ChannelModel, type ConfirmChannel, type ConsumeMessage } 
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 
-export const EXCHANGE = "payout.commands";
+export const EXCHANGE = "payout.work";
 export const DEAD = "payout.commands.dead";
 export const queueOf = (rail: Rail) => `payout.${rail}`;
 export const deadQueueOf = (rail: Rail) => `payout.${rail}.dead`;
 
-const command = z.strictObject({
+// Not strict: a command from before ADR-0017 also says how often it was tried.
+const command = z.object({
   attempt_id: z.uuid(),
-  tries: z.number().int().min(0),
   ask: z.boolean().default(false),
 });
 export interface Command {
   attemptId: string;
-  /** How often it was put off before. */
-  tries: number;
   /** Do not pay: ask the rail what became of it. */
   ask?: boolean;
 }
-/** `again`: put off by so long. `dead`: nobody can do anything with it. */
-export type Handled = "done" | "dead" | { again: number };
+/** `dead`: nobody can do anything with it. What was put off is `done`: it comes again. */
+export type Handled = "done" | "dead";
 
 export interface CommandQueueOptions {
   url: string;
@@ -38,7 +36,7 @@ export interface CommandQueueOptions {
 }
 export interface CommandQueue {
   /** Resolves once RabbitMQ has it safely. */
-  publish(rail: Rail, command: Command, delayMs?: number): Promise<void>;
+  publish(rail: Rail, command: Command): Promise<void>;
   ping(): Promise<void>;
   /** Takes no more commands, and waits for those in hand. */
   close(): Promise<void>;
@@ -53,22 +51,18 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
   const tags: string[] = [];
   const isClosed = () => closed;
 
-  async function publish(
-    rail: Rail,
-    { attemptId, tries, ask = false }: Command,
-    delayMs = 0,
-  ): Promise<void> {
+  async function publish(rail: Rail, { attemptId, ask = false }: Command): Promise<void> {
     const open = channel;
     if (open === undefined) throw new Error("RabbitMQ is not connected");
     await new Promise<void>((resolve, reject) => {
       open.publish(
         EXCHANGE,
         rail,
-        Buffer.from(JSON.stringify({ attempt_id: attemptId, tries, ask })),
+        Buffer.from(JSON.stringify({ attempt_id: attemptId, ask })),
         {
           persistent: true,
           contentType: "application/json",
-          headers: injectAmqpHeaders(delayMs > 0 ? { "x-delay": Math.round(delayMs) } : {}),
+          headers: injectAmqpHeaders({}),
         },
         (error: unknown) => {
           if (error instanceof Error) reject(error);
@@ -82,23 +76,15 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
   async function work(rail: Rail, message: ConsumeMessage, on: ConfirmChannel): Promise<void> {
     let read: Command | undefined;
     try {
-      const { attempt_id, tries, ask } = command.parse(
-        JSON.parse(message.content.toString("utf8")),
-      );
-      read = { attemptId: attempt_id, tries, ask };
+      const { attempt_id, ask } = command.parse(JSON.parse(message.content.toString("utf8")));
+      read = { attemptId: attempt_id, ask };
     } catch {
       logger.error({ rail }, "a command that cannot be read");
     }
     try {
       const handled = read && handle ? await handle(rail, read) : "dead";
       if (handled === "dead") on.nack(message, false, false);
-      else {
-        // Put off first and then acknowledged: twice is harmless, never is not.
-        if (handled !== "done" && read) {
-          await publish(rail, { ...read, tries: read.tries + 1 }, handled.again);
-        }
-        on.ack(message);
-      }
+      else on.ack(message);
     } catch (error) {
       logger.error({ err: error, rail, attempt_id: read?.attemptId }, "a command must wait");
       // Not at once again, or a fault would keep us busy. If the connection
@@ -129,10 +115,7 @@ export function startCommandQueue(options: CommandQueueOptions): CommandQueue {
         logger.warn({ err: error }, "RabbitMQ channel failed");
         void made.close().catch(() => undefined);
       });
-      await on.assertExchange(EXCHANGE, "x-delayed-message", {
-        durable: true,
-        arguments: { "x-delayed-type": "direct" },
-      });
+      await on.assertExchange(EXCHANGE, "direct", { durable: true });
       await on.assertExchange(DEAD, "direct", { durable: true });
       for (const rail of rails.keys()) {
         await on.assertQueue(deadQueueOf(rail), { durable: true });
