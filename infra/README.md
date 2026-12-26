@@ -45,7 +45,7 @@ This creates `services/ledger-svc` from `templates/service` and `grafana/targets
 
 ## Kafka topics
 
-`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A consumer's dead-letter topic (`dlq.<consumer>`) is added with the consumer, in `CONSUMERS` in `scripts/infra.ts`.
+`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A service that consumes events has one dead-letter topic (`dlq.<service>`), shared by all its consumers and added in `CONSUMERS` in `scripts/infra.ts`; `scripts/dead-letters.test.ts` fails if one is missing.
 
 ## Databases
 

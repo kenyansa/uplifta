@@ -99,7 +99,7 @@ function compose(args: string[], options: { capture?: boolean } = {}): string {
 
 const TOPIC_PARTITIONS = 3;
 
-/** Every Kafka consumer, by name. Each needs a dead-letter topic, `dlq.<consumer>`. */
+/** Every service that consumes events. Each needs a dead-letter topic, `dlq.<service>`. */
 const CONSUMERS = [
   "audit-svc",
   "insights-svc",

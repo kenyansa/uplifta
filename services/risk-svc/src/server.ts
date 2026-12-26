@@ -60,6 +60,8 @@ export async function start(telemetry: Telemetry): Promise<void> {
       onShutdown("kafka consumer", () => consumer.stop());
       const signals = createKafkaConsumer({
         consumer: `${config.service}-signals`,
+        // The service has one dead-letter topic, and infra:up creates only that.
+        deadLetterTopic: "dlq.risk-svc",
         brokers: config.kafkaBrokers,
         topics: ["registry.beneficiary.events", "payout.transfer.events"],
         pool,
