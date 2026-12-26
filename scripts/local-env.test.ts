@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { KAFKA_USERS } from "./lib/broker-access.ts";
 import {
   databaseName,
   fillMissingSecrets,
@@ -54,7 +55,7 @@ describe("infra/postgres/databases.txt", () => {
 
   it("gives every database password to the postgres container in docker-compose.yml", () => {
     const compose = readFileSync(join(root, "infra/docker-compose.yml"), "utf8");
-    const names = requiredLocalSecrets(parseDatabases(databaseText)).filter((name) =>
+    const names = requiredLocalSecrets(parseDatabases(databaseText), KAFKA_USERS).filter((name) =>
       name.startsWith("PG_PASSWORD_"),
     );
     expect(names.length).toBeGreaterThan(databases.length);
@@ -72,7 +73,7 @@ describe("infra/postgres/databases.txt", () => {
 
   it("lists every generated secret, empty, in .env.example", () => {
     const example = parseEnv(readFileSync(join(root, ".env.example"), "utf8"));
-    for (const name of requiredLocalSecrets(parseDatabases(databaseText))) {
+    for (const name of requiredLocalSecrets(parseDatabases(databaseText), KAFKA_USERS)) {
       expect(example.get(name), name).toBe("");
     }
   });
@@ -101,5 +102,41 @@ describe("fillMissingSecrets", () => {
   it("is stable when run twice", () => {
     const once = fillMissingSecrets("A=\n", ["A", "B"], generate).text;
     expect(fillMissingSecrets(once, ["A", "B"], generate).text).toBe(once);
+  });
+});
+
+// Where nothing is built, as in CI and in the AWS demo's image, a package of
+// ours is found only with `--conditions=@uplifta/source`. On a developer's
+// machine an old `dist/` hides that.
+describe("scripts that run with plain node", () => {
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    scripts: Record<string, string>;
+  };
+  const commands = [
+    ...Object.values(scripts),
+    ...readFileSync(join(root, "infra/aws/demo/stack/start.sh"), "utf8").split("\n"),
+  ];
+  const plain = commands.flatMap((command) =>
+    /\bnode\b/.test(command) && !command.includes("--conditions=")
+      ? [...command.matchAll(/\bscripts\/[\w-]+\.ts\b/g)].map(([path]) => join(root, path))
+      : [],
+  );
+
+  function packagesOf(path: string, seen = new Set<string>()): string[] {
+    if (seen.has(path)) return [];
+    seen.add(path);
+    const imports = readFileSync(path, "utf8").matchAll(/^(?:import|\}) .*?"([^"]+)";$/gm);
+    return [...imports].flatMap(([, name = ""]) => {
+      if (name.startsWith("@uplifta/")) return [name];
+      return name.startsWith(".") ? packagesOf(join(path, "..", name), seen) : [];
+    });
+  }
+
+  it.each([...new Set(plain)])("%s needs no package of ours", (path) => {
+    expect(packagesOf(path)).toEqual([]);
+  });
+
+  it("are found, the one on the AWS demo's instance among them", () => {
+    expect(plain).toContain(join(root, "scripts/aws-settings.ts"));
   });
 });

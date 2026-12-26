@@ -8,6 +8,8 @@ export type Run = (args: string[]) => string | Promise<string>;
 export const KAFKA_ADMIN = "uplifta-admin";
 /** The web console on a developer's machine: it reads everything and changes nothing. */
 export const KAFKA_CONSOLE = "redpanda-console";
+/** Everybody who signs in to Kafka with a password from `.env`, but the administrator. */
+export const KAFKA_USERS: readonly string[] = [...KAFKA_SERVICES, KAFKA_CONSOLE];
 const MECHANISM = "SCRAM-SHA-256";
 
 /** One line of `rpk security acl list`. */
@@ -107,10 +109,7 @@ export async function secureKafka(
   const known = new Set((await run("security", "user", "list")).split(/\s+/));
   const users: [string, string][] = [
     [KAFKA_ADMIN, passwords.admin],
-    ...[...KAFKA_SERVICES, KAFKA_CONSOLE].map((user): [string, string] => [
-      user,
-      passwords.of(user),
-    ]),
+    ...KAFKA_USERS.map((user): [string, string] => [user, passwords.of(user)]),
   ];
   for (const [user, password] of users) {
     if (password === "") throw new Error(`No Kafka password for ${user}`);

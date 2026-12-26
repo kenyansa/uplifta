@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NEEDED_SECRETS, SHARED_SECRETS, settingsFrom, upload } from "./lib/aws-demo.ts";
+import { KAFKA_USERS } from "./lib/broker-access.ts";
 import { renderRealm } from "./lib/keycloak.ts";
 import { parseDatabases, parseEnv, requiredLocalSecrets } from "./lib/local-env.ts";
 
@@ -133,7 +134,7 @@ describe("the instance's settings", () => {
 
   it("share none of the secrets that the instance makes, but the demo users' own", () => {
     const made = new Set(
-      requiredLocalSecrets(parseDatabases(read("infra/postgres/databases.txt"))),
+      requiredLocalSecrets(parseDatabases(read("infra/postgres/databases.txt")), KAFKA_USERS),
     );
     expect(SHARED_SECRETS.filter((name) => made.has(name))).toEqual([
       "DEMO_USER_PASSWORD",

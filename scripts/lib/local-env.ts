@@ -1,7 +1,8 @@
 // Local infrastructure settings shared by `npm run infra:*` and its tests.
 // Pure functions only: no file or network access here.
 
-import { KAFKA_SERVICES } from "@uplifta/contracts";
+// Imports no package of ours: some scripts run with plain `node`, on the AWS
+// demo too, where nothing is built.
 
 export interface DatabaseEntry {
   name: string;
@@ -55,14 +56,17 @@ export function kafkaPasswordVariable(user: string): string {
 }
 
 /** Every secret the local stack needs, generated on first `infra:up`. */
-export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): string[] {
+export function requiredLocalSecrets(
+  databases: readonly DatabaseEntry[],
+  kafkaUsers: readonly string[],
+): string[] {
   return [
     "POSTGRES_PASSWORD",
     "REDIS_PASSWORD",
     "RABBITMQ_PASSWORD",
     "RABBITMQ_PASSWORD_PAYOUT_SVC",
     "KAFKA_ADMIN_PASSWORD",
-    ...[...KAFKA_SERVICES, "redpanda-console"].map(kafkaPasswordVariable),
+    ...kafkaUsers.map(kafkaPasswordVariable),
     "KEYCLOAK_ADMIN_PASSWORD",
     "GRAFANA_ADMIN_PASSWORD",
     "DEMO_USER_PASSWORD",

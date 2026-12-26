@@ -21,7 +21,7 @@ import {
   kafkaRightsOf,
 } from "@uplifta/contracts";
 import pg from "pg";
-import { RABBITMQ_SERVICE, secureKafka, secureRabbit } from "./lib/broker-access.ts";
+import { KAFKA_USERS, RABBITMQ_SERVICE, secureKafka, secureRabbit } from "./lib/broker-access.ts";
 import { applyRealm, signIn } from "./lib/keycloak.ts";
 import {
   databaseName,
@@ -69,7 +69,7 @@ function ensureLocalSecrets(): Map<string, string> {
   const current = existsSync(envFile)
     ? readFileSync(envFile, "utf8")
     : readFileSync(join(root, ".env.example"), "utf8");
-  const passwords = fillMissingSecrets(current, requiredLocalSecrets(databases), () =>
+  const passwords = fillMissingSecrets(current, requiredLocalSecrets(databases, KAFKA_USERS), () =>
     randomBytes(18).toString("hex"),
   );
   const keys = fillMissingSecrets(
