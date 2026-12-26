@@ -5,3 +5,5 @@
 2e5e0b76053cbc52f427378b28f0c22cf3b3c402:packages/contracts/test/wire.test.ts:generic-api-key:59
 # The made-up one-time-code secret of the throwaway Keycloak in the realm tests.
 b27b5a2a6d2f478275ad2ffd3912542bb012bd80:packages/auth/test/keycloak/realm.test.ts:generic-api-key:29
+# Not a value at all: the name of an elliptic curve.
+260a51e7344d6085081f8b52b46d888eea35df20:infra/aws/production-shape/ecs.tf:generic-api-key:113
