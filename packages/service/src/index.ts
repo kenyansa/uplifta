@@ -1,4 +1,4 @@
-export { principalOf, requireScope } from "./access.ts";
+export { principalOf, refuseAdmins, requireScope } from "./access.ts";
 export {
   OPERATIONAL_PATHS,
   createApp,

@@ -227,6 +227,15 @@ describe("finance refunds a gift", () => {
   });
 });
 
+it("an admin refunds nothing, also with the approver's role (§5.4)", async () => {
+  const id = await paid();
+  const root = { id: "root", roles: ["admin", "finance_approver"] };
+  const answer = await svc.call(root, "POST", `/donations/${id}/refund`, { reason });
+  expect([answer.status, answer.body.code]).toEqual([403, "admins_cannot_approve"]);
+  expect([paypal.moved.refunds, svc.ledger.holds.size]).toEqual([0, 0]);
+  expect((await svc.see(id, donor)).status).toBe("succeeded");
+});
+
 describe("between the ledger and PayPal", () => {
   it("PayPal is never asked before the ledger holds the money", async () => {
     const id = await paid();

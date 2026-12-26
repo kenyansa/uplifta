@@ -77,6 +77,17 @@ export function principalOf(request: FastifyRequest): Principal {
   return request.principal;
 }
 
+/**
+ * Admins run the platform and never approve payments (§5.4). The role alone
+ * opens no such endpoint; this refuses whoever was given an approver's role too.
+ * For everything that sends money out, or says that it was sent.
+ */
+export function refuseAdmins(caller: Principal): void {
+  if (caller.type === "user" && caller.roles.includes("admin")) {
+    throw new HttpProblem(403, "admins_cannot_approve", "Admins cannot approve payments.");
+  }
+}
+
 /** Refuses a caller who does not work in the record's country or on its programme. */
 export function requireScope(request: FastifyRequest, scope: Scope): void {
   if (!inScope(principalOf(request), scope)) throw new HttpProblem(403, "out_of_scope");

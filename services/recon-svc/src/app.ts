@@ -5,7 +5,7 @@ import type { Logger } from "@uplifta/logger";
 import { recordAudit } from "@uplifta/audit-client";
 import { withTransaction } from "@uplifta/db";
 import { registerReconMetrics } from "./metrics.ts";
-import { HttpProblem, createApp, principalOf, type App } from "@uplifta/service";
+import { HttpProblem, createApp, principalOf, refuseAdmins, type App } from "@uplifta/service";
 import { z } from "zod";
 import {
   CASE_STATUSES,
@@ -210,6 +210,7 @@ export function buildApp({
       },
     },
     async (request, reply) => {
+      refuseAdmins(principalOf(request));
       const found = await proposeAdjustment(pool, request.params.id, userOf(request), request.body);
       return reply.code(201).send(showCase(found));
     },
@@ -225,10 +226,12 @@ export function buildApp({
         response: { 200: caseView },
       },
     },
-    async (request) =>
-      showCase(
+    async (request) => {
+      refuseAdmins(principalOf(request));
+      return showCase(
         await decideAdjustment(pool, ledger, request.params.id, userOf(request), request.body),
-      ),
+      );
+    },
   );
 
   app.get(

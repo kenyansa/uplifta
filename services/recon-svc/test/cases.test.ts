@@ -237,6 +237,10 @@ describe("a case", () => {
     expect(
       await call({ id: "mary", roles: ["finance_maker", "finance_approver"] }, "POST", decide, yes),
     ).toMatchObject({ status: 403, body: { code: "same_person" } });
+    // Nor an admin who was given the approver's role as well (§5.4).
+    expect(
+      await call({ id: "root", roles: ["admin", "finance_approver"] }, "POST", decide, yes),
+    ).toMatchObject({ status: 403, body: { code: "admins_cannot_approve" } });
     expect(await call(other, "POST", decide, yes)).toMatchObject({ status: 403 });
     expect(posts).toBe(0);
 

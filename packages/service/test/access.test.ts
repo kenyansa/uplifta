@@ -3,7 +3,7 @@ import { createTestAuth } from "@uplifta/auth/testing";
 import { createLogger } from "@uplifta/logger";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createApp, principalOf, requireScope, type App } from "../src/index.ts";
+import { createApp, principalOf, refuseAdmins, requireScope, type App } from "../src/index.ts";
 
 const auth = await createTestAuth();
 const lines: string[] = [];
@@ -145,4 +145,16 @@ describe("a route that does not say who may call it", () => {
       bare.get("/x", { config: { access: { users: ["admin"] } }, schema }, () => ({})),
     ).toThrow(/authenticate/);
   });
+});
+
+it("an admin approves no payment, whatever other roles they have", () => {
+  const user = (...roles: ("admin" | "finance_approver")[]) =>
+    ({ type: "user", id: "u", roles, countries: ["*"], programmes: ["*"] }) as const;
+  expect(() => {
+    refuseAdmins(user("finance_approver", "admin"));
+  }).toThrow("Admins cannot approve payments.");
+  expect(() => {
+    refuseAdmins(user("finance_approver"));
+    refuseAdmins({ type: "service", id: "payout-svc" });
+  }).not.toThrow();
 });

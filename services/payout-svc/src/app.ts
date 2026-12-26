@@ -1,11 +1,4 @@
-import {
-  ALL,
-  inScope,
-  type Access,
-  type Authenticate,
-  type Principal,
-  type UserPrincipal,
-} from "@uplifta/auth";
+import { ALL, inScope, type Access, type Authenticate, type UserPrincipal } from "@uplifta/auth";
 import {
   RAILS,
   moneyWire,
@@ -24,6 +17,7 @@ import {
   HttpProblem,
   createApp,
   principalOf,
+  refuseAdmins,
   requireScope,
   type App,
   type ReadinessCheck,
@@ -276,16 +270,6 @@ const show = (batch: Batch) => ({
 });
 
 const limitTo = (allowed: readonly string[]) => (allowed.includes(ALL) ? null : allowed);
-
-/**
- * Admins run the platform and never approve payments (§5.4). The role alone
- * gets nobody in here; this refuses whoever was given both.
- */
-function refuseAdmins(caller: Principal): void {
-  if (caller.type === "user" && caller.roles.includes("admin")) {
-    throw new HttpProblem(403, "admins_cannot_approve", "Admins cannot approve payments.");
-  }
-}
 
 export function buildApp(dependencies: Dependencies): App {
   const { version, logger, pool, registry, ledger, authenticate, rails, wake } = dependencies;

@@ -4,7 +4,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { CLIENT_NETWORK, type Access, type Principal } from "@uplifta/auth";
 import { giftRestriction, moneyWire, uuidV7String } from "@uplifta/contracts";
 import { compare, format, money, type CurrencyCode, type Money } from "@uplifta/money";
-import { HttpProblem, principalOf, type App } from "@uplifta/service";
+import { HttpProblem, principalOf, refuseAdmins, type App } from "@uplifta/service";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
@@ -427,6 +427,7 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
       },
     },
     async (request) => {
+      refuseAdmins(principalOf(request));
       const actor = { type: "user", id: principalOf(request).id } as const;
       return show(
         await whileGatewayAnswers(
@@ -527,6 +528,7 @@ export function registerRoutes(app: App, engine: Engine, payPalClientId: string)
       },
     },
     async (request) => {
+      refuseAdmins(principalOf(request));
       const actor = { type: "user", id: principalOf(request).id } as const;
       return showRequest(
         await declineRequest(engine, request.params.id, request.body.reason, actor),
