@@ -1,0 +1,5 @@
+# What `npm run scan:image` fails on. A finding that does not touch us is let
+# through below one by one, each with its reason and never a whole package.
+fail-on-severity: high
+only-fixed: true
+ignore: []
