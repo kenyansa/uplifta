@@ -3,13 +3,13 @@
 // topic that `infra:up` creates.
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { KAFKA_CONSUMERS, deadLetterTopicOf } from "@uplifta/contracts";
 import { describe, expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
-const list = /const CONSUMERS = \[([^\]]*)\]/.exec(read("scripts/infra.ts"))?.[1] ?? "";
-const created = [...list.matchAll(/"([^"]+)"/g)].map(([, name = ""]) => `dlq.${name}`);
+const created = KAFKA_CONSUMERS.map(deadLetterTopicOf);
 
 const consumers = globSync("services/*/src/**/*.ts", { cwd: root }).flatMap((path) => {
   const service = path.split("/")[1] ?? "";

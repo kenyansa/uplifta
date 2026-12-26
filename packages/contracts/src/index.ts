@@ -17,6 +17,15 @@ export {
   type Rail,
 } from "./wire.ts";
 export {
+  ALL_TOPICS,
+  KAFKA_CONSUMERS,
+  KAFKA_SERVICES,
+  TOPIC_ACCESS,
+  deadLetterTopicOf,
+  kafkaRightsOf,
+  type KafkaRights,
+} from "./access.ts";
+export {
   ContractError,
   TOPICS,
   createEvent,
