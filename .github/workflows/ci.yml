@@ -95,3 +95,48 @@ jobs:
         run: npm audit --audit-level=high
       - name: Check that packages are signed by the npm registry
         run: npm audit signatures
+
+  image:
+    name: Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build our image and look for known holes in it
+        run: npm run scan:image
+
+  # Brings what has passed to the AWS demo (PLAN 5.4). Skipped until the
+  # repository's variable AWS_DEPLOY_ROLE is set: infra/aws/demo/README.md.
+  deploy:
+    name: Deploy to the AWS demo
+    needs: [check, test, terraform, security, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    # Half a release is worse than a late one.
+    concurrency:
+      group: deploy-aws-demo
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # to sign in to AWS, instead of a stored key
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          role-duration-seconds: 7200
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Push the image and upload the apps
+        run: npm run aws:deploy
+      - name: Update the instance, if it runs
+        run: npm run aws:update

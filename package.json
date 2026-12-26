@@ -50,9 +50,11 @@
     "infra:reset": "node --conditions=@uplifta/source scripts/infra.ts reset",
     "infra:rotate-key": "node --conditions=@uplifta/source scripts/infra.ts rotate-key",
     "infra:check": "node --conditions=@uplifta/source scripts/infra.ts check",
+    "scan:image": "node scripts/scan-image.ts",
     "aws:kafka-access": "node --conditions=@uplifta/source scripts/kafka-access.ts",
     "aws:secrets": "node scripts/aws.ts secrets",
     "aws:deploy": "node scripts/aws.ts deploy",
+    "aws:update": "node scripts/aws.ts update",
     "aws:up": "node scripts/aws.ts up",
     "aws:down": "node scripts/aws.ts down",
     "aws:status": "node scripts/aws.ts status"

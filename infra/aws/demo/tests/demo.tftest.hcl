@@ -20,6 +20,12 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::123456789012:role/uplifta-demo" }
   }
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = { arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+  }
+  mock_resource "aws_ecr_repository" {
+    defaults = { arn = "arn:aws:ecr:eu-west-1:123456789012:repository/uplifta-demo" }
+  }
   mock_resource "aws_kms_key" {
     defaults = { arn = "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000" }
   }
@@ -107,6 +113,54 @@ run "builds_the_demo" {
     condition     = !strcontains(aws_s3_object.asleep["connect"].content, "Watch the recording")
     error_message = "Without a recording there must be no link to one."
   }
+}
+
+run "lets_only_main_deploy" {
+  assert {
+    condition = jsondecode(aws_iam_role.deploy.assume_role_policy).Statement == [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Principal = { Federated = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:kenyansa@41355609/uplifta@1496728425:ref:refs/heads/main"
+        }
+      }
+    }]
+    error_message = "Only our main branch may take the role: no pull request, branch or other repository."
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      statement.Resource != ["*"] || contains(["SignInToRegistry", "SeeInstance"], statement.Sid)
+    ])
+    error_message = "What the pipeline may change is named."
+  }
+
+  assert {
+    condition = alltrue([
+      for action in flatten(jsondecode(aws_iam_role_policy.deploy.policy).Statement[*].Action) :
+      !can(regex("\\*|Delete|StartInstances|StopInstances|kms:|iam:", action))
+    ])
+    error_message = "The pipeline deletes nothing, starts nothing that costs money and reads no secret."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.deploy.policy, "/secret")
+    error_message = "The pipeline does not read secrets."
+  }
+}
+
+run "refuses_a_repository_by_pattern" {
+  command = plan
+
+  variables {
+    github_repository = "kenyansa/*"
+  }
+
+  expect_failures = [var.github_repository]
 }
 
 run "links_the_recording" {

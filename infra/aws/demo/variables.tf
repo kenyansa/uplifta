@@ -63,3 +63,14 @@ variable "recording_url" {
     error_message = "recording_url must start with https://."
   }
 }
+
+variable "github_repository" {
+  description = "Whose main branch may deploy, as GitHub names it in its tokens: owner@id/name@id. See: gh api repos/OWNER/NAME/actions/oidc/customization/sub"
+  type        = string
+  default     = "kenyansa@41355609/uplifta@1496728425"
+
+  validation {
+    condition     = can(regex("^[\\w.-]+@[0-9]+/[\\w.-]+@[0-9]+$", var.github_repository))
+    error_message = "github_repository must be owner@id/name@id, without a wildcard."
+  }
+}

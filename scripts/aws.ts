@@ -2,6 +2,7 @@
 //
 //   npm run aws:secrets   copy the sandbox keys from .env to AWS, encrypted
 //   npm run aws:deploy    build this commit, and upload images and web apps
+//   npm run aws:update    if the instance runs, give it that release; else do nothing
 //   npm run aws:up        start the instance, wait until all is ready, wake the apps
 //   npm run aws:down      stop the instance; the apps say that the demo is asleep
 //   npm run aws:status    is it running, and until when
@@ -40,6 +41,7 @@ import {
   nameOf,
   upload,
 } from "./lib/aws-demo.ts";
+import { buildImage, scanImage } from "./lib/image.ts";
 import { parseEnv } from "./lib/local-env.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -146,6 +148,24 @@ async function secrets(): Promise<void> {
 }
 
 async function images(repository: string, release: string): Promise<void> {
+  const tag = `app-${release}`;
+  // A tag never changes, so what is there already is the same.
+  const exists = await ecr
+    .send(
+      new DescribeImagesCommand({
+        repositoryName: repository.slice(repository.indexOf("/") + 1),
+        imageIds: [{ imageTag: tag }],
+      }),
+    )
+    .then(() => true)
+    .catch((error: unknown) => {
+      if ((error as Error).name === "ImageNotFoundException") return false;
+      throw error;
+    });
+  if (exists) return;
+  print(`Building, scanning and pushing ${tag}`);
+  buildImage(`${repository}:${tag}`);
+  scanImage(`${repository}:${tag}`);
   const { authorizationData } = await ecr.send(new GetAuthorizationTokenCommand({}));
   const token = Buffer.from(authorizationData?.[0]?.authorizationToken ?? "", "base64").toString();
   run(
@@ -155,28 +175,7 @@ async function images(repository: string, release: string): Promise<void> {
       input: token.slice(token.indexOf(":") + 1),
     },
   );
-  const push = async (tag: string, args: string[]) => {
-    // A tag never changes, so what is there already is the same.
-    const exists = await ecr
-      .send(
-        new DescribeImagesCommand({
-          repositoryName: repository.slice(repository.indexOf("/") + 1),
-          imageIds: [{ imageTag: tag }],
-        }),
-      )
-      .then(() => true)
-      .catch((error: unknown) => {
-        if ((error as Error).name === "ImageNotFoundException") return false;
-        throw error;
-      });
-    if (exists) return;
-    print(`Building and pushing ${tag}`);
-    run("docker", [
-      ...["buildx", "build", "--platform", "linux/amd64", "--provenance=false", "--push"],
-      ...["--tag", `${repository}:${tag}`, ...args],
-    ]);
-  };
-  await push(`app-${release}`, ["--file", join(stack, "Dockerfile"), "."]);
+  run("docker", ["push", `${repository}:${tag}`]);
 }
 
 async function sites(config: (name: string) => string): Promise<void> {
@@ -324,6 +323,21 @@ async function up(): Promise<void> {
   print("It stops by itself 4 hours after its start. Sooner: npm run aws:down");
 }
 
+/** For the pipeline: it never starts the instance, which would cost money at every merge. */
+async function update(): Promise<void> {
+  const config = await readConfig();
+  const [id, release] = [config("instance-id"), config("release")];
+  const { state } = await instance(id);
+  if (state !== "running") {
+    print(`The instance is ${state}. It takes ${release} at its next aws:up.`);
+    return;
+  }
+  await startStack(id, release);
+  await checkFromOutside(config);
+  await wake(config);
+  print(`The demo runs ${release}.`);
+}
+
 async function down(): Promise<void> {
   const id = (await readConfig())("instance-id");
   await ec2.send(new StopInstancesCommand({ InstanceIds: [id] }));
@@ -337,7 +351,14 @@ async function status(): Promise<void> {
   print(`The instance is ${state}${since}.`);
 }
 
-const commands: Record<string, () => Promise<void>> = { secrets, deploy, up, down, status };
+const commands: Record<string, () => Promise<void>> = {
+  secrets,
+  deploy,
+  update,
+  up,
+  down,
+  status,
+};
 const command = commands[process.argv[2] ?? ""];
 if (command === undefined) throw new Error(`Usage: aws.ts ${Object.keys(commands).join("|")}`);
 if (!existsSync(join(root, ".env")) && command === secrets) throw new Error("There is no .env");

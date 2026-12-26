@@ -22,3 +22,8 @@ output "site_buckets" {
 output "kms_key" {
   value = aws_kms_alias.main.name
 }
+
+output "deploy_role" {
+  description = "For GitHub: gh variable set AWS_DEPLOY_ROLE --body <this>"
+  value       = aws_iam_role.deploy.arn
+}
