@@ -335,10 +335,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **[YOU]:** AWS account and credentials; approve the first `terraform apply`.
 - **Notes:** **Terraform written and checked on 2026-12-25, never applied** (`infra/aws/demo`, its README). `terraform validate` and `terraform test` pass against a made-up AWS, here and in CI, so nothing yet shows that the real AWS accepts it. CloudFront reaches the instance through a VPC origin instead of Caddy with a certificate, as we have no domain (ADR-0015, D51). The instance is stopped after 4 hours by a Lambda, and by itself 10 minutes later. The budget leaves credits out, or its alerts would stay silent while credits pay. **Built on 2026-12-25, not yet run as a whole:** one image for our services, the instance's Compose file, Caddy, audit anchors in S3 (`s3AnchorStore`), and `npm run aws:secrets`, `aws:deploy`, `aws:up`, `aws:down`, `aws:status`. The instance runs the same `infra:up` and seeds as a developer's machine. Checked in parts: the image holds no secret and every service loads from it; Caddy, with stand-in servers, lets through only the API and the sign-in; each service gets only its own secrets. **Still to prove:** the stack as a whole on a developer's machine, Keycloak above all, which runs there in production mode for the first time; then the first apply, and the batch of 100,000.
 
-### ☐ 5.3 AWS `production-shape` profile
+### ☑ 5.3 AWS `production-shape` profile
 - **Read:** `docs/spec/14-deployment.md`
 - **Build:** Terraform for ECS Fargate, RDS, MSK Serverless, Amazon MQ, ElastiCache, Cognito, Secrets Manager.
 - **Prove:** `terraform validate` and `terraform plan` succeed. Apply only if the owner chooses, briefly, then destroy.
+- **Notes:** `infra/aws/production-shape/`. **`terraform plan` has not been run: there is no AWS account.** Ticked at the owner's word because `terraform validate` passes, with `terraform test` against a made-up AWS, and `scripts/aws-production.test.ts` holds its services, callers, settings, roles and Kafka rights against the code. **It would not run as it is:** vault-svc knows HashiCorp's Vault and not KMS, the gateway cannot read Cognito's tokens, and nothing sets up databases, topics and RabbitMQ's user there yet. All that is missing is listed in its README.
 
 ### ☐ 5.4 Deploy pipeline
 - **Read:** `docs/spec/14-deployment.md`
@@ -417,3 +418,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-22 | 4.5 | Operations dashboards and alerts, money first, mailed to Mailpit. A chaos run fills every panel it can reach, fires the restart and rail alerts, and no money alert. The chaos suite passes again. |
 | 2026-12-26 | 5.5 | Security pass: threat model, ASVS checklist, admins refused every approval that moves money, no redirects followed. Open: broker sign-in, retention periods, image scans. 5.3 and 5.4 will be built without an AWS account. |
 | 2026-12-26 | 5.3 | Before the Terraform: the time of a payout's retries is kept in Postgres (ADR-0017), and each service signs in to Kafka and RabbitMQ and reaches only its own topics (ADR-0016), tried by every service on every topic of a real broker. Closes S3. |
+| 2026-12-26 | 5.3 | The `production-shape` profile in Terraform: Fargate, RDS, MSK Serverless, Amazon MQ, ElastiCache, Cognito, KMS, Secrets Manager and ADOT, with a way in for each caller by name. Validated and tested against a made-up AWS; never planned or applied. |
