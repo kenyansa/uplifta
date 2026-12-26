@@ -291,15 +291,22 @@ describe.each(ALL_RAILS)("%s", (name) => {
     const unpaid = order();
     await rail.submit(unpaid);
 
-    const local = new Date(Date.now() + (country === "MW" || country === "BW" ? 2 : 3) * 3_600_000);
-    const response = await world.app.inject({
-      url: `/statements/${name}/${local.toISOString().slice(0, 10)}`,
-      headers: {
-        authorization: `Bearer ${await world.auth.serviceToken("recon-svc", "rail-simulator")}`,
-      },
-    });
-    expect(response.statusCode).toBe(200);
-    const lines = rail.parseStatement(response.body);
+    // One a day, by the clock where the rail is. Midnight there may just have gone by.
+    const hours = country === "MW" || country === "BW" ? 2 : 3;
+    const days = [before, Date.now()].map((time) =>
+      new Date(time + hours * 3_600_000).toISOString().slice(0, 10),
+    );
+    const lines: ReturnType<typeof rail.parseStatement> = [];
+    for (const day of new Set(days)) {
+      const response = await world.app.inject({
+        url: `/statements/${name}/${day}`,
+        headers: {
+          authorization: `Bearer ${await world.auth.serviceToken("recon-svc", "rail-simulator")}`,
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      lines.push(...rail.parseStatement(response.body));
+    }
     for (const { reference, amount } of paid) {
       const found = lines.filter((line) => line.reference === reference);
       expect(found).toHaveLength(1);
