@@ -120,4 +120,5 @@ it("chains what another service recorded, and names the row someone edits", asyn
     await publisher.close();
     await rm(anchorDir, { recursive: true, force: true });
   }
-});
+  // The real process starts and stops twice, about 40 seconds on a slow machine.
+}, 150_000);
