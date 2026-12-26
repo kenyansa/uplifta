@@ -11,7 +11,7 @@ import { withTransaction } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import { money } from "@uplifta/money";
 import { RailUnclear, simulatedRail } from "@uplifta/rails";
-import { connect } from "amqplib";
+import { connect, type Channel } from "amqplib";
 import fc from "fast-check";
 import { describe, expect, inject, it } from "vitest";
 import { deadQueueOf, queueOf, startCommandQueue } from "../src/commands.ts";
@@ -31,10 +31,12 @@ import {
   depth,
   funded,
   keepLooking,
+  letIn,
   lines,
   logger,
   mpesa,
   onlyOne,
+  ownUrl,
   pace,
   people,
   pool,
@@ -156,7 +158,7 @@ describe("a funded batch", () => {
   it("keeps only a window of its payments in RabbitMQ", async () => {
     await funded(30);
     const publishOnly = startCommandQueue({
-      url: broker.url,
+      url: ownUrl(),
       logger,
       rails: new Map([["mpesa-ke", 1]]),
     });
@@ -567,12 +569,14 @@ describe("when something goes wrong", () => {
     await expect.poll(waiting).toBe(12);
     // Every queue and exchange, as after the loss of its disk.
     await broker.reset();
+    await letIn();
     registry.down = false;
     await pool.query("UPDATE transfer_attempts SET due_at = now()");
     keepLooking(queue);
     await settles({ confirmed: 12 });
     expect(mpesa.orders).toHaveLength(12);
-  });
+    // Seven commands to RabbitMQ, users included, and each starts an Erlang of its own.
+  }, 150_000);
 
   it("a command that RabbitMQ lost is sent again", async () => {
     await funded(1);
@@ -772,10 +776,34 @@ describe("news from a rail", () => {
   });
 });
 
+describe("payout-svc's user in RabbitMQ", () => {
+  const as = async (work: (channel: Channel) => Promise<unknown>) => {
+    const connection = await connect(ownUrl());
+    connection.on("error", () => undefined);
+    try {
+      const channel = await connection.createChannel();
+      channel.on("error", () => undefined);
+      return await work(channel);
+    } finally {
+      await connection.close().catch(() => undefined);
+    }
+  };
+  it("may make what is called payout., and touch nothing else", async () => {
+    await as((channel) => channel.assertQueue("payout.a-test", { autoDelete: true }));
+    await expect(as((channel) => channel.assertQueue("another"))).rejects.toThrow(/ACCESS.REFUSED/);
+    await expect(as((channel) => channel.assertExchange("other", "direct"))).rejects.toThrow(
+      /ACCESS.REFUSED/,
+    );
+  });
+  it("needs its password", async () => {
+    await expect(connect(broker.urlFor("payout-svc", "wrong"))).rejects.toThrow(/ACCESS.REFUSED/);
+  });
+});
+
 describe("a copy that has to stop", () => {
   it.each([0, 20, 60, 150])("does so %i ms after it began to connect", async (ms) => {
     const queue = startCommandQueue({
-      url: broker.url,
+      url: ownUrl(),
       logger,
       rails: new Map([["mpesa-ke", 1]]),
       handle: () => Promise.resolve("done"),

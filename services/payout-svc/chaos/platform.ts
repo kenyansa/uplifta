@@ -9,9 +9,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { SERVICE_NAMES, type ServiceName } from "@uplifta/auth";
 import { createTestAuth } from "@uplifta/auth/testing";
 import {
+  ALL_TOPICS,
   PAYOUT_CURRENCY,
   RAILS,
-  TOPICS,
   uuidV7,
   type PayoutCountry,
   type Rail,
@@ -27,6 +27,7 @@ import {
   startServices,
   startVault,
 } from "@uplifta/test-utils";
+import { secureKafka, secureRabbit } from "../../../scripts/lib/broker-access.ts";
 import { openVault, provisionVault } from "../../../scripts/lib/vault.ts";
 import { seedFloats } from "../../ledger-svc/seed/floats.ts";
 import { LEDGER } from "../../ledger-svc/src/audit.ts";
@@ -117,7 +118,13 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
     startVault(),
     mkdtemp(join(tmpdir(), "chaos-anchors-")),
   ]);
-  await createTopics(kafka.brokers, [...TOPICS, ...SERVICE_NAMES.map((name) => `dlq.${name}`)]);
+  await createTopics(kafka.brokers, [...ALL_TOPICS]);
+  // As the stack has it: everyone signs in, and writes only their own topics.
+  const passwordOf = (user: string) => `${user}-for-tests`;
+  await Promise.all([
+    secureKafka(kafka.rpk, { admin: passwordOf("admin"), of: passwordOf }),
+    secureRabbit(rabbit.ctl, passwordOf("payout-svc")),
+  ]);
   const { rootToken } = await openVault(vault.url, undefined);
   const vaultToken = await provisionVault(vault.url, rootToken);
   const secret = "a secret between payout-svc and the simulator";
@@ -127,11 +134,12 @@ export async function startPlatform(at: { pgUrl: string; redisUrl: string }) {
     names: USED,
     all: SERVICE_NAMES,
     keys: auth,
+    kafkaPasswordOf: passwordOf,
     env: (urlOf) => {
       const callbacks = `${urlOf("payout-svc")}/rail-callbacks`;
       const own: Partial<Record<Used, Record<string, string>>> = {
         "payout-svc": {
-          RABBITMQ_URL: rabbit.url,
+          RABBITMQ_URL: rabbit.urlFor("payout-svc", passwordOf("payout-svc")),
           REDIS_URL: redisUrl,
           RAIL_SIMULATOR_SECRET: secret,
           RAIL_CALLBACK_BASE_URL: callbacks,

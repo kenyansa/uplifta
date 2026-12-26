@@ -137,6 +137,8 @@ function service(name: string, env: Record<string, string>, logFile: string, wat
 export interface ServiceOptions<Name extends string> {
   pgUrl: string;
   brokers: readonly string[];
+  /** Undefined: the broker asks nobody to sign in. */
+  kafkaPasswordOf?: (name: Name) => string;
   /** Which to start. */
   names: readonly Name[];
   /** All there are: those not started get an address where nobody answers. */
@@ -166,7 +168,7 @@ export interface Services<Name extends string> {
 export async function startServices<Name extends string>(
   options: ServiceOptions<Name>,
 ): Promise<Services<Name>> {
-  const { pgUrl, brokers, names, all, keys, env } = options;
+  const { pgUrl, brokers, names, all, keys, env, kafkaPasswordOf } = options;
   const ports = new Map<Name, number>();
   const databases = new Map<Name, { url: string; ownerUrl: string }>();
   for (const name of names) {
@@ -199,6 +201,9 @@ export async function startServices<Name extends string>(
           DATABASE_URL: databaseOf(name),
           ...(SEPARATE_OWNER.has(name) ? { DATABASE_OWNER_URL: databaseOf(name, "owner") } : {}),
           KAFKA_BROKERS: brokers.join(","),
+          ...(kafkaPasswordOf === undefined
+            ? {}
+            : { [`KAFKA_PASSWORD_${variable(name)}`]: kafkaPasswordOf(name) }),
           SERVICE_PUBLIC_KEYS: keys.publicKeys,
           [`SERVICE_PRIVATE_KEY_${variable(name)}`]: keys.privateKeyOf(name),
           ...own[name],

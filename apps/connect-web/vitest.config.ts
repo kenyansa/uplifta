@@ -10,7 +10,6 @@ export default defineProject({
     globalSetup: [
       "../../packages/test-utils/src/vitest/postgres.setup.ts",
       "../../packages/test-utils/src/vitest/redis.setup.ts",
-      "../../packages/test-utils/src/vitest/redpanda.setup.ts",
     ],
     testTimeout: 120_000,
     hookTimeout: 300_000,

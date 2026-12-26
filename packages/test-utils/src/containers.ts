@@ -58,11 +58,15 @@ export async function startRedis(): Promise<Running & { url: string }> {
  */
 export async function startRabbitMq(): Promise<
   Running & {
+    /** As the administrator. */
     url: string;
+    urlFor(user: string, password: string): string;
+    /** `rabbitmqctl`, which makes users, for instance. */
+    ctl: (command: string[]) => Promise<string>;
     /** Where Prometheus finds its metrics, from the host: host:port. */
     metrics: string;
     dropConnections(): Promise<void>;
-    /** Loses all it holds, as with a new disk. */
+    /** Loses all it holds, users too, as with a new disk. */
     reset(): Promise<void>;
     down(): Promise<void>;
     up(): Promise<void>;
@@ -79,23 +83,32 @@ export async function startRabbitMq(): Promise<
     .withWaitStrategy(Wait.forLogMessage("Server startup complete"))
     .withStartupTimeout(150_000)
     .start();
-  const control = async (...command: string[]) => {
-    const { exitCode, output } = await container.exec(["rabbitmqctl", ...command], {
+  const ctl = async (command: string[]) => {
+    const { exitCode, output, stdout } = await container.exec(["rabbitmqctl", ...command], {
       user: "rabbitmq",
     });
     if (exitCode !== 0) throw new Error(output);
+    return stdout;
   };
+  const control = (...command: string[]) => ctl(command);
+  const at = `${container.getHost()}:${String(container.getMappedPort(5672))}`;
   return {
-    url: `amqp://guest:guest@${container.getHost()}:${String(container.getMappedPort(5672))}`,
+    url: `amqp://guest:guest@${at}`,
+    urlFor: (user, password) => `amqp://${user}:${password}@${at}`,
+    ctl,
     metrics: `${container.getHost()}:${String(container.getMappedPort(15692))}`,
-    dropConnections: () => control("close_all_connections", "test"),
+    dropConnections: async () => {
+      await control("close_all_connections", "test");
+    },
     reset: async () => {
       await control("stop_app");
       await control("reset");
       await control("start_app");
       await control("await_startup");
     },
-    down: () => control("stop_app"),
+    down: async () => {
+      await control("stop_app");
+    },
     up: async () => {
       await control("start_app");
       await control("await_startup");
@@ -161,7 +174,15 @@ class SmallRedpandaContainer extends RedpandaContainer {
   protected override async beforeContainerCreated(): Promise<void> {
     await super.beforeContainerCreated();
     const [flag = "", script = ""] = this.createOpts.Cmd ?? [];
-    this.withCommand([flag, `${script} --max-networking-io-control-blocks=1000`]);
+    // Its two files say that nobody has to sign in, whatever `enable_sasl` says.
+    // Without those lines it is as the stack's: open until `enable_sasl` is set.
+    const asks = script.replace(
+      "exec rpk",
+      "sed -i '/authentication_method: none/d; /kafka_enable_authorization/d' " +
+        "/etc/redpanda/redpanda.yaml /etc/redpanda/.bootstrap.yaml; exec rpk",
+    );
+    if (asks === script) throw new Error("Testcontainers starts Redpanda in another way now");
+    this.withCommand([flag, `${asks} --max-networking-io-control-blocks=1000`]);
   }
 }
 
@@ -174,6 +195,10 @@ export async function startRedpanda(): Promise<
     brokers: string[];
     /** Where Prometheus finds its metrics, from the host: host:port. */
     metrics: string;
+    /** `rpk` in the container, which makes users and rules, for instance. */
+    rpk: (args: string[]) => Promise<string>;
+    /** All that `rpk` says in that many seconds, for what does not end by itself. */
+    rpkFor: (seconds: number, args: string[]) => Promise<string>;
     pause(): Promise<void>;
     unpause(): Promise<void>;
   }
@@ -183,6 +208,15 @@ export async function startRedpanda(): Promise<
   return {
     brokers: [container.getBootstrapServers()],
     metrics: `${container.getHost()}:${String(container.getMappedPort(9644))}`,
+    rpk: async (args) => {
+      const { exitCode, output, stdout } = await container.exec(["rpk", ...args]);
+      if (exitCode !== 0) throw new Error(output);
+      return stdout;
+    },
+    rpkFor: async (seconds, args) => {
+      const { output } = await container.exec(["timeout", String(seconds), "rpk", ...args]);
+      return output;
+    },
     pause: async () => {
       await docker.pause();
     },

@@ -11,6 +11,7 @@ import { startRounds, type App } from "@uplifta/service";
 import { createTestDatabase, startRabbitMq } from "@uplifta/test-utils";
 import { connect } from "amqplib";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, inject, vi } from "vitest";
+import { secureRabbit } from "../../../scripts/lib/broker-access.ts";
 import { buildApp } from "../src/app.ts";
 import { deadQueueOf, queueOf, startCommandQueue, type CommandQueue } from "../src/commands.ts";
 import { createWorker, dispatchRound } from "../src/dispatch.ts";
@@ -97,8 +98,13 @@ export const vault = {
   },
 };
 
+/** The service's own user, which may touch only what is called `payout.` (ADR-0016). */
+export const letIn = () => secureRabbit(broker.ctl, "for tests");
+export const ownUrl = () => broker.urlFor("payout-svc", "for tests");
+
 beforeAll(async () => {
   broker = await startRabbitMq();
+  await letIn();
   auth = await createTestAuth();
   const url = await createTestDatabase(inject("pgUrl"), "payout_svc");
   await migrate({ url, sets: migrationSets });
@@ -134,7 +140,7 @@ export const queues: CommandQueue[] = [];
 /** One copy of the service: it takes commands. */
 export async function startCopy(): Promise<CommandQueue> {
   const queue = startCommandQueue({
-    url: broker.url,
+    url: ownUrl(),
     logger,
     rails: new Map([...rails.keys()].map((rail) => [rail, 30])),
     handle: createWorker({

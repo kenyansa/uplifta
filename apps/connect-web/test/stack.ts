@@ -4,9 +4,16 @@
 import { fileURLToPath } from "node:url";
 import { SERVICE_NAMES, type ServiceName } from "@uplifta/auth";
 import { createTestAuth } from "@uplifta/auth/testing";
-import { TOPICS } from "@uplifta/contracts";
-import { createTopics, freePort, startMailpit, startServices } from "@uplifta/test-utils";
+import { ALL_TOPICS } from "@uplifta/contracts";
+import {
+  createTopics,
+  freePort,
+  startMailpit,
+  startRedpanda,
+  startServices,
+} from "@uplifta/test-utils";
 import { build, preview } from "vite";
+import { secureKafka } from "../../../scripts/lib/broker-access.ts";
 import {
   startFakeDaraja,
   type FakeDaraja,
@@ -28,12 +35,8 @@ export interface Stack {
   close(): Promise<void>;
 }
 
-export async function startStack(at: {
-  pgUrl: string;
-  redisUrl: string;
-  brokers: string[];
-}): Promise<Stack> {
-  const { pgUrl, redisUrl, brokers } = at;
+export async function startStack(at: { pgUrl: string; redisUrl: string }): Promise<Stack> {
+  const { pgUrl, redisUrl } = at;
   const used: ServiceName[] = [
     "api-gateway",
     "donation-svc",
@@ -43,20 +46,25 @@ export async function startStack(at: {
     "risk-svc",
     "insights-svc",
   ];
-  const [auth, paypal, safaricom, mailpit] = await Promise.all([
+  const [auth, paypal, safaricom, mailpit, kafka] = await Promise.all([
     createTestAuth(),
     startFakePayPal(),
     startFakeDaraja(),
     startMailpit(),
-    createTopics(brokers, [...TOPICS, ...SERVICE_NAMES.map((name) => `dlq.${name}`)]),
+    startRedpanda(),
   ]);
+  // As the stack has it: everyone signs in, and writes only their own topics (ADR-0016).
+  const passwordOf = (user: string) => `${user}-for-tests`;
+  await createTopics(kafka.brokers, [...ALL_TOPICS]);
+  await secureKafka(kafka.rpk, { admin: passwordOf("admin"), of: passwordOf });
   const sitePort = await freePort();
   const site = `http://localhost:${String(sitePort)}`;
   const services = await startServices({
     pgUrl,
-    brokers,
+    brokers: kafka.brokers,
     names: used,
     all: SERVICE_NAMES,
+    kafkaPasswordOf: passwordOf,
     keys: auth,
     env: () => ({
       "api-gateway": { AUTH_ISSUER: auth.issuer, CORS_ORIGINS: site, REDIS_URL: redisUrl },
@@ -121,7 +129,7 @@ export async function startStack(at: {
       services.stop();
       paypal.close();
       safaricom.close();
-      await mailpit.stop();
+      await Promise.all([mailpit.stop(), kafka.stop()]);
     },
   };
 }

@@ -58,7 +58,6 @@ beforeAll(async () => {
   stack = await startStack({
     pgUrl: inject("pgUrl"),
     redisUrl: inject("redisUrl"),
-    brokers: inject("kafkaBrokers"),
   });
   browser = await chromium.launch();
 });

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SERVICE_NAMES, type ServiceName } from "@uplifta/auth";
-import { TOPICS } from "@uplifta/contracts";
+import { ALL_TOPICS } from "@uplifta/contracts";
 import { createPool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import { money } from "@uplifta/money";
@@ -15,11 +15,13 @@ import {
   freePort,
   startMailpit,
   startRabbitMq,
+  startRedpanda,
   startServices,
   startVault,
   type Services,
 } from "@uplifta/test-utils";
 import { build, preview } from "vite";
+import { secureKafka, secureRabbit } from "../../../scripts/lib/broker-access.ts";
 import { openVault, provisionVault } from "../../../scripts/lib/vault.ts";
 import { seedFloats } from "../../../services/ledger-svc/seed/floats.ts";
 import { programmeFund } from "../../../services/ledger-svc/src/chart.ts";
@@ -97,23 +99,24 @@ export interface Stack {
   close(): Promise<void>;
 }
 
-export async function startStack(at: {
-  pgUrl: string;
-  redisUrl: string;
-  brokers: string[];
-}): Promise<Stack> {
-  const { pgUrl, redisUrl, brokers } = at;
+export async function startStack(at: { pgUrl: string; redisUrl: string }): Promise<Stack> {
+  const { pgUrl, redisUrl } = at;
   const sitePort = await freePort();
   const site = `http://localhost:${String(sitePort)}`;
-  const [signIn, rabbit, vault, anchors, mailpit] = await Promise.all([
+  const [signIn, rabbit, vault, anchors, mailpit, kafka] = await Promise.all([
     startSignInServer(site, USERS),
     startRabbitMq(),
     startVault(),
     mkdtemp(join(tmpdir(), "admin-web-anchors-")),
     // notify-svc's text messages, as on a developer's machine.
     startMailpit(),
-    createTopics(brokers, [...TOPICS, ...SERVICE_NAMES.map((name) => `dlq.${name}`)]),
+    startRedpanda(),
   ]);
+  // As the stack has it: everyone signs in, and writes only their own topics (ADR-0016).
+  const passwordOf = (user: string) => `${user}-for-tests`;
+  await createTopics(kafka.brokers, [...ALL_TOPICS]);
+  await secureKafka(kafka.rpk, { admin: passwordOf("admin"), of: passwordOf });
+  await secureRabbit(rabbit.ctl, passwordOf("payout-svc"));
   const { auth } = signIn;
   const { rootToken } = await openVault(vault.url, undefined);
   const vaultToken = await provisionVault(vault.url, rootToken);
@@ -121,7 +124,7 @@ export async function startStack(at: {
 
   const services = await startServices<ServiceName>({
     pgUrl,
-    brokers,
+    brokers: kafka.brokers,
     names: [
       "api-gateway",
       "ledger-svc",
@@ -136,6 +139,7 @@ export async function startStack(at: {
       "insights-svc",
     ],
     all: SERVICE_NAMES,
+    kafkaPasswordOf: passwordOf,
     keys: auth,
     env: (urlOf) => {
       const callbacks = `${urlOf("payout-svc")}/rail-callbacks`;
@@ -147,7 +151,7 @@ export async function startStack(at: {
           REDIS_URL: redisUrl,
         },
         "payout-svc": {
-          RABBITMQ_URL: rabbit.url,
+          RABBITMQ_URL: rabbit.urlFor("payout-svc", passwordOf("payout-svc")),
           REDIS_URL: redisUrl,
           RAIL_SIMULATOR_SECRET: secret,
           RAIL_CALLBACK_BASE_URL: callbacks,
@@ -190,6 +194,7 @@ export async function startStack(at: {
         rabbit.stop(),
         vault.stop(),
         mailpit.stop(),
+        kafka.stop(),
         rm(anchors, { recursive: true }),
       ]);
     },
