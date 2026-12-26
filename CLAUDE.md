@@ -84,6 +84,7 @@ Files are named by section number, so `§8.3` is in `docs/spec/08-payouts.md`. S
 | D49 | 2026-12-22 | **The chaos suite runs its own Prometheus with the same rules and dashboards**: it asserts that every dashboard panel had data, that the expected alerts fired and that the money alerts did not. |
 | D50 | 2026-12-22 | **Alerts cover money and operations** (§13.1): books, audit chain and nightly checks; a payment paid twice; rails failing, payments stuck, dead letters, backlogs, restarts, errors, latency against §13, and reconciliation. |
 | D51 | 2026-12-25 | **On AWS, HTTPS ends at CloudFront, which reaches the demo's instance from inside its network** (a VPC origin, ADR-0015), instead of Caddy with a certificate: we have no domain. Caddy only passes requests on. If AWS refuses it at the first apply, the fallback is to buy a domain. |
+| D52 | 2026-12-26 | **Each service signs in to Kafka and RabbitMQ and writes only its own topics** (ADR-0016), locally and on AWS, by one table in `packages/contracts`. `audit.events` has nine writers, so one could still write in another's name; left open for now. |
 
 ---
 
