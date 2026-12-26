@@ -345,10 +345,11 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Build:** GitHub Actions with OIDC to AWS: build images, push to ECR, upload web apps, update the EC2 stack.
 - **Prove:** merging to `main` deploys to the demo profile.
 
-### ☐ 5.5 Security pass
+### ☑ 5.5 Security pass
 - **Read:** `docs/spec/05-cross-cutting.md`
 - **Build:** `docs/threat-model.md` (STRIDE per service); ASVS L2 checklist with status; dependency and secret scans; review of all separation-of-duties tests; check that logs and events contain no PII.
 - **Prove:** no high-severity findings left open without a written reason.
+- **Notes:** `docs/threat-model.md` (STRIDE for each service, a test for every separation-of-duties rule, twelve findings) and `docs/asvs.md` (ASVS 5.0 level 2, by section: 36 met, 29 partly, 2 not met, 8 not applicable). A review by the project itself, not an audit. **Found and fixed:** an admin who also held `finance_approver` could refund a gift or approve a reconciliation adjustment, as only payout-svc refused them; and calls to PayPal, Daraja, Vault and two of our services followed redirects. **Kept so by tests:** `scripts/security.test.ts` (cited tests exist, findings are explained, no redirects) and `packages/contracts/test/free-text.test.ts` (no unlisted free text in events). **One high finding is open, with its reason (S3):** Kafka asks for no sign-in and RabbitMQ has one user for all; to be designed in 5.3. **Also open:** retention periods and a purge job, which §5.5 asks for and which wait for the owner's periods (S7); images are not scanned (S10, for 5.4); staff passwords are not compared with leaked ones (S8).
 
 ### ☐ 5.6 Docs and recording
 - **Read:** `docs/spec/15-demo.md`, `docs/spec/14-deployment.md`
@@ -414,3 +415,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-22 | 4.3 | Beneficiaries dial a USSD menu to see their status and last payment and to report a problem, or text one in; a problem about a payment holds their payouts until a person looks; allegations against staff go to a queue only integrity officers read. Beneficiary → Grievances in Admin. |
 | 2026-12-22 | 4.4 | Insights: staff dashboards in Admin, a public impact page and a donor's "where it went" in Connect, all read models of events that agree with the ledger to the cent and come back the same when replayed; small groups of families are never shown. |
 | 2026-12-22 | 4.5 | Operations dashboards and alerts, money first, mailed to Mailpit. A chaos run fills every panel it can reach, fires the restart and rail alerts, and no money alert. The chaos suite passes again. |
+| 2026-12-26 | 5.5 | Security pass: threat model, ASVS checklist, admins refused every approval that moves money, no redirects followed. Open: broker sign-in, retention periods, image scans. 5.3 and 5.4 will be built without an AWS account. |
