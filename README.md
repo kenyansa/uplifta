@@ -242,6 +242,7 @@ logo/        the only logo used anywhere
 - [CLAUDE.md](CLAUDE.md): the rules that apply to every change, the decisions log and the index of the spec.
 - [docs/spec/](docs/spec/): the full specification, by section (context, product, cross-cutting rules, donations, ledger, payouts, beneficiaries, insights, brand, events, targets, deployment, demo).
 - [docs/adr/](docs/adr/README.md): fifteen architecture decision records.
+- [docs/threat-model.md](docs/threat-model.md): what could be attacked, what stops it, and every open finding; and [docs/asvs.md](docs/asvs.md), the OWASP ASVS checklist with its gaps.
 - [PLAN.md](PLAN.md): the delivery plan, step by step, with what each step proved and what it left open.
 - Each service, app and most packages has a README with its API, how it works and its limits, for example [ledger-svc](services/ledger-svc/README.md), [payout-svc](services/payout-svc/README.md) and [vault-svc](services/vault-svc/README.md).
 
@@ -249,7 +250,7 @@ logo/        the only logo used anywhere
 
 Phases 0 to 4 are done: foundations, money in, money out, knowing the beneficiary with the field app, and closing the loop with reconciliation, more rails, the beneficiary channel, Insights and operations dashboards.
 
-Phase 5, ship and show, has begun with the full demo seed: 500 households, planted duplicates and an insider-fraud pattern for the services to find. Next are an AWS demo profile switched on only for short sessions, a production-shaped Terraform profile, a deploy pipeline, a security pass with a threat model, and an architecture write-up with screenshots and a recording.
+Phase 5, ship and show, has begun with the full demo seed: 500 households, planted duplicates and an insider-fraud pattern for the services to find. Next are an AWS demo profile switched on only for short sessions, a production-shaped Terraform profile, a deploy pipeline, and an architecture write-up and a longer recording.
 
 **Known limits** (details in [PLAN.md](PLAN.md)):
 
