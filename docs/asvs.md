@@ -147,7 +147,7 @@ Where Uplifta stands against the [Application Security Verification Standard](ht
 | Section                                            | Status | Why                                                                                                                                                           |
 | -------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | V15.1 Secure Coding and Architecture Documentation | Partly | `package-lock.json` is the inventory of packages, and the [threat model](threat-model.md#findings) says how soon holes are closed. Images are not in it (S10) |
-| V15.2 Security Architecture and Dependencies       | Partly | Packages are checked at every push. Images are not scanned (S10). The simulator is part of the demo on purpose                                                |
+| V15.2 Security Architecture and Dependencies       | Partly | Packages are checked at every push. Our own image is scanned, other people's are not (S10). The simulator is part of the demo on purpose                      |
 | V15.3 Defensive Coding                             | Met    | Answers and bodies are strict schemas. No server follows a redirect (S2). Only named proxies are believed                                                     |
 
 ## V16 Security Logging and Error Handling

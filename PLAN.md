@@ -345,6 +345,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Read:** `docs/spec/14-deployment.md`
 - **Build:** GitHub Actions with OIDC to AWS: build images, push to ECR, upload web apps, update the EC2 stack.
 - **Prove:** merging to `main` deploys to the demo profile.
+- **Notes:** **Built, never run, and so not ticked: there is no AWS account.** The job `deploy` in CI signs in by OIDC, waits for every other job, and skips itself until `AWS_DEPLOY_ROLE` is set (`infra/aws/demo/README.md`). It updates the instance only if it runs, and never starts it. Checked without AWS: the role and who may take it (`terraform test`), `aws:update` against a made-up AWS, and the image's build and scan, which run in CI at every push. Pushing to ECR and uploading to S3 have never been tried.
 
 ### ☑ 5.5 Security pass
 - **Read:** `docs/spec/05-cross-cutting.md`
@@ -419,3 +420,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-26 | 5.5 | Security pass: threat model, ASVS checklist, admins refused every approval that moves money, no redirects followed. Open: broker sign-in, retention periods, image scans. 5.3 and 5.4 will be built without an AWS account. |
 | 2026-12-26 | 5.3 | Before the Terraform: the time of a payout's retries is kept in Postgres (ADR-0017), and each service signs in to Kafka and RabbitMQ and reaches only its own topics (ADR-0016), tried by every service on every topic of a real broker. Closes S3. |
 | 2026-12-26 | 5.3 | The `production-shape` profile in Terraform: Fargate, RDS, MSK Serverless, Amazon MQ, ElastiCache, Cognito, KMS, Secrets Manager and ADOT, with a way in for each caller by name. Validated and tested against a made-up AWS; never planned or applied. |
+| 2026-12-27 | 5.4 | Deploy pipeline built, not proven: GitHub signs in to AWS without a stored key, only from `main`, and brings only what has passed CI. Our image is scanned for known holes and holds no npm. Waits for an AWS account. |
