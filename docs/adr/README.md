@@ -26,3 +26,4 @@ Rules (CLAUDE.md §18):
 | [ADR-0014](0014-insights-are-read-models-of-events.md)           | Insights are read models of events, with money from the ledger's lines         | Accepted |
 | [ADR-0015](0015-cloudfront-reaches-the-demo-from-inside.md)      | On AWS, CloudFront reaches the demo from inside its network                    | Accepted |
 | [ADR-0016](0016-each-service-signs-in-to-the-brokers.md)         | Each service signs in to the brokers, and writes only its own topics           | Accepted |
+| [ADR-0017](0017-postgres-keeps-the-time-of-a-retry.md)           | Postgres keeps the time of a retry, not RabbitMQ                               | Proposed |
