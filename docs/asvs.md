@@ -6,7 +6,7 @@ Where Uplifta stands against the [Application Security Verification Standard](ht
 
 | Met | Partly | Not met | Not applicable |
 | --- | ------ | ------- | -------------- |
-| 36  | 29     | 2       | 8              |
+| 36  | 30     | 1       | 8              |
 
 ## V1 Encoding and Sanitization
 
@@ -127,12 +127,12 @@ Where Uplifta stands against the [Application Security Verification Standard](ht
 
 ## V13 Configuration
 
-| Section                                   | Status  | Why                                                                                                                                        |
-| ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| V13.1 Configuration Documentation         | Partly  | Providers are in `docs/sandboxes.md`, services in §3. No single list of all connections                                                    |
-| V13.2 Backend Communication Configuration | Not met | Services and databases sign in, each with its own key or role. Kafka does not ask, and RabbitMQ has one user for all (S3)                  |
-| V13.3 Secret Management                   | Partly  | SSM and KMS on AWS, where each service gets only its own secrets. Locally `.env`, as D25 says                                              |
-| V13.4 Unintended Information Leakage      | Partly  | The image has no `.git`, and Caddy lets only the API and sign-in through. `/metrics` asks for no token, but cannot be reached from outside |
+| Section                                   | Status | Why                                                                                                                                                                        |
+| ----------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V13.1 Configuration Documentation         | Partly | Providers are in `docs/sandboxes.md`, services in §3. No single list of all connections                                                                                    |
+| V13.2 Backend Communication Configuration | Partly | Services, databases and brokers sign in, each with its own key, role or password and only the rights it needs (ADR-0016). No list of allowed outside addresses is enforced |
+| V13.3 Secret Management                   | Partly | SSM and KMS on AWS, where each service gets only its own secrets. Locally `.env`, as D25 says                                                                              |
+| V13.4 Unintended Information Leakage      | Partly | The image has no `.git`, and Caddy lets only the API and sign-in through. `/metrics` asks for no token, but cannot be reached from outside                                 |
 
 ## V14 Data Protection
 
