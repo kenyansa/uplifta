@@ -68,6 +68,13 @@ jobs:
           -c "terraform fmt -check -recursive -diff
           && terraform init -backend=false -input=false -lockfile=readonly
           && terraform validate && terraform test"
+      - name: Check the production-shape profile
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo/infra/aws/production-shape --entrypoint sh
+          hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f
+          -c "terraform fmt -check -recursive -diff
+          && terraform init -backend=false -input=false -lockfile=readonly
+          && terraform validate && terraform test"
 
   security:
     name: Secrets and dependencies

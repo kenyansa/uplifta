@@ -1,0 +1,50 @@
+{
+  "audit-svc": { "writes": ["dlq.audit-svc"], "reads": ["audit.events"], "groups": "audit-svc" },
+  "donation-svc": { "writes": ["donation.events", "audit.events"], "reads": [], "groups": null },
+  "insights-svc": {
+    "writes": ["dlq.insights-svc"],
+    "reads": [
+      "donation.events",
+      "ledger.entries",
+      "allocation.events",
+      "registry.beneficiary.events",
+      "payout.transfer.events",
+      "risk.decisions",
+      "recon.exceptions"
+    ],
+    "groups": "insights-svc"
+  },
+  "ledger-svc": {
+    "writes": ["ledger.entries", "allocation.events", "audit.events", "dlq.ledger-svc"],
+    "reads": ["donation.events"],
+    "groups": "ledger-svc"
+  },
+  "notify-svc": {
+    "writes": ["dlq.notify-svc"],
+    "reads": ["donation.events", "payout.transfer.events"],
+    "groups": "notify-svc"
+  },
+  "payout-svc": {
+    "writes": ["payout.batch.events", "payout.transfer.events", "audit.events"],
+    "reads": [],
+    "groups": null
+  },
+  "rail-simulator": { "writes": ["audit.events"], "reads": [], "groups": null },
+  "recon-svc": {
+    "writes": ["recon.exceptions", "audit.events", "dlq.recon-svc"],
+    "reads": ["ledger.entries", "payout.transfer.events"],
+    "groups": "recon-svc"
+  },
+  "registry-svc": {
+    "writes": ["registry.beneficiary.events", "grievance.events", "audit.events"],
+    "reads": [],
+    "groups": null
+  },
+  "risk-svc": {
+    "writes": ["risk.decisions", "audit.events", "dlq.risk-svc"],
+    "reads": ["donation.events", "registry.beneficiary.events", "payout.transfer.events"],
+    "groups": "risk-svc"
+  },
+  "signin-svc": { "writes": ["audit.events"], "reads": [], "groups": null },
+  "vault-svc": { "writes": ["audit.events"], "reads": [], "groups": null }
+}
