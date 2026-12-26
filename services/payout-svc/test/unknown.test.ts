@@ -11,7 +11,7 @@ import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { buildApp as buildSimulator } from "../../rail-simulator/src/app.ts";
 import { migrationSets as simulatorSets } from "../../rail-simulator/src/server.ts";
-import type { Command } from "../src/commands.ts";
+import type { Command, CommandQueue } from "../src/commands.ts";
 import { createWorker } from "../src/dispatch.ts";
 import { hearFromRail } from "../src/transfers.ts";
 import {
@@ -38,6 +38,33 @@ import {
 } from "./harness.ts";
 
 const unclear = () => Promise.reject(new RailUnclear("the rail did not answer"));
+/**
+ * Lets questions to the rail through and holds what would send money. One round
+ * does both, so a fast worker would otherwise have sent the new attempt before
+ * a test could see it waiting.
+ */
+const holdSends = (queue: CommandQueue) => {
+  const held: Parameters<CommandQueue["publish"]>[] = [];
+  return {
+    held,
+    publish: (...command: Parameters<CommandQueue["publish"]>) => {
+      if (command[1].ask === true) return queue.publish(...command);
+      held.push(command);
+      return Promise.resolve();
+    },
+    release: async () => {
+      for (const command of held) await queue.publish(...command);
+    },
+  };
+};
+/** The rail is asked about the failure, a new attempt waits, and only then it goes out. */
+const askThenRetry = async (queue: CommandQueue) => {
+  const holding = holdSends(queue);
+  await round(holding);
+  await settles({ funds_reserved: 1 });
+  await holding.release();
+  await round(queue);
+};
 /** As if this much time had gone by. */
 const later = (minutes: number) =>
   pool.query(
@@ -394,9 +421,7 @@ describe("the sweeper", () => {
     expect(await attempts()).toHaveLength(1);
 
     await later(3);
-    await round(queue);
-    await settles({ funds_reserved: 1 });
-    await round(queue);
+    await askThenRetry(queue);
     await settles({ failed: 1 });
     expect(mpesa.orders).toHaveLength(2);
     // The second has failed too, and the rail was not asked about that one.
@@ -414,9 +439,7 @@ describe("the sweeper", () => {
       await expect.poll(() => mpesa.orders.length, { timeout: 10_000 }).toBe(n);
       await settles({ failed: 1 });
       await later(10);
-      await round(queue);
-      await settles({ funds_reserved: 1 });
-      await round(queue);
+      await askThenRetry(queue);
     }
     await settles({ manual_review: 1 });
     expect(mpesa.orders).toHaveLength(3);
@@ -446,34 +469,22 @@ describe("the sweeper", () => {
       await round(queue);
       await settles({ failed: 1 });
       await later(3);
-      // Queued: the command to send it is held back until the news is in. A
-      // round publishes it as soon as it sees the attempt, so without this the
-      // worker could take it first, and it would be the "sent" case.
-      const held: Parameters<typeof queue.publish>[] = [];
-      const holding = {
-        publish: (...command: Parameters<typeof queue.publish>) => {
-          if (command[1].ask === true) return queue.publish(...command);
-          held.push(command);
-          return Promise.resolve();
-        },
-      };
-      const via = when === "queued" ? holding : queue;
-      // Before any round: the worker may send the new attempt as soon as one publishes it.
       mpesa.answer = () => ({ state: "pending" });
-      await round(via);
+      const holding = holdSends(queue);
+      await round(holding);
       await settles({ funds_reserved: 1 });
-      await round(via);
+      await round(holding);
+      expect(holding.held).toHaveLength(1);
       if (when === "sent") {
+        await holding.release();
         await settles({ accepted_by_rail: 1 });
-      } else {
-        expect(held).toHaveLength(1);
       }
       const reference = mpesa.orders[0]?.reference ?? "";
       const news = { state: "paid", railId: "LATE" } as const;
       await hearFromRail(pool, logger, { rail: "mpesa-ke", reference }, news);
       expect(await statuses()).toEqual({ manual_review: 1 });
       // Only now does the worker get it, and it must not send it.
-      for (const command of held) await queue.publish(...command);
+      if (when === "queued") await holding.release();
       for (let n = 0; n < 3; n++) await round(queue);
       await sleep(200);
       expect(mpesa.orders).toHaveLength(when === "sent" ? 2 : 1);
