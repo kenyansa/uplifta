@@ -6,25 +6,35 @@ import { uuidV7 } from "@uplifta/contracts";
 import { createPool, migrate, type Pool } from "@uplifta/db";
 import { createLogger } from "@uplifta/logger";
 import type { App } from "@uplifta/service";
-import { createTestDatabase } from "@uplifta/test-utils";
+import { createTestDatabase, startVault } from "@uplifta/test-utils";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
-import { rotateKey } from "../../../scripts/lib/vault.ts";
+import { openVault, provisionVault, rotateKey } from "../../../scripts/lib/vault.ts";
 import { buildApp } from "../src/app.ts";
 import { PART_BYTES, rewrapFileKeys } from "../src/files.ts";
-import { vaultKeys } from "../src/keys.ts";
+import { vaultKeys, type Keys } from "../src/keys.ts";
 import { migrationSets } from "../src/server.ts";
 import { noisy, picture, smaller } from "./pictures.ts";
 
-const { url: address, rootToken, serviceToken } = inject("vault");
-// Under CI's load the container can take longer than a service waits (3 s);
-// these tests are about files, not about a slow Vault.
-const keys = vaultKeys({ address, token: serviceToken, timeoutMs: 15_000 });
+// A Vault of its own: app.test.ts retires a key's old version in the shared one,
+// and a file announced just before could then not be opened.
+let vault: Awaited<ReturnType<typeof startVault>>;
+let rootToken: string;
+let keys: Keys;
 const lines: string[] = [];
 let auth: TestAuth;
 let pool: Pool;
 let app: App;
 
 beforeAll(async () => {
+  vault = await startVault();
+  ({ rootToken } = await openVault(vault.url, undefined));
+  // Under CI's load the container can take longer than a service waits (3 s);
+  // these tests are about files, not about a slow Vault.
+  keys = vaultKeys({
+    address: vault.url,
+    token: await provisionVault(vault.url, rootToken),
+    timeoutMs: 15_000,
+  });
   auth = await createTestAuth();
   const url = await createTestDatabase(inject("pgUrl"), "vault_svc");
   await migrate({ url, sets: migrationSets });
@@ -43,6 +53,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.close();
   await pool.end();
+  await vault.stop();
 });
 beforeEach(async () => {
   await pool.query("TRUNCATE files, file_parts, outbox");
@@ -239,7 +250,7 @@ describe("keys", () => {
   it("are wrapped again after a rotation, and the file still opens", async () => {
     const record = Buffer.from('{"a":1}');
     const token = await send(record, { kind: "record", content_type: "application/json" });
-    const version = await rotateKey(address, rootToken);
+    const version = await rotateKey(vault.url, rootToken);
     expect(await rewrapFileKeys({ pool, keys })).toBe(1);
     const { rows } = await pool.query<{ key_version: number }>("SELECT key_version FROM files");
     expect(rows[0]?.key_version).toBe(version);
