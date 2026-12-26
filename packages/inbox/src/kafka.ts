@@ -5,6 +5,7 @@ import {
   Producer,
   stringDeserializers,
   stringSerializers,
+  type ConnectionOptions,
 } from "@platformatic/kafka";
 import { SpanKind, SpanStatusCode, context, trace } from "@opentelemetry/api";
 import type { EventDefinition, EventRegistry } from "@uplifta/contracts";
@@ -38,6 +39,9 @@ export interface KafkaConsumerOptions<D extends EventDefinition> {
   /** The consumer's name: its Kafka group id and its inbox history. */
   consumer: string;
   brokers: string[];
+  /** How to sign in (ADR-0016). Undefined: the broker asks nobody. */
+  sasl?: ConnectionOptions["sasl"];
+  tls?: ConnectionOptions["tls"];
   topics: string[];
   pool: Pool;
   registry: EventRegistry<D>;
@@ -99,15 +103,20 @@ export function createKafkaConsumer<D extends EventDefinition>(
   const sessionTimeout = options.sessionTimeoutMs ?? 30_000;
   const { logger } = options;
 
+  const connection = {
+    bootstrapBrokers: options.brokers,
+    ...(options.sasl === undefined ? {} : { sasl: options.sasl }),
+    ...(options.tls === undefined ? {} : { tls: options.tls }),
+  };
   const kafka = new Consumer({
     clientId: options.consumer,
     groupId: options.consumer,
-    bootstrapBrokers: options.brokers,
+    ...connection,
     deserializers: stringDeserializers,
   });
   const deadLetters = new Producer({
     clientId: `${options.consumer}-dlq`,
-    bootstrapBrokers: options.brokers,
+    ...connection,
     serializers: stringSerializers,
     idempotent: true,
     acks: ProduceAcks.ALL,

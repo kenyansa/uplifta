@@ -88,7 +88,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         },
       });
       onShutdown("postgres", () => pool.end());
-      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      const publisher = kafkaPublisher({ ...config.kafka, clientId: config.service });
       onShutdown("kafka", () => publisher.close());
       const relay = createRelay({ pool, publisher, logger });
       relay.start();
@@ -96,7 +96,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       // A payment missed here would be an exception that is not one: never give up.
       const consumer = createKafkaConsumer({
         consumer: config.service,
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         topics: TOPICS,
         pool,
         registry: reconEvents,

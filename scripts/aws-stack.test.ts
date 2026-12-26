@@ -76,11 +76,13 @@ describe("the instance's Compose file", () => {
   it.each(serviceNames)("gives %s nobody else's key or password", (name) => {
     const own = name.replaceAll("-", "_").toUpperCase();
     const personal = Object.keys(variablesOf(name)).filter((variable) =>
-      /^(PG_PASSWORD|SERVICE_PRIVATE_KEY)_/.test(variable),
+      /^(PG_PASSWORD|KAFKA_PASSWORD|RABBITMQ_PASSWORD|SERVICE_PRIVATE_KEY)_/.test(variable),
     );
     const allowed = [
       `PG_PASSWORD_${own}`,
       `PG_PASSWORD_${own}_OWNER`,
+      `KAFKA_PASSWORD_${own}`,
+      `RABBITMQ_PASSWORD_${own}`,
       `SERVICE_PRIVATE_KEY_${own}`,
     ];
     expect(personal.length).toBeGreaterThan(1);

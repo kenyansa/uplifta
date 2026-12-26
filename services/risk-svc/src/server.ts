@@ -33,7 +33,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         },
       });
       onShutdown("postgres", () => pool.end());
-      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      const publisher = kafkaPublisher({ ...config.kafka, clientId: config.service });
       onShutdown("kafka", () => publisher.close());
       const relay = createRelay({ pool, publisher, logger });
       relay.start();
@@ -47,7 +47,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
 
       const consumer = createKafkaConsumer({
         consumer: config.service,
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         topics: ["donation.events"],
         pool,
         registry: donationEvents,
@@ -62,7 +62,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         consumer: `${config.service}-signals`,
         // The service has one dead-letter topic, and infra:up creates only that.
         deadLetterTopic: "dlq.risk-svc",
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         topics: ["registry.beneficiary.events", "payout.transfer.events"],
         pool,
         registry: riskEvents,

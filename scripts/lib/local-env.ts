@@ -1,6 +1,8 @@
 // Local infrastructure settings shared by `npm run infra:*` and its tests.
 // Pure functions only: no file or network access here.
 
+import { KAFKA_SERVICES } from "@uplifta/contracts";
+
 export interface DatabaseEntry {
   name: string;
   /** Marked "+owner": a second role owns the database and runs its migrations. */
@@ -47,12 +49,20 @@ export function serviceKeyVariable(service: string): string {
   return `SERVICE_PRIVATE_KEY_${databaseName(service).toUpperCase()}`;
 }
 
+/** .env variable holding a service's Kafka password: `KAFKA_PASSWORD_LEDGER_SVC`. */
+export function kafkaPasswordVariable(user: string): string {
+  return `KAFKA_PASSWORD_${databaseName(user).toUpperCase()}`;
+}
+
 /** Every secret the local stack needs, generated on first `infra:up`. */
 export function requiredLocalSecrets(databases: readonly DatabaseEntry[]): string[] {
   return [
     "POSTGRES_PASSWORD",
     "REDIS_PASSWORD",
     "RABBITMQ_PASSWORD",
+    "RABBITMQ_PASSWORD_PAYOUT_SVC",
+    "KAFKA_ADMIN_PASSWORD",
+    ...[...KAFKA_SERVICES, "redpanda-console"].map(kafkaPasswordVariable),
     "KEYCLOAK_ADMIN_PASSWORD",
     "GRAFANA_ADMIN_PASSWORD",
     "DEMO_USER_PASSWORD",

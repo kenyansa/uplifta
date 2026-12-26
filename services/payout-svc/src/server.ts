@@ -89,8 +89,8 @@ export async function start(telemetry: Telemetry): Promise<void> {
   const rails = railsFrom(process.env);
   const rabbitUrl = address(
     "RABBITMQ_URL",
-    "RABBITMQ_PASSWORD",
-    (password) => `amqp://uplifta:${password}@127.0.0.1:5672`,
+    "RABBITMQ_PASSWORD_PAYOUT_SVC",
+    (password) => `amqp://payout-svc:${password}@127.0.0.1:5672`,
   );
   const redisUrl = address(
     "REDIS_URL",
@@ -115,7 +115,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       });
       onShutdown("postgres", () => pool.end());
       const publisher = kafkaPublisher({
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         clientId: config.service,
       });
       onShutdown("kafka", () => publisher.close());

@@ -122,7 +122,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
 
       const consumer = createKafkaConsumer({
         consumer: config.service,
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         topics: TOPICS,
         pool,
         registry: notifyEvents,

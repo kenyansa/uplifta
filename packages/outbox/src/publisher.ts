@@ -1,4 +1,9 @@
-import { ProduceAcks, Producer, stringSerializers } from "@platformatic/kafka";
+import {
+  ProduceAcks,
+  Producer,
+  stringSerializers,
+  type ConnectionOptions,
+} from "@platformatic/kafka";
 
 /** One outbox row, ready to send. */
 export interface OutboxMessage {
@@ -18,6 +23,9 @@ export interface Publisher {
 
 export interface KafkaPublisherOptions {
   brokers: string[];
+  /** How to sign in (ADR-0016). Undefined: the broker asks nobody. */
+  sasl?: ConnectionOptions["sasl"];
+  tls?: ConnectionOptions["tls"];
   clientId: string;
 }
 
@@ -33,6 +41,8 @@ export function kafkaPublisher(
   const producer = new Producer({
     clientId: options.clientId,
     bootstrapBrokers: options.brokers,
+    ...(options.sasl === undefined ? {} : { sasl: options.sasl }),
+    ...(options.tls === undefined ? {} : { tls: options.tls }),
     serializers: stringSerializers,
     idempotent: true,
     acks: ProduceAcks.ALL,

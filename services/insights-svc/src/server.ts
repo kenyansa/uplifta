@@ -45,7 +45,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
         consumer: await consumerName(pool),
         // One for every generation: infra:up makes no topic for a rebuild's new name.
         deadLetterTopic: "dlq.insights-svc",
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         topics: TOPICS,
         pool,
         registry: insightsEvents,

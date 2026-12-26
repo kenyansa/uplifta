@@ -6,7 +6,18 @@ import {
   type Authenticate,
   type ServiceName,
 } from "@uplifta/auth";
+import { kafkaRightsOf } from "@uplifta/contracts";
 import { z } from "zod";
+import { iamSignIn } from "./msk.ts";
+
+/** Where Kafka is and how to sign in there (ADR-0016). */
+export interface KafkaConnection {
+  brokers: string[];
+  sasl?:
+    | { mechanism: "SCRAM-SHA-256"; username: string; password: string }
+    | { mechanism: "OAUTHBEARER"; token: () => Promise<string> };
+  tls?: object;
+}
 
 export interface ServiceConfig {
   service: ServiceName;
@@ -16,7 +27,7 @@ export interface ServiceConfig {
   databaseUrl: string;
   /** Use only for migrations. The same as databaseUrl unless `separateOwner` is set. */
   migrationUrl: string;
-  kafkaBrokers: string[];
+  kafka: KafkaConnection;
   /** Every service's public key, to check callers with. */
   servicePublicKeys: string;
 }
@@ -61,6 +72,9 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
       DATABASE_URL: optional,
       DATABASE_OWNER_URL: optional,
       KAFKA_BROKERS: optional,
+      // `iam`: with the task's own role, on MSK. Otherwise with a password.
+      KAFKA_SIGN_IN: z.enum(["", "password", "iam"]).default(""),
+      AWS_REGION: optional,
       SERVICE_PUBLIC_KEYS: optional,
     })
     .safeParse(env);
@@ -85,7 +99,21 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
       production ? "DATABASE_OWNER_URL" : `DATABASE_OWNER_URL or ${ownerPasswordVariable}`,
     );
   }
-  if (values.KAFKA_BROKERS === undefined && production) missing.push("KAFKA_BROKERS");
+  const rights = kafkaRightsOf(options.service);
+  const usesKafka = rights.writes.length > 0 || rights.reads.length > 0;
+  const kafkaPasswordVariable = production
+    ? "KAFKA_PASSWORD"
+    : `KAFKA_PASSWORD_${role.toUpperCase()}`;
+  const kafkaPassword = env[kafkaPasswordVariable]?.trim() ?? "";
+  if (usesKafka) {
+    if (values.KAFKA_BROKERS === undefined && production) missing.push("KAFKA_BROKERS");
+    if (values.KAFKA_SIGN_IN === "iam") {
+      if (values.AWS_REGION === undefined) missing.push("AWS_REGION");
+    } else if (kafkaPassword === "" && (production || values.KAFKA_BROKERS === undefined)) {
+      // Another broker than the local stack's, as in tests, may ask nobody.
+      missing.push(kafkaPasswordVariable);
+    }
+  }
   const servicePublicKeys = values.SERVICE_PUBLIC_KEYS;
   if (servicePublicKeys === undefined) missing.push("SERVICE_PUBLIC_KEYS");
   if (missing.length > 0 || servicePublicKeys === undefined) {
@@ -97,6 +125,21 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
     `postgres://${user}:${encodeURIComponent(secret)}@127.0.0.1:55432/${role}`;
   const databaseUrl = values.DATABASE_URL ?? localUrl(role, password);
 
+  const kafka: KafkaConnection = {
+    brokers: (values.KAFKA_BROKERS ?? "127.0.0.1:19092").split(",").map((b) => b.trim()),
+    ...(values.KAFKA_SIGN_IN === "iam"
+      ? iamSignIn(values.AWS_REGION ?? "")
+      : kafkaPassword === ""
+        ? {}
+        : {
+            sasl: {
+              mechanism: "SCRAM-SHA-256" as const,
+              username: options.service,
+              password: kafkaPassword,
+            },
+          }),
+  };
+
   return {
     service: options.service,
     version: values.SERVICE_VERSION ?? "dev",
@@ -107,7 +150,7 @@ export function serviceConfig(options: ServiceConfigOptions): ServiceConfig {
     migrationUrl: separateOwner
       ? (values.DATABASE_OWNER_URL ?? localUrl(`${role}_owner`, ownerPassword))
       : databaseUrl,
-    kafkaBrokers: (values.KAFKA_BROKERS ?? "127.0.0.1:19092").split(",").map((b) => b.trim()),
+    kafka,
     servicePublicKeys,
   };
 }

@@ -97,12 +97,16 @@ services:
       - --default-log-level=warn
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
-      - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
       - --rpc-addr=redpanda:33145
       - --advertise-rpc-addr=redpanda:33145
+    # For rpk in this container. `infra:up` makes this user, one for each service
+    # and their rules, and then lets nobody in without signing in (ADR-0016).
+    environment:
+      RPK_USER: uplifta-admin
+      RPK_PASS: ${KAFKA_ADMIN_PASSWORD:?run npm run infra:up}
+      RPK_SASL_MECHANISM: SCRAM-SHA-256
     ports:
       - "127.0.0.1:19092:19092"
-      - "127.0.0.1:18081:18081"
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     healthcheck:
@@ -118,8 +122,10 @@ services:
     image: redpandadata/console:v3.15.0
     environment:
       KAFKA_BROKERS: redpanda:9092
-      SCHEMAREGISTRY_ENABLED: "true"
-      SCHEMAREGISTRY_URLS: http://redpanda:8081
+      KAFKA_SASL_ENABLED: "true"
+      KAFKA_SASL_MECHANISM: SCRAM-SHA-256
+      KAFKA_SASL_USERNAME: redpanda-console
+      KAFKA_SASL_PASSWORD: ${KAFKA_PASSWORD_REDPANDA_CONSOLE:?run npm run infra:up}
     ports: ["127.0.0.1:18080:8080"]
     depends_on:
       redpanda: { condition: service_healthy }

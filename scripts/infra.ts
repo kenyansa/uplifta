@@ -14,12 +14,19 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { styleText } from "node:util";
 import { SERVICE_NAMES, formatPublicKeys, generateServiceKey } from "@uplifta/auth";
-import { TOPICS as EVENT_TOPICS } from "@uplifta/contracts";
+import {
+  ALL_TOPICS,
+  KAFKA_SERVICES,
+  TOPICS as EVENT_TOPICS,
+  kafkaRightsOf,
+} from "@uplifta/contracts";
 import pg from "pg";
+import { RABBITMQ_SERVICE, secureKafka, secureRabbit } from "./lib/broker-access.ts";
 import { applyRealm, signIn } from "./lib/keycloak.ts";
 import {
   databaseName,
   fillMissingSecrets,
+  kafkaPasswordVariable,
   ownerEntry,
   parseDatabases,
   parseEnv,
@@ -84,7 +91,8 @@ function ensureLocalSecrets(): Map<string, string> {
   return parseEnv(text);
 }
 
-function compose(args: string[], options: { capture?: boolean } = {}): string {
+/** `describe` stands in for the arguments in an error, where those hold a password. */
+function compose(args: string[], options: { capture?: boolean; describe?: string } = {}): string {
   const result = spawnSync("docker", ["compose", "--env-file", envFile, ...composeFiles, ...args], {
     cwd: root,
     encoding: "utf8",
@@ -92,24 +100,13 @@ function compose(args: string[], options: { capture?: boolean } = {}): string {
   });
   if (result.status !== 0) {
     if (options.capture) process.stderr.write(result.stderr);
-    throw new Error(`docker compose ${args.join(" ")} failed (exit ${String(result.status)})`);
+    const what = options.describe ?? args.join(" ");
+    throw new Error(`docker compose ${what} failed (exit ${String(result.status)})`);
   }
   return result.stdout;
 }
 
 const TOPIC_PARTITIONS = 3;
-
-/** Every service that consumes events. Each needs a dead-letter topic, `dlq.<service>`. */
-const CONSUMERS = [
-  "audit-svc",
-  "insights-svc",
-  "ledger-svc",
-  "notify-svc",
-  "recon-svc",
-  "risk-svc",
-];
-
-const TOPICS = [...EVENT_TOPICS, ...CONSUMERS.map((consumer) => `dlq.${consumer}`)];
 
 function existingTopics(): Set<string> {
   const list = compose(["exec", "-T", "redpanda", "rpk", "topic", "list", "--format", "json"], {
@@ -125,7 +122,7 @@ function existingTopics(): Set<string> {
  */
 function createTopics(): void {
   const existing = existingTopics();
-  const missing = TOPICS.filter((topic) => !existing.has(topic));
+  const missing = ALL_TOPICS.filter((topic) => !existing.has(topic));
   if (missing.length > 0) {
     compose(
       [
@@ -156,6 +153,25 @@ function createTopics(): void {
       "retention.ms=-1",
     ],
     { capture: true },
+  );
+}
+
+/** A user for each service in both brokers, and no other way in (ADR-0016). */
+async function secureBrokers(env: Map<string, string>): Promise<void> {
+  const inside = (container: string, ...before: string[]) => {
+    return (args: string[]) =>
+      compose(["exec", "-T", container, ...before, ...args], {
+        capture: true,
+        describe: `exec ${container} (setting up its users)`,
+      });
+  };
+  await secureKafka(inside("redpanda", "rpk"), {
+    admin: env.get("KAFKA_ADMIN_PASSWORD") ?? "",
+    of: (user) => env.get(kafkaPasswordVariable(user)) ?? "",
+  });
+  await secureRabbit(
+    inside("rabbitmq", "su-exec", "rabbitmq", "rabbitmqctl"),
+    env.get("RABBITMQ_PASSWORD_PAYOUT_SVC") ?? "",
   );
 }
 
@@ -236,9 +252,14 @@ async function rotateVaultKey(): Promise<void> {
 async function up(): Promise<void> {
   const env = ensureLocalSecrets();
   // Keycloak alone can take over five minutes on a busy machine.
-  compose(["up", "--detach", "--build", "--wait", "--wait-timeout", "600"]);
-  provisionDatabases();
+  const start = ["up", "--detach", "--build", "--wait", "--wait-timeout", "600"];
+  // The brokers first: they are open until they have their users, and the
+  // console signs in as one of these when it starts, or stops.
+  compose([...start, "redpanda", "rabbitmq"]);
+  await secureBrokers(env);
   createTopics();
+  compose(start);
+  provisionDatabases();
   await provisionLocalVault(env);
   await provisionRealm(env);
   print("Infrastructure is up. Run `npm run infra:check` to verify it.");
@@ -458,7 +479,7 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
     : [];
 
   const topics = existingTopics();
-  const missing = TOPICS.filter((topic) => !topics.has(topic));
+  const missing = ALL_TOPICS.filter((topic) => !topics.has(topic));
 
   const vault = await checkVault(VAULT_URL, env.get("VAULT_TOKEN_VAULT_SVC") ?? "");
 
@@ -467,7 +488,7 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
     {
       name: "kafka topics",
       ok: missing.length === 0,
-      detail: missing.length === 0 ? `${String(TOPICS.length)} topics` : missing.join(", "),
+      detail: missing.length === 0 ? `${String(ALL_TOPICS.length)} topics` : missing.join(", "),
     },
     {
       name: "rabbitmq management",
@@ -487,6 +508,71 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
   ];
 }
 
+/** Asks the brokers themselves what each service may see there (ADR-0016). */
+function checkBrokerAccess(env: Map<string, string>): Result[] {
+  // Nobody signed in: rpk's own user comes from the container's environment.
+  const listTopics = (signIn: string[]) => {
+    const said = compose(
+      [
+        ...["exec", "-T", "redpanda", "sh", "-c"],
+        'unset RPK_USER RPK_PASS RPK_SASL_MECHANISM; rpk topic list --format json "$@" 2>/dev/null || echo refused',
+        ...["sh", ...signIn],
+      ],
+      { capture: true, describe: "exec redpanda (listing topics)" },
+    ).trim();
+    return said === "refused"
+      ? undefined
+      : (JSON.parse(said) as { name: string }[]).map(({ name }) => name).sort();
+  };
+  const anonymous = listTopics([]);
+  const wrong = KAFKA_SERVICES.filter((service) => {
+    const { writes, reads } = kafkaRightsOf(service);
+    const password = env.get(kafkaPasswordVariable(service)) ?? "";
+    const seen = listTopics([
+      ...["-X", `user=${service}`, "-X", `pass=${password}`],
+      ...["-X", "sasl.mechanism=SCRAM-SHA-256"],
+    ]);
+    return seen?.join() !== [...new Set([...writes, ...reads])].sort().join();
+  });
+
+  const permissions = JSON.parse(
+    compose(
+      [
+        ...["exec", "-T", "rabbitmq", "su-exec", "rabbitmq", "rabbitmqctl", "--quiet"],
+        ...["list_user_permissions", RABBITMQ_SERVICE, "--formatter", "json"],
+      ],
+      { capture: true },
+    ),
+  ) as { configure: string; write: string; read: string }[];
+  const narrow =
+    permissions.length === 1 &&
+    permissions.every((p) =>
+      [p.configure, p.write, p.read].every((pattern) => pattern.startsWith("^payout")),
+    );
+  return [
+    {
+      name: "kafka asks for a sign-in",
+      ok: anonymous === undefined,
+      detail: anonymous === undefined ? "refused without one" : "anybody may come in",
+    },
+    {
+      name: "kafka access by service",
+      ok: wrong.length === 0,
+      detail:
+        wrong.length === 0
+          ? `${String(KAFKA_SERVICES.length)} services, each its own topics`
+          : `not as in the table: ${wrong.join(", ")}`,
+    },
+    {
+      name: "rabbitmq access",
+      ok: narrow,
+      detail: narrow
+        ? `${RABBITMQ_SERVICE} only what begins with payout.`
+        : JSON.stringify(permissions),
+    },
+  ];
+}
+
 async function check(): Promise<boolean> {
   const env = ensureLocalSecrets();
   const results = [
@@ -494,6 +580,7 @@ async function check(): Promise<boolean> {
     ...(await checkDatabaseIsolation(env)),
     ...(await checkSeparateOwners(env)),
     ...(await checkFeatures(env)),
+    ...checkBrokerAccess(env),
   ];
   const width = Math.max(...results.map((r) => r.name.length));
   for (const r of results) {

@@ -48,7 +48,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
       await openAccounts(pool, CHART, LEDGER);
       await snapshotRates(pool, seededRates);
 
-      const publisher = kafkaPublisher({ brokers: config.kafkaBrokers, clientId: config.service });
+      const publisher = kafkaPublisher({ ...config.kafka, clientId: config.service });
       onShutdown("kafka", () => publisher.close());
       const relay = createRelay({ pool, publisher, logger });
       relay.start();
@@ -56,7 +56,7 @@ export async function start(telemetry: Telemetry): Promise<void> {
 
       const consumer = createKafkaConsumer({
         consumer: config.service,
-        brokers: config.kafkaBrokers,
+        ...config.kafka,
         topics: ["donation.events"],
         pool,
         registry: donationEvents,

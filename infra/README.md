@@ -15,22 +15,22 @@ Always go through the npm scripts rather than `docker compose` directly: they cr
 
 All ports are bound to `127.0.0.1` only. Host ports avoid the usual defaults so this stack can run next to other projects.
 
-| Component               | Host port                       | Notes                                                      |
-| ----------------------- | ------------------------------- | ---------------------------------------------------------- |
-| Postgres 16             | 55432                           | one database and role per service, see below               |
-| Redis                   | 16379                           | password `REDIS_PASSWORD`                                  |
-| Redpanda (Kafka API)    | 19092                           | schema registry on 18081                                   |
-| Redpanda Console        | [18080](http://localhost:18080) | topics, consumer groups, messages                          |
-| RabbitMQ (AMQP)         | 5672                            | user `uplifta`, password `RABBITMQ_PASSWORD`               |
-| RabbitMQ management     | [15672](http://localhost:15672) | queues and their depth                                     |
-| Vault                   | 8200                            | root token `VAULT_ROOT_TOKEN`; see "Vault" below           |
-| Keycloak                | [8180](http://localhost:8180)   | admin `admin` / `KEYCLOAK_ADMIN_PASSWORD`; realm `uplifta` |
-| Mailpit                 | [18025](http://localhost:18025) | SMTP on 11025                                              |
-| OpenTelemetry Collector | 4317 (gRPC), 4318 (HTTP)        | health on 13133                                            |
-| Prometheus              | [9090](http://localhost:9090)   |                                                            |
-| Loki                    | 3100                            |                                                            |
-| Tempo                   | 3200                            |                                                            |
-| Grafana                 | [3300](http://localhost:3300)   | admin `admin` / `GRAFANA_ADMIN_PASSWORD`                   |
+| Component               | Host port                       | Notes                                                       |
+| ----------------------- | ------------------------------- | ----------------------------------------------------------- |
+| Postgres 16             | 55432                           | one database and role per service, see below                |
+| Redis                   | 16379                           | password `REDIS_PASSWORD`                                   |
+| Redpanda (Kafka API)    | 19092                           | each service signs in as itself, `KAFKA_PASSWORD_<SERVICE>` |
+| Redpanda Console        | [18080](http://localhost:18080) | topics, consumer groups, messages                           |
+| RabbitMQ (AMQP)         | 5672                            | user `uplifta`, password `RABBITMQ_PASSWORD`                |
+| RabbitMQ management     | [15672](http://localhost:15672) | queues and their depth                                      |
+| Vault                   | 8200                            | root token `VAULT_ROOT_TOKEN`; see "Vault" below            |
+| Keycloak                | [8180](http://localhost:8180)   | admin `admin` / `KEYCLOAK_ADMIN_PASSWORD`; realm `uplifta`  |
+| Mailpit                 | [18025](http://localhost:18025) | SMTP on 11025                                               |
+| OpenTelemetry Collector | 4317 (gRPC), 4318 (HTTP)        | health on 13133                                             |
+| Prometheus              | [9090](http://localhost:9090)   |                                                             |
+| Loki                    | 3100                            |                                                             |
+| Tempo                   | 3200                            |                                                             |
+| Grafana                 | [3300](http://localhost:3300)   | admin `admin` / `GRAFANA_ADMIN_PASSWORD`                    |
 
 Uplifta's own services run on the host, on ports from 4000 up, in the order of `postgres/databases.txt` (`api-gateway` 4000, `donation-svc` 4001, `ledger-svc` 4002, ...).
 
@@ -43,9 +43,15 @@ npm run dev -w @uplifta/ledger-svc
 
 This creates `services/ledger-svc` from `templates/service` and `grafana/targets/ledger-svc.json`, which Prometheus picks up without a restart. Its logs (Loki, `{service_name="ledger-svc"}`) and traces (Tempo) reach Grafana with no further setup. Only services already in `postgres/databases.txt` can be created. Add new ones at the end of that list: the position sets the port.
 
-## Kafka topics
+## Kafka and RabbitMQ
 
-`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A service that consumes events has one dead-letter topic (`dlq.<service>`), shared by all its consumers and added in `CONSUMERS` in `scripts/infra.ts`; `scripts/dead-letters.test.ts` fails if one is missing.
+`infra:up` creates the event topics in `packages/contracts` (CLAUDE.md §12) with 3 partitions each, and `infra:check` fails if one is missing. Nothing creates topics on first use, so a misspelt name fails loudly. A service that consumes events has one dead-letter topic (`dlq.<service>`), shared by all its consumers; `scripts/dead-letters.test.ts` fails if a consumer names one that is not created.
+
+**Who may write and read each topic** is one table, `packages/contracts/src/access.ts` (ADR-0016). A new topic or consumer starts there: what is not in it is refused. `infra:up` makes a Kafka user for each service from it, with its own password (`KAFKA_PASSWORD_<SERVICE>` in `.env`), takes away any other rule, and closes Redpanda and its admin API to whoever does not sign in. `infra:check` asks the running broker whether each service sees its own topics and no others.
+
+In RabbitMQ, `payout-svc` has its own user (`RABBITMQ_PASSWORD_PAYOUT_SVC`) that can touch only names beginning `payout.`. The user `uplifta` is the administrator, for people only.
+
+`rpk` in the container signs in as the administrator by itself: `docker exec uplifta-redpanda-1 rpk topic list`. The web console may read everything and change nothing.
 
 ## Databases
 
