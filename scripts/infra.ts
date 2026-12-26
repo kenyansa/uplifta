@@ -435,7 +435,6 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
     "http://127.0.0.1:15672/api/overview",
     basic("uplifta", env.get("RABBITMQ_PASSWORD") ?? ""),
   );
-  const delayed = rabbit.ok && rabbit.body.includes('"x-delayed-message"');
 
   // Signing in as staff proves the realm, the demo users and their second factor.
   const signedIn = await signIn({
@@ -471,9 +470,9 @@ async function checkFeatures(env: Map<string, string>): Promise<Result[]> {
       detail: missing.length === 0 ? `${String(TOPICS.length)} topics` : missing.join(", "),
     },
     {
-      name: "rabbitmq delayed-message exchange",
-      ok: delayed,
-      detail: delayed ? "x-delayed-message available" : `missing (${String(rabbit.status)})`,
+      name: "rabbitmq management",
+      ok: rabbit.ok,
+      detail: rabbit.ok ? "signs in" : `refused (${String(rabbit.status)})`,
     },
     {
       name: "keycloak realm uplifta",

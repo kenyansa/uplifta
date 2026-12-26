@@ -9,8 +9,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { contextFromAmqpHeaders, injectAmqpHeaders } from "../src/index.ts";
 import { exporter, tracer } from "./tracing.ts";
 
-// The base image of infra/rabbitmq/Dockerfile (the stack adds only the
-// delayed-message plugin, which propagation does not need).
+// The image in infra/docker-compose.yml.
 const RABBITMQ_IMAGE = "rabbitmq:4.2.9-management-alpine";
 
 let broker: StartedRabbitMQContainer | undefined;
@@ -27,12 +26,12 @@ afterAll(async () => {
   await broker?.stop();
 });
 
-it("uses the stack's RabbitMQ base image", () => {
-  const dockerfile = readFileSync(
-    new URL("../../../infra/rabbitmq/Dockerfile", import.meta.url),
+it("uses the stack's RabbitMQ image", () => {
+  const compose = readFileSync(
+    new URL("../../../infra/docker-compose.yml", import.meta.url),
     "utf8",
   );
-  expect(dockerfile).toMatch(new RegExp(`^FROM ${RABBITMQ_IMAGE.replace(/\./g, "\\.")}$`, "m"));
+  expect(compose).toContain(`image: ${RABBITMQ_IMAGE}\n`);
 });
 
 it("a trace started by the publisher continues in the consumer, through the broker", async () => {

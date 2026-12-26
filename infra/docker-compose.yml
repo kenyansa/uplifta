@@ -133,8 +133,7 @@ services:
 
   rabbitmq:
     <<: *defaults
-    build: ./rabbitmq
-    image: uplifta/rabbitmq:4.2.9-delayed-4.2.0
+    image: rabbitmq:4.2.9-management-alpine
     hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: uplifta
@@ -146,6 +145,7 @@ services:
       - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-uplifta.conf:ro
     healthcheck:
       # Run as the rabbitmq user: run as root, the CLI creates a root-owned
       # .erlang.cookie before the server starts, and the server cannot read it.

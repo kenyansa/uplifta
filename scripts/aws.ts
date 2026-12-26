@@ -176,7 +176,6 @@ async function images(repository: string, release: string): Promise<void> {
       ...["--tag", `${repository}:${tag}`, ...args],
     ]);
   };
-  await push(readFileSync(join(stack, "rabbitmq.tag"), "utf8").trim(), ["infra/rabbitmq"]);
   await push(`app-${release}`, ["--file", join(stack, "Dockerfile"), "."]);
 }
 

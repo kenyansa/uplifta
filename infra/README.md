@@ -22,7 +22,7 @@ All ports are bound to `127.0.0.1` only. Host ports avoid the usual defaults so 
 | Redpanda (Kafka API)    | 19092                           | schema registry on 18081                                   |
 | Redpanda Console        | [18080](http://localhost:18080) | topics, consumer groups, messages                          |
 | RabbitMQ (AMQP)         | 5672                            | user `uplifta`, password `RABBITMQ_PASSWORD`               |
-| RabbitMQ management     | [15672](http://localhost:15672) | delayed-message exchange plugin enabled                    |
+| RabbitMQ management     | [15672](http://localhost:15672) | queues and their depth                                     |
 | Vault                   | 8200                            | root token `VAULT_ROOT_TOKEN`; see "Vault" below           |
 | Keycloak                | [8180](http://localhost:8180)   | admin `admin` / `KEYCLOAK_ADMIN_PASSWORD`; realm `uplifta` |
 | Mailpit                 | [18025](http://localhost:18025) | SMTP on 11025                                              |

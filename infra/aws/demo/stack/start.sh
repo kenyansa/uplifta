@@ -57,7 +57,6 @@ if [[ "$(cat release 2> /dev/null)" != "$RELEASE" ]]; then
   chmod -R a+rX app/infra
   echo "$RELEASE" > release
 fi
-export UPLIFTA_RABBITMQ_IMAGE="$images:$(cat app/infra/aws/demo/stack/rabbitmq.tag)"
 [[ -e .env ]] || cp app/.env.example .env
 chmod 600 .env
 

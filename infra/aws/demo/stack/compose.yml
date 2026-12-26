@@ -25,11 +25,6 @@ x-common: &common
   SERVICE_PUBLIC_KEYS: ${SERVICE_PUBLIC_KEYS:-}
 
 services:
-  # Built and pushed by `npm run aws:deploy`, not on the instance.
-  rabbitmq:
-    build: !reset null
-    image: ${UPLIFTA_RABBITMQ_IMAGE:-uplifta/rabbitmq:4.2.9-delayed-4.2.0}
-
   keycloak:
     command: ["start"]
     environment:
