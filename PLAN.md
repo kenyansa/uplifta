@@ -357,6 +357,7 @@ This plan turns the spec ([CLAUDE.md](CLAUDE.md) and [docs/spec/](docs/spec/)) i
 - **Read:** `docs/spec/15-demo.md`, `docs/spec/14-deployment.md`
 - **Build:** README with screenshots and a one-command start; `docs/architecture.md` with diagrams; ADRs up to date; runbooks (stuck batch, DLQ growth, recon exception, rotating keys); final `docs/demo-script.md`; a 5–10 minute recording.
 - **Prove:** someone new can run the demo locally from the README alone.
+- **Notes:** Written: `docs/architecture.md` with diagrams, the runbook for rotating keys, the demo script and a README that says what each of the 13 services does. `npm run demo` now goes through every module (`npm run demo -- field people` plays some chapters), and its recording (just under 5 minutes; the gift and the rest are two takes, because PayPal's sandbox was slow, and long waits are cut) is on the project page. `npm run demo:tamper` changes a row in a copy of the audit trail and finds it. **Open:** nobody new has run it from the README alone, and the start is not one command: `infra:up`, `dev` and `seed:demo` are separate, and gifts need PayPal sandbox keys. The key runbook was written from the code; its commands were not tried.
 
 ---
 
@@ -421,3 +422,4 @@ Add a dated line when a step is finished or something important is learned.
 | 2026-12-26 | 5.3 | Before the Terraform: the time of a payout's retries is kept in Postgres (ADR-0017), and each service signs in to Kafka and RabbitMQ and reaches only its own topics (ADR-0016), tried by every service on every topic of a real broker. Closes S3. |
 | 2026-12-26 | 5.3 | The `production-shape` profile in Terraform: Fargate, RDS, MSK Serverless, Amazon MQ, ElastiCache, Cognito, KMS, Secrets Manager and ADOT, with a way in for each caller by name. Validated and tested against a made-up AWS; never planned or applied. |
 | 2026-12-27 | 5.4 | Deploy pipeline built, not proven: GitHub signs in to AWS without a stored key, only from `main`, and brings only what has passed CI. Our image is scanned for known holes and holds no npm. Waits for an AWS account. |
+| 2026-12-27 | 5.6 | Architecture write-up, key-rotation runbook, demo script, README, and a recorded walkthrough of every module. Open: somebody new has to run it from the README alone. |

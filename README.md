@@ -8,7 +8,7 @@
 
 # Uplifta
 
-**[Watch the 2½-minute demo and see the project page](https://kenyansa.github.io/uplifta/)**
+**[Watch the 5-minute demo and see the project page](https://kenyansa.github.io/uplifta/)**
 
 A direct cash transfer platform, modelled on charities such as GiveDirectly. Donors give in their own currency. Verified families in Kenya, Uganda, Tanzania, Malawi and Botswana receive the cash on mobile money or in a bank account.
 
@@ -109,21 +109,23 @@ flowchart LR
   kafka -.-> audit & insights & recon & ledger
 ```
 
-| Service          | Why it is separate                                                                                                                                                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api-gateway`    | The single public entry: checks sign-in tokens and stores none, rate limits, enforces `Idempotency-Key`, and passes a signed, short-lived context to services ([ADR-0006](docs/adr/0006-users-are-checked-at-the-edge.md)) |
-| `donation-svc`   | Talks to card gateways and M-Pesa, which keeps the PCI-adjacent surface small                                                                                                                                              |
-| `ledger-svc`     | The money truth: append-only, balanced per currency in the database, the strictest permissions                                                                                                                             |
-| `risk-svc`       | Rules that change often; it fails closed for payouts without taking down donations                                                                                                                                         |
-| `payout-svc`     | Slow, flaky telco APIs and the payout saga; its retries cannot hurt ingress                                                                                                                                                |
-| `registry-svc`   | Beneficiaries, enrollment, sync, verification, deduplication, eligibility, grievances                                                                                                                                      |
-| `vault-svc`      | The only holder of the keys that encrypt personal data; compares names and photos without revealing them                                                                                                                   |
-| `recon-svc`      | Statement ingest, three-way matching and exception cases                                                                                                                                                                   |
-| `audit-svc`      | Consumes every event into a hash-chained log, and verifies it                                                                                                                                                              |
-| `notify-svc`     | SMS, the USSD menu and donor emails                                                                                                                                                                                        |
-| `signin-svc`     | Signs donors in by emailed link; it can never create staff ([ADR-0008](docs/adr/0008-donors-sign-in-by-emailed-link.md))                                                                                                   |
-| `insights-svc`   | Read models built from events, rebuildable by replay                                                                                                                                                                       |
-| `rail-simulator` | Imitates the rails without a public sandbox, and misbehaves on request for chaos tests                                                                                                                                     |
+| Service                                               | What it does                                                                                                                         | Why it is separate                                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| [`api-gateway`](services/api-gateway/README.md)       | The only way in. Checks who is calling, limits how often, makes repeated requests safe, and passes each call on to the right service | One guarded door ([ADR-0006](docs/adr/0006-users-are-checked-at-the-edge.md))                  |
+| [`donation-svc`](services/donation-svc/README.md)     | Takes gifts by card (PayPal) and M-Pesa, also monthly ones; receipts and refunds                                                     | Keeps what touches card payments small                                                         |
+| [`ledger-svc`](services/ledger-svc/README.md)         | Keeps the books: every cent in and out, double-entry, with exchange rates and each programme's fund                                  | The money truth: append-only, with the strictest permissions                                   |
+| [`risk-svc`](services/risk-svc/README.md)             | Screens gifts and payouts, and opens fraud cases about beneficiaries and staff                                                       | Its rules change often. If it is down, payouts stop and donations go on                        |
+| [`payout-svc`](services/payout-svc/README.md)         | Prepares batches, collects approvals, pays each family, and asks about every payment whose outcome is unknown                        | Telcos are slow and drop answers; that must not hurt the rest                                  |
+| [`registry-svc`](services/registry-svc/README.md)     | Keeps programmes and beneficiaries, from census to approval: field sync, verification, duplicates, eligibility, grievances           | Holds the records of people, as tokens                                                         |
+| [`vault-svc`](services/vault-svc/README.md)           | Encrypts names, phones, IDs and photos, gives out tokens for them, and compares people without showing who they are                  | The only one that can open personal data                                                       |
+| [`recon-svc`](services/recon-svc/README.md)           | Each night, holds every rail's statement against our payments and the ledger, and opens a case where they differ                     | Batch work, and a second opinion on `payout-svc`                                               |
+| [`audit-svc`](services/audit-svc/README.md)           | Writes down who did what, when and why, in a chain that shows any change to it                                                       | No other service can reach what it wrote                                                       |
+| [`notify-svc`](services/notify-svc/README.md)         | Sends SMS and emails, and runs the USSD menu for feature phones                                                                      | Talks to outside messaging providers                                                           |
+| [`signin-svc`](services/signin-svc/README.md)         | Signs donors in by a link in an email                                                                                                | It can make a donor, never staff ([ADR-0008](docs/adr/0008-donors-sign-in-by-emailed-link.md)) |
+| [`insights-svc`](services/insights-svc/README.md)     | Works out the dashboards, the public impact figures and "where my gift went"                                                         | Only reads events, so it can be rebuilt at any time                                            |
+| [`rail-simulator`](services/rail-simulator/README.md) | Plays the mobile-money companies and banks that have no public sandbox, and misbehaves on request                                    | Not part of the product: for the demo and the chaos tests                                      |
+
+[docs/architecture.md](docs/architecture.md) says how they work together, with diagrams.
 
 **Technology:** Node.js 24 and strict TypeScript; Fastify and Zod; PostgreSQL 16; Kafka (Redpanda locally) for _what happened_ and RabbitMQ for _what must be done next_ ([ADR-0002](docs/adr/0002-kafka-events-rabbitmq-commands.md)); Redis; HashiCorp Vault; Keycloak for staff; React 19, Vite, Tailwind CSS and TanStack Query for the apps, with Dexie and a service worker in the field app; OpenTelemetry, Prometheus, Loki, Tempo and Grafana; Vitest, Testcontainers, fast-check and Playwright; npm workspaces and Turborepo.
 
@@ -191,17 +193,26 @@ npm run infra:reset     # stop, delete every volume and audit anchor, start fres
 
 ## The demo
 
-[docs/demo-script.md](docs/demo-script.md) follows one gift from a donor in Britain to families in Siaya, Kenya. A donor gives £50 by card. Finance allocates it, and one person prepares a batch for 30 families while two others approve it. Twenty are paid through Safaricom's sandbox and ten through a simulated Airtel that has been told to lose every answer. Those payments show as "Outcome unknown, asking", and each is resolved by a status query, never by sending again. Finally an auditor checks the audit chain.
+[docs/demo-script.md](docs/demo-script.md) follows one gift from a donor in Britain to families in Siaya, Kenya, and shows every module on the way:
+
+1. **A donor gives** £50 by card, through PayPal's sandbox.
+2. **A field officer** counts and enrolls a household without a network, and sends it once there is one.
+3. **A verifier** finds that this ID card was enrolled before and rejects it, then verifies somebody else.
+4. **A risk analyst** opens a case about an officer who invented five families.
+5. **Finance** allocates the money. One person prepares a batch, two others approve it.
+6. **The families are paid**, some through a simulated Airtel that has been told to lose every answer. Those payments show as "Outcome unknown, asking", and each is resolved by a status query, never by sending again.
+7. **Reconciliation, Insights and the audit trail** show that the sides agree, where the money went and that no row was touched.
 
 ```sh
-npm run demo            # the whole script in a real browser, with captions, recorded to .data/demo/
+npm run demo            # all of it in a real browser, with captions, recorded to .data/demo/
+npm run demo:tamper     # changes one row in a copy of the audit trail, and finds it
 ```
 
-It waits for what each step should lead to, so a demo that runs to its end has worked. It needs the Daraja sandbox for payouts (`PAYOUT_SANDBOXES=mpesa-ke` and `npm run tunnel`), as the script explains.
+It waits for what each step should lead to, so a demo that runs to its end has worked. Gifts need the PayPal sandbox keys. Payouts are simulated unless you send them to Safaricom's sandbox, as the script explains.
 
 ## Testing
 
-About 2,100 tests: unit, property-based (fast-check) for money and ledger balancing, integration against real Postgres, Kafka, RabbitMQ and Vault in Testcontainers, contract tests for every rail adapter against the simulator, and Playwright journeys through the three apps in a real browser.
+About 2,300 tests: unit, property-based (fast-check) for money and ledger balancing, integration against real Postgres, Kafka, RabbitMQ and Vault in Testcontainers, contract tests for every rail adapter against the simulator, and Playwright journeys through the three apps in a real browser.
 
 | Command                                                                                         | What                                                                                                                                                                                                                                                                                                                          |
 | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -213,7 +224,7 @@ About 2,100 tests: unit, property-based (fast-check) for money and ledger balanc
 | `npm run test:realm`                                                                            | The Keycloak realm's sign-in rules                                                                                                                                                                                                                                                                                            |
 | `npm run test:paypal`, `test:daraja`, `test:mtn-payouts`, `test:vodacom-payouts`, `test:sms`, … | Against the providers' real sandboxes, with keys in `.env`; not in CI                                                                                                                                                                                                                                                         |
 
-CI runs lint, typecheck and build; the tests and the realm's tests; and a secret scan of the whole history, a check for high or critical advisories, and npm signature verification.
+CI runs lint, typecheck and build; the tests and the realm's tests; both Terraform profiles against a made-up AWS; a scan of our container image for known holes; and a secret scan of the whole history, a check for high or critical advisories, and npm signature verification.
 
 Several suites were checked by planting bugs on purpose (a payment sent twice, a lost audit event, personal data let into an event, an unbalanced ledger entry) and confirming that the tests catch them.
 
@@ -230,7 +241,7 @@ packages/    money, contracts (events and their frozen schemas), db, outbox, inb
              idempotency, logger, service (the Fastify base), auth, audit-client,
              rails (one interface, an adapter per rail), ui (brand tokens), test-utils
 infra/       Docker Compose, Postgres, Kafka, RabbitMQ, Keycloak, Grafana and alerts
-docs/        spec/, adr/, runbooks/, sandboxes.md, demo-script.md
+docs/        architecture.md, spec/, adr/, runbooks/, sandboxes.md, demo-script.md, …
 scripts/     infra, demo, tunnel, token, sandbox checks, new:service
 site/        the project page, published with GitHub Pages
 templates/   the template for a new service (npm run new:service -- <name>)
@@ -241,8 +252,10 @@ logo/        the only logo used anywhere
 
 - [CLAUDE.md](CLAUDE.md): the rules that apply to every change, the decisions log and the index of the spec.
 - [docs/spec/](docs/spec/): the full specification, by section (context, product, cross-cutting rules, donations, ledger, payouts, beneficiaries, insights, brand, events, targets, deployment, demo).
-- [docs/adr/](docs/adr/README.md): fifteen architecture decision records.
+- [docs/architecture.md](docs/architecture.md): how the parts work together, and why, with diagrams.
+- [docs/adr/](docs/adr/README.md): seventeen architecture decision records.
 - [docs/threat-model.md](docs/threat-model.md): what could be attacked, what stops it, and every open finding; and [docs/asvs.md](docs/asvs.md), the OWASP ASVS checklist with its gaps.
+- [docs/runbooks/](docs/runbooks/): what to do about each [alert](docs/runbooks/alerts.md), and how to change each [key](docs/runbooks/keys.md).
 - [PLAN.md](PLAN.md): the delivery plan, step by step, with what each step proved and what it left open.
 - Each service, app and most packages has a README with its API, how it works and its limits, for example [ledger-svc](services/ledger-svc/README.md), [payout-svc](services/payout-svc/README.md) and [vault-svc](services/vault-svc/README.md).
 
@@ -250,7 +263,7 @@ logo/        the only logo used anywhere
 
 Phases 0 to 4 are done: foundations, money in, money out, knowing the beneficiary with the field app, and closing the loop with reconciliation, more rails, the beneficiary channel, Insights and operations dashboards.
 
-Phase 5, ship and show, has begun with the full demo seed: 500 households, planted duplicates and an insider-fraud pattern for the services to find. Next are an AWS demo profile switched on only for short sessions, a production-shaped Terraform profile, a deploy pipeline, and an architecture write-up and a longer recording.
+Phase 5, ship and show, is under way. Done: the demo seed's content, a security pass, and the documents. **Written but never run on AWS**, because there is no account yet: the [demo profile](infra/aws/demo/README.md), switched on only for short sessions, the [production-shaped profile](infra/aws/production-shape/README.md), and the pipeline that deploys after CI has passed.
 
 **Known limits** (details in [PLAN.md](PLAN.md)):
 
