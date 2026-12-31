@@ -253,6 +253,7 @@ logo/        the only logo used anywhere
 - [CLAUDE.md](CLAUDE.md): the rules that apply to every change, the decisions log and the index of the spec.
 - [docs/spec/](docs/spec/): the full specification, by section (context, product, cross-cutting rules, donations, ledger, payouts, beneficiaries, insights, brand, events, targets, deployment, demo).
 - [docs/architecture.md](docs/architecture.md): how the parts work together, and why, with diagrams.
+- [docs/database.md](docs/database.md): every table, with its columns, primary and foreign keys, and how they relate.
 - [docs/adr/](docs/adr/README.md): seventeen architecture decision records.
 - [docs/threat-model.md](docs/threat-model.md): what could be attacked, what stops it, and every open finding; and [docs/asvs.md](docs/asvs.md), the OWASP ASVS checklist with its gaps.
 - [docs/runbooks/](docs/runbooks/): what to do about each [alert](docs/runbooks/alerts.md), and how to change each [key](docs/runbooks/keys.md).
